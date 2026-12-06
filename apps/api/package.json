@@ -1,0 +1,59 @@
+{
+  "name": "@jaa/api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Fastify HTTP API.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "dev": "tsx watch src/main.ts",
+    "cli": "tsx src/cli.ts",
+    "build": "node scripts/build.mjs",
+    "start": "node --enable-source-maps dist/main.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "catalog:",
+    "@aws-sdk/s3-request-presigner": "catalog:",
+    "@fastify/cookie": "catalog:",
+    "@fastify/cors": "catalog:",
+    "@fastify/formbody": "catalog:",
+    "@fastify/helmet": "catalog:",
+    "@fastify/multipart": "catalog:",
+    "@fastify/rate-limit": "catalog:",
+    "drizzle-orm": "catalog:",
+    "entities": "catalog:",
+    "fastify": "catalog:",
+    "htmlparser2": "catalog:",
+    "openid-client": "catalog:",
+    "pdfjs-dist": "catalog:",
+    "pg": "catalog:",
+    "pino": "catalog:",
+    "saxes": "catalog:",
+    "yauzl": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "catalog:",
+    "@jaa/contracts": "workspace:*",
+    "@jaa/core": "workspace:*",
+    "@jaa/cv": "workspace:*",
+    "@jaa/db": "workspace:*",
+    "@jaa/domain": "workspace:*",
+    "@jaa/fixtures": "workspace:*",
+    "@jaa/platform": "workspace:*",
+    "@jaa/providers": "workspace:*",
+    "@types/node": "catalog:",
+    "esbuild": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

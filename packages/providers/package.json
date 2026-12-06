@@ -1,0 +1,29 @@
+{
+  "name": "@jaa/providers",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Provider contract, job-board adapters and portal link builders.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@jaa/contracts": "workspace:*",
+    "@jaa/domain": "workspace:*",
+    "@jaa/platform": "workspace:*",
+    "entities": "catalog:",
+    "htmlparser2": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@jaa/fixtures": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

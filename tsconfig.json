@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true
+  },
+  "include": [
+    "*.ts",
+    "scripts",
+    "packages/*/*.config.ts",
+    "apps/*/*.config.ts",
+    "apps/extension/scripts",
+    "fixtures/*.config.ts"
+  ]
+}

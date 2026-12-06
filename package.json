@@ -1,0 +1,51 @@
+{
+  "name": "job-application-assistant",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chrome extension and backend that turn a verified CV into a job search, a review queue and an application tracker.",
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=24.15.0 <25"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit && pnpm -r run typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "test:pg": "node scripts/test-pg.mjs",
+    "test:e2e": "pnpm --filter @jaa/e2e run test",
+    "build": "pnpm -r --if-present run build",
+    "db:generate": "pnpm --filter @jaa/db run generate",
+    "db:migrate": "pnpm --filter @jaa/api run cli migrate",
+    "db:seed": "pnpm --filter @jaa/api run cli seed",
+    "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test",
+    "clean:dist": "node scripts/clean-dist.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "catalog:",
+    "@jaa/api": "workspace:*",
+    "@jaa/core": "workspace:*",
+    "@jaa/db": "workspace:*",
+    "@jaa/fixtures": "workspace:*",
+    "@jaa/platform": "workspace:*",
+    "@jaa/worker": "workspace:*",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "esbuild": "catalog:",
+    "eslint": "catalog:",
+    "eslint-plugin-jsx-a11y": "catalog:",
+    "eslint-plugin-react-hooks": "catalog:",
+    "globals": "catalog:",
+    "prettier": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "typescript-eslint": "catalog:",
+    "vitest": "catalog:"
+  }
+}
