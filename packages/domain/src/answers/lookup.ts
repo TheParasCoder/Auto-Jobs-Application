@@ -48,9 +48,7 @@ export function findAnswer<K extends AnswerKey>(
 ): AnswerRecordOf<K> | null {
   const wanted = canonicalScope(key, scope);
   return newest(
-    answers.filter(
-      (r): r is AnswerRecordOf<K> => r.key === key && canonicalScope(key, r.scope) === wanted,
-    ),
+    answers.filter((r): r is AnswerRecordOf<K> => r.key === key && canonicalScope(key, r.scope) === wanted),
   );
 }
 
@@ -82,7 +80,8 @@ export function findRelocationAnswer(
 }
 
 export type CompensationKey = 'compensation.expected' | 'compensation.current';
-export type CompensationRecord = AnswerRecordOf<'compensation.expected'> | AnswerRecordOf<'compensation.current'>;
+export type CompensationRecord =
+  AnswerRecordOf<'compensation.expected'> | AnswerRecordOf<'compensation.current'>;
 
 export interface CompensationLookup {
   record: CompensationRecord;

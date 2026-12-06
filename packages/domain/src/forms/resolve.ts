@@ -84,7 +84,9 @@ function review(
 
 /** Nothing to send: a required question needs the candidate, an optional one is left out. */
 function absent(question: FormQuestion, reason: ReviewReason, detail: string): ResolvedAnswer {
-  return question.required ? review(question, reason, detail) : { questionId: question.id, status: 'omitted' };
+  return question.required
+    ? review(question, reason, detail)
+    : { questionId: question.id, status: 'omitted' };
 }
 
 type Raw =
@@ -400,7 +402,11 @@ function monthsAnswer(
   }
 }
 
-function resolveNoticePeriod(question: FormQuestion, unit: QuestionUnit, ctx: ResolveContext): ResolvedAnswer {
+function resolveNoticePeriod(
+  question: FormQuestion,
+  unit: QuestionUnit,
+  ctx: ResolveContext,
+): ResolvedAnswer {
   const record = findAnswer(ctx.answers, 'notice_period', {});
   const blocked = gate(question, record, ctx.now, 'your notice period');
   if (blocked !== null) return blocked;
@@ -433,7 +439,12 @@ function resolveNoticePeriod(question: FormQuestion, unit: QuestionUnit, ctx: Re
       if (question.type === 'text' || question.type === 'textarea') {
         return resolved(question, { kind: 'text', value: display }, display, source);
       }
-      return review(question, 'unit_mismatch', 'The question does not say which time unit it wants.', display);
+      return review(
+        question,
+        'unit_mismatch',
+        'The question does not say which time unit it wants.',
+        display,
+      );
   }
 }
 
@@ -453,7 +464,12 @@ function resolveEarliestStart(question: FormQuestion, ctx: ResolveContext): Reso
   if ('date' in record.value) {
     const { date } = record.value;
     if (date < today) {
-      return review(question, 'answer_expired', 'Your saved earliest start date has passed. Update it.', date);
+      return review(
+        question,
+        'answer_expired',
+        'Your saved earliest start date has passed. Update it.',
+        date,
+      );
     }
     return resolved(question, { kind: 'date', value: date }, date, { answerId: record.id });
   }
@@ -503,7 +519,10 @@ function resolveCompensation(
     );
   }
   const market = semantic.scope?.country ?? ctx.job.country;
-  const found = findCompensationAnswer(ctx.answers, key, { country: market, currency: unit.currency ?? null });
+  const found = findCompensationAnswer(ctx.answers, key, {
+    country: market,
+    currency: unit.currency ?? null,
+  });
   const record = found?.record ?? null;
   const blocked = gate(question, record, ctx.now, what);
   if (blocked !== null) return blocked;
@@ -530,7 +549,8 @@ function resolveCompensation(
     );
   }
   if (!found.marketMatches) {
-    const savedFor = record.scope.country === undefined ? 'another market' : countryText(record.scope.country);
+    const savedFor =
+      record.scope.country === undefined ? 'another market' : countryText(record.scope.country);
     return review(
       question,
       'missing_answer',
@@ -682,7 +702,8 @@ function longAnswer(question: FormQuestion, ctx: ResolveContext): ResolvedAnswer
 /** The sensitivity that applies to a question: declared, implied by its semantic, or read from its label. */
 export function effectiveSensitivity(question: FormQuestion): Sensitivity {
   if (question.sensitivity !== 'none') return question.sensitivity;
-  if (question.semantic === undefined) return classifyQuestionLabel(question.label, question.type).sensitivity;
+  if (question.semantic === undefined)
+    return classifyQuestionLabel(question.label, question.type).sensitivity;
   if (question.semantic.type === 'answer') {
     if (question.semantic.key === 'work_authorization') return 'work_authorization_attestation';
     if (question.semantic.key === 'sponsorship_required') return 'sponsorship_attestation';

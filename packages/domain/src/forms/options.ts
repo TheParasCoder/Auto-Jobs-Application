@@ -6,7 +6,10 @@ export const YES_WORDS: readonly string[] = ['yes', 'y', 'true', '1'];
 export const NO_WORDS: readonly string[] = ['no', 'n', 'false', '0'];
 
 /** The one option whose value or label is one of `wanted` (folded). Null when none or several match. */
-export function optionMatching(options: readonly QuestionOption[], wanted: readonly string[]): QuestionOption | null {
+export function optionMatching(
+  options: readonly QuestionOption[],
+  wanted: readonly string[],
+): QuestionOption | null {
   const keys = new Set(wanted.map((w) => foldKey(w)));
   const hits = options.filter((o) => keys.has(foldKey(o.value)) || keys.has(foldKey(o.label)));
   return hits.length === 1 ? (hits[0] ?? null) : null;

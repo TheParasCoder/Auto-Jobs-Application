@@ -1,0 +1,250 @@
+/* Find Jobs screen. Uses the shell tokens only; single column, so it holds at 320 px. */
+
+/* The shell stacks are flex containers, which would otherwise override the hidden attribute. */
+.jaa-fj [hidden] {
+  display: none !important;
+}
+
+.jaa-fj-tabs .jaa-tabs {
+  padding-inline: 0;
+}
+
+.jaa-fj-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jaa-fj-cards > .jaa-card {
+  padding: var(--jaa-space-3);
+  min-width: 0;
+}
+
+.jaa-fj-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-1);
+  margin: 0;
+  padding-left: var(--jaa-space-5);
+}
+
+.jaa-fj-list--plain {
+  padding-left: 0;
+  list-style: none;
+}
+
+.jaa-fj-subheading {
+  margin: 0;
+  font-size: var(--jaa-text-sm);
+  font-weight: 700;
+}
+
+.jaa-fj h4,
+.jaa-fj h5 {
+  margin: 0;
+  font-size: var(--jaa-text-md);
+}
+
+/* Term / value pairs: side by side when there is room, stacked when there is not. */
+.jaa-fj-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-1);
+  margin: 0;
+}
+
+.jaa-fj-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--jaa-space-2);
+}
+
+.jaa-fj-facts dt {
+  flex: 0 0 8.5rem;
+  color: var(--jaa-text-muted);
+}
+
+.jaa-fj-facts dd {
+  flex: 1 1 8rem;
+  min-width: 0;
+  margin: 0;
+  font-weight: 600;
+}
+
+/* Counters */
+.jaa-fj-counter-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-1);
+  padding: var(--jaa-space-2) var(--jaa-space-3);
+  border: 1px solid var(--jaa-border);
+  border-radius: var(--jaa-radius);
+  background: var(--jaa-surface);
+}
+
+.jaa-fj-counters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: var(--jaa-space-1) var(--jaa-space-3);
+  margin: 0;
+}
+
+.jaa-fj-counter {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--jaa-space-2);
+  min-width: 0;
+}
+
+.jaa-fj-counter dt {
+  color: var(--jaa-text-muted);
+  font-size: var(--jaa-text-sm);
+}
+
+.jaa-fj-counter dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Result cards */
+.jaa-fj-result__title {
+  font-size: var(--jaa-text-lg);
+}
+
+.jaa-fj-title-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--jaa-accent);
+  font-weight: 700;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.jaa-fj-title-button:hover {
+  color: var(--jaa-accent-hover);
+}
+
+.jaa-fj-detail-title {
+  font-size: var(--jaa-text-lg);
+}
+
+.jaa-fj-route {
+  display: block;
+}
+
+.jaa-fj-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--jaa-space-2);
+  padding: var(--jaa-space-2) var(--jaa-space-3);
+  border: 1px solid var(--jaa-info-border);
+  border-left-width: 4px;
+  border-radius: var(--jaa-radius);
+  background: var(--jaa-info-bg);
+  color: var(--jaa-info-text);
+}
+
+.jaa-fj-note .jaa-hint {
+  color: inherit;
+}
+
+.jaa-fj-note--warning {
+  border-color: var(--jaa-warning-border);
+  background: var(--jaa-warning-bg);
+  color: var(--jaa-warning-text);
+}
+
+.jaa-fj-progress {
+  width: 100%;
+  accent-color: var(--jaa-accent);
+}
+
+.jaa-fj-description {
+  white-space: pre-wrap;
+}
+
+/* Search settings */
+.jaa-fj-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.jaa-fj-fieldset legend {
+  padding: 0;
+  margin-bottom: var(--jaa-space-1);
+}
+
+.jaa-fj-fieldset input[type='radio'] {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0.15rem 0 0;
+  accent-color: var(--jaa-accent);
+}
+
+.jaa-fj-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jaa-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jaa-fj-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jaa-space-1);
+  max-width: 100%;
+  padding-left: var(--jaa-space-2);
+  border: 1px solid var(--jaa-border-strong);
+  border-radius: 999px;
+  background: var(--jaa-surface);
+}
+
+.jaa-fj-chip__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.jaa-fj-chip__remove:hover:not(:disabled) {
+  background: var(--jaa-neutral-bg);
+}
+
+.jaa-fj-chip__remove:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.jaa-fj-add {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--jaa-space-2);
+}
+
+.jaa-fj-add .jaa-field {
+  width: 100%;
+}

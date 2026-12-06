@@ -78,14 +78,20 @@ function isExpired(grant: PolicyGrant, now: Date): boolean {
  */
 export function evaluateCapability(input: CapabilityInput): CapabilityEvaluation {
   const { capability, provider, tenant, env, now } = input;
-  const deny = (reason: CapabilityDenyReason): CapabilityEvaluation => ({ capability, allowed: false, reason });
+  const deny = (reason: CapabilityDenyReason): CapabilityEvaluation => ({
+    capability,
+    allowed: false,
+    reason,
+  });
   const allow: CapabilityEvaluation = { capability, allowed: true, reason: null };
 
   if (!input.adapterCapabilities.includes(capability)) return deny('capability_not_supported');
   // Fixtures never act in production, whatever the database says.
   if (env === 'production' && FIXTURE_PROVIDERS.includes(provider)) return deny('fixture_in_production');
-  if (input.killSwitch.global || input.killSwitch.providers.includes(provider)) return deny('kill_switch_engaged');
-  if (WRITE_CAPABILITIES.includes(capability) && !input.submissionsEnabled) return deny('submissions_disabled');
+  if (input.killSwitch.global || input.killSwitch.providers.includes(provider))
+    return deny('kill_switch_engaged');
+  if (WRITE_CAPABILITIES.includes(capability) && !input.submissionsEnabled)
+    return deny('submissions_disabled');
 
   if (capability === 'discover' && PUBLIC_BOARD_PROVIDERS.includes(provider)) {
     const board = input.board ?? null;

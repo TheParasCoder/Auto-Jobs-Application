@@ -4,6 +4,7 @@
   "private": true,
   "description": "Zod schemas and types shared by the API, the worker and the extension.",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
     "./enums": "./src/enums.ts",

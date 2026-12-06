@@ -128,7 +128,9 @@ function classifySemantic(
     // A skill we cannot name must never fall back to the total: only an explicit "total" qualifies.
     const total =
       /\b(total|overall)\b/.test(key) ||
-      /^(how many |number of )?(years|yrs) of (professional |work |working )?experience( do you have)?$/.test(key);
+      /^(how many |number of )?(years|yrs) of (professional |work |working )?experience( do you have)?$/.test(
+        key,
+      );
     if (skills.length === 0 && total) {
       return { semantic: { type: 'answer', key: 'experience.total' }, confidence: 0.85 };
     }
@@ -138,7 +140,10 @@ function classifySemantic(
   if (/\brelocat\w*/.test(key)) {
     const scope = relocationScope(label);
     return {
-      semantic: scope === undefined ? { type: 'answer', key: 'relocation' } : { type: 'answer', key: 'relocation', scope },
+      semantic:
+        scope === undefined
+          ? { type: 'answer', key: 'relocation' }
+          : { type: 'answer', key: 'relocation', scope },
       confidence: 0.85,
     };
   }
@@ -153,7 +158,8 @@ function classifySemantic(
     };
   }
 
-  if (/\bnotice period\b/.test(key)) return { semantic: { type: 'answer', key: 'notice_period' }, confidence: 0.85 };
+  if (/\bnotice period\b/.test(key))
+    return { semantic: { type: 'answer', key: 'notice_period' }, confidence: 0.85 };
 
   if (
     /\b(start date|when can you (start|join)|available to (start|join)|earliest (start|joining)|date of joining|joining date)\b/.test(

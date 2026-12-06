@@ -1,0 +1,288 @@
+/* Review Queue and History. Only layout and emphasis: colours come from the shared tokens, and no
+   state is shown by colour alone (every badge and marker has text next to it). */
+.jaa-rq-title {
+  margin: 0;
+  font-size: var(--jaa-text-xl);
+  overflow-wrap: anywhere;
+}
+
+.jaa-rq-title:focus-visible,
+.jaa-rq-question__title:focus-visible {
+  outline: 2px solid var(--jaa-focus);
+  outline-offset: 2px;
+}
+
+.jaa-rq-section-title {
+  margin: 0;
+  font-size: var(--jaa-text-lg);
+}
+
+.jaa-rq-list,
+.jaa-rq-questions,
+.jaa-rq-checklist,
+.jaa-rq-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jaa-rq-item__title,
+.jaa-rq-question__title {
+  margin: 0;
+  font-size: var(--jaa-text-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.jaa-rq-item p,
+.jaa-rq-question p,
+.jaa-rq-kit p {
+  margin: 0;
+}
+
+.jaa-rq-company {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.jaa-rq-reason {
+  margin: 0;
+  padding-inline-start: var(--jaa-space-2);
+  border-inline-start: 3px solid var(--jaa-warning-border);
+  overflow-wrap: anywhere;
+}
+
+.jaa-rq-badge-note {
+  font-weight: 400;
+}
+
+.jaa-rq-host {
+  font-family: var(--jaa-font-mono);
+  overflow-wrap: anywhere;
+}
+
+.jaa-rq-break {
+  overflow-wrap: anywhere;
+}
+
+.jaa-rq-pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.jaa-rq-answer {
+  margin: 0;
+  font-weight: 600;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.jaa-rq-question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-2);
+  padding-block-start: var(--jaa-space-3);
+  border-block-start: 1px solid var(--jaa-border);
+}
+
+.jaa-rq-question:first-child {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.jaa-rq-suggestion {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-1);
+  padding: var(--jaa-space-2);
+  border: 1px dashed var(--jaa-border-strong);
+  border-radius: var(--jaa-radius);
+}
+
+.jaa-rq-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.jaa-rq-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--jaa-space-2);
+  min-height: var(--jaa-target);
+}
+
+.jaa-rq-choice .jaa-hint {
+  margin: 0;
+  padding-inline-start: var(--jaa-space-5);
+}
+
+.jaa-rq-checklist__item {
+  display: flex;
+  gap: var(--jaa-space-2);
+}
+
+.jaa-rq-checklist__mark {
+  flex: none;
+  width: 1.25em;
+  font-weight: 700;
+  text-align: center;
+}
+
+.jaa-rq-plain-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-1);
+  margin: 0;
+  padding-inline-start: var(--jaa-space-4);
+}
+
+.jaa-rq-plain-list--spaced {
+  gap: var(--jaa-space-3);
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.jaa-rq-kit,
+.jaa-rq-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-3);
+  margin: 0;
+}
+
+.jaa-rq-kit__label,
+.jaa-rq-facts dt {
+  color: var(--jaa-text-muted);
+  font-size: var(--jaa-text-sm);
+}
+
+.jaa-rq-kit__value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--jaa-space-2);
+  margin: 0;
+}
+
+.jaa-rq-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.jaa-rq-disclosure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-2);
+}
+
+.jaa-rq-disclosure__toggle {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--jaa-space-2);
+  min-height: var(--jaa-target);
+  padding: 0 var(--jaa-space-2);
+  border: 1px solid var(--jaa-border-strong);
+  border-radius: var(--jaa-radius);
+  background: transparent;
+  color: var(--jaa-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.jaa-rq-disclosure__toggle:focus-visible {
+  outline: 2px solid var(--jaa-focus);
+  outline-offset: 2px;
+}
+
+.jaa-rq-disclosure__toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.jaa-rq-disclosure__region {
+  padding-inline-start: var(--jaa-space-2);
+  border-inline-start: 2px solid var(--jaa-border);
+}
+
+.jaa-rq-inflight {
+  margin: 0;
+  padding: var(--jaa-space-3);
+  border-radius: var(--jaa-radius);
+}
+
+.jaa-rq-inflight p {
+  margin: 0;
+}
+
+.jaa-rq-inflight--idle {
+  border: 1px dashed var(--jaa-border-strong);
+  color: var(--jaa-text-muted);
+}
+
+.jaa-rq-inflight--busy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-2);
+  border: 2px solid var(--jaa-info-border);
+  background: var(--jaa-info-bg);
+  color: var(--jaa-info-text);
+}
+
+.jaa-rq-inflight__title {
+  display: flex;
+  align-items: center;
+  gap: var(--jaa-space-2);
+  font-weight: 700;
+}
+
+.jaa-rq-run-item,
+.jaa-rq-timeline__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-1);
+}
+
+.jaa-rq-timeline__item {
+  padding-inline-start: var(--jaa-space-3);
+  border-inline-start: 2px solid var(--jaa-border);
+}
+
+.jaa-rq-timeline__what {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* History: a provider-confirmed submission and the candidate's own report must never look alike.
+   Besides the different words and badge glyph, the card edge differs in style, not only in colour. */
+.jaa-hist-item--confirmed {
+  border-inline-start: 6px solid var(--jaa-success-border);
+}
+
+.jaa-hist-item--manual {
+  border-inline-start: 6px dashed var(--jaa-border-strong);
+}
+
+.jaa-hist-proof {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.jaa-rq-spinner {
+  display: inline-block;
+  margin-inline-end: var(--jaa-space-1);
+  vertical-align: -0.1em;
+}
