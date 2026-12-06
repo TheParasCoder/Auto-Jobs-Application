@@ -1,10 +1,64 @@
 // Applications: create, list, get, draft, answers, handoff, manual report, skip/restore, reconcile, events, receipt.
-// Placeholder: the slice that owns these endpoints mounts them here with registerRoute(app, ctx,
-// routes.<id>, handler) from '../http/route'. Until then routes/index.ts answers them with 503 behind
-// the usual guards, so the contract table is always fully mounted.
+import { routes } from '@jaa/contracts';
 import type { AppContext } from '@jaa/core';
+import {
+  answerDraftQuestion,
+  createApplication,
+  getApplication,
+  getApplicationReceipt,
+  listApplicationEvents,
+  listApplications,
+  openHandoff,
+  prepareDraft,
+  reconcileManually,
+  reportManual,
+  restoreApplication,
+  skipApplication,
+} from '@jaa/core';
 import type { FastifyInstance } from 'fastify';
 
-export function registerApplicationsRoutes(_app: FastifyInstance, _ctx: AppContext): void {
-  // Nothing yet.
+import { registerRoute } from '../http/route';
+
+export function registerApplicationsRoutes(app: FastifyInstance, ctx: AppContext): void {
+  registerRoute(app, ctx, routes.applicationCreate, ({ auth, body }) =>
+    createApplication(ctx, auth.userId, body),
+  );
+  registerRoute(app, ctx, routes.applicationList, ({ auth, query }) =>
+    listApplications(ctx, auth.userId, query),
+  );
+  registerRoute(app, ctx, routes.applicationGet, ({ auth, params }) =>
+    getApplication(ctx, auth.userId, params.applicationId),
+  );
+
+  registerRoute(app, ctx, routes.applicationPrepareDraft, ({ auth, params, body }) =>
+    prepareDraft(ctx, auth.userId, params.applicationId, body),
+  );
+  registerRoute(app, ctx, routes.applicationAnswer, ({ auth, params, body, request }) =>
+    answerDraftQuestion(ctx, auth.userId, params.applicationId, params.questionId, body, {
+      requestId: request.id,
+    }),
+  );
+
+  registerRoute(app, ctx, routes.applicationHandoff, ({ auth, params }) =>
+    openHandoff(ctx, auth.userId, params.applicationId),
+  );
+  registerRoute(app, ctx, routes.applicationManualReport, ({ auth, params }) =>
+    reportManual(ctx, auth.userId, params.applicationId),
+  );
+  registerRoute(app, ctx, routes.applicationSkip, ({ auth, params }) =>
+    skipApplication(ctx, auth.userId, params.applicationId),
+  );
+  registerRoute(app, ctx, routes.applicationRestore, ({ auth, params }) =>
+    restoreApplication(ctx, auth.userId, params.applicationId),
+  );
+  registerRoute(app, ctx, routes.applicationReconcile, ({ auth, params, body }) =>
+    reconcileManually(ctx, auth.userId, params.applicationId, body),
+  );
+
+  registerRoute(app, ctx, routes.applicationEvents, ({ auth, params, query }) =>
+    listApplicationEvents(ctx, auth.userId, params.applicationId, query),
+  );
+  registerRoute(app, ctx, routes.applicationReceipt, ({ auth, params }) =>
+    getApplicationReceipt(ctx, auth.userId, params.applicationId),
+  );
 }

@@ -204,7 +204,8 @@ const isAnnotation = (r: Row): boolean => {
 };
 
 /** Same baseline. Much tighter than row grouping: table cells sit on the SAME baseline, neighbouring columns only nearly. */
-const sameBaseline = (a: Row, b: Row): boolean => Math.abs(a.y - b.y) <= Math.max(1, 0.15 * Math.min(a.h, b.h));
+const sameBaseline = (a: Row, b: Row): boolean =>
+  Math.abs(a.y - b.y) <= Math.max(1, 0.15 * Math.min(a.h, b.h));
 
 /**
  * "Label / dates" columns: the side with less text has short rows (a date range, a label), nearly
@@ -226,16 +227,24 @@ function isTabular(left: Row[], right: Row[], o: Required<LayoutOptions>): boole
   if (aligned / narrow.length < o.tabularAlignment) return false;
 
   if (narrow.filter(isAnnotation).length / narrow.length >= o.tabularLabelFraction) return true;
-  // Longest run of narrow rows that follow each other without a row of the wide side alone between them.
+  // Longest run of narrow rows that follow each other without a row of the wide side alone between
+  // them. Both sides are walked once, top to bottom.
   const sorted = [...narrow].sort((a, b) => a.y - b.y);
+  const others = [...wide].sort((a, b) => a.y - b.y);
+  let next = 0;
   let run = 1;
   let longest = 1;
   for (let i = 1; i < sorted.length; i++) {
     const above = sorted[i - 1]!;
     const below = sorted[i]!;
-    const between = wide.some(
-      (q) => q.y > above.y && q.y < below.y && !sameBaseline(q, above) && !sameBaseline(q, below),
-    );
+    while (next < others.length && others[next]!.y <= above.y) next++;
+    let between = false;
+    for (let k = next; k < others.length && others[k]!.y < below.y; k++) {
+      if (!sameBaseline(others[k]!, above) && !sameBaseline(others[k]!, below)) {
+        between = true;
+        break;
+      }
+    }
     run = between ? 1 : run + 1;
     longest = Math.max(longest, run);
   }

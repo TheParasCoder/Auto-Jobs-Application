@@ -78,7 +78,73 @@ function buildIndex(skills: readonly Skill[]): AliasIndex {
 const INDEX = buildIndex(SKILLS);
 const SKILL_BY_ID: ReadonlyMap<string, Skill> = new Map(SKILLS.map((skill) => [skill.id, skill]));
 
+/**
+ * Single-word aliases that are also ordinary words, with the neighbours that show the ordinary
+ * meaning: "maintenance windows", "windows of opportunity", "call routing", "oracle of Delphi",
+ * "puppet shows", "Swift response", "REST of the team", "Excel in a fast-paced team". Only the
+ * one-word alias is affected: "Windows Server", "Oracle Database" and "REST API" match as before.
+ */
+const ORDINARY_USE: ReadonlyMap<string, { before?: ReadonlySet<string>; after?: ReadonlySet<string> }> =
+  new Map([
+    [
+      'windows',
+      {
+        before: new Set([
+          'maintenance',
+          'change',
+          'time',
+          'outage',
+          'delivery',
+          'launch',
+          'booking',
+          'fitting',
+          'cleaning',
+          'doors',
+        ]),
+        after: new Set(['of', 'cleaning', 'cleaner', 'fitting', 'fitter']),
+      },
+    ],
+    [
+      'routing',
+      {
+        before: new Set([
+          'call',
+          'ticket',
+          'email',
+          'mail',
+          'message',
+          'order',
+          'lead',
+          'case',
+          'document',
+          'payment',
+          'skills',
+        ]),
+      },
+    ],
+    ['switching', { before: new Set(['context', 'task', 'career', 'job']) }],
+    ['oracle', { after: new Set(['of']) }],
+    ['puppet', { after: new Set(['show', 'shows', 'theatre', 'theater']) }],
+    ['swift', { after: new Set(['response', 'resolution', 'action', 'delivery', 'turnaround', 'manner']) }],
+    ['rest', { after: new Set(['of']) }],
+    ['excel', { after: new Set(['in', 'at']) }],
+    ['dante', { after: new Set(['alighieri']) }],
+  ]);
+
+function isOrdinaryUse(entry: AliasEntry, tokens: readonly SkillToken[], at: number): boolean {
+  if (entry.tokens.length !== 1) return false;
+  const context = ORDINARY_USE.get(entry.tokens[0] ?? '');
+  if (context === undefined) return false;
+  const previous = tokens[at - 1]?.norm;
+  const next = tokens[at + 1]?.norm;
+  return (
+    (previous !== undefined && context.before?.has(previous) === true) ||
+    (next !== undefined && context.after?.has(next) === true)
+  );
+}
+
 function entryMatchesAt(entry: AliasEntry, tokens: readonly SkillToken[], at: number, text: string): boolean {
+  if (isOrdinaryUse(entry, tokens, at)) return false;
   for (let k = 0; k < entry.tokens.length; k += 1) {
     const token = tokens[at + k];
     if (token === undefined || token.norm !== entry.tokens[k]) return false;

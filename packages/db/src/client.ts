@@ -104,7 +104,12 @@ function createPgHandle(connectionString: string, options: CreateDbOptions): DbH
     // Pool exhaustion becomes an error instead of a request that hangs forever.
     connectionTimeoutMillis: 5_000,
     // Server-side guard rails, sent as connection parameters: they bound runaway statements,
-    // lock waits and forgotten transactions.
+    // lock waits and forgotten transactions. PGlite enforces NONE of them, so no PGlite test ever
+    // sees them fire; errors.ts classifies them (isStatementTimeout 57014, isLockTimeout 55P03,
+    // isIdleTransactionTimeout 25P03, isRetryableDbError).
+    // RULE that follows from the third one, and from the per-user event lock (see application_events):
+    // NO TRANSACTION MAY STAY OPEN ACROSS A PROVIDER CALL or any other slow non-database work. Commit
+    // the state change, make the call, record the result in a second transaction.
     statement_timeout: options.statementTimeoutMs ?? 30_000,
     lock_timeout: 10_000,
     idle_in_transaction_session_timeout: 60_000,

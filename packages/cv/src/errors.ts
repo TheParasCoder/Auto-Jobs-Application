@@ -41,6 +41,18 @@ export class ParseFailure extends Error {
   }
 }
 
+/**
+ * The parser itself is broken: a dependency is missing or cannot be read. Deliberately NOT a
+ * ParseFailure: it says nothing about the file, so it must never be reported as one. The child
+ * turns it into a start-up failure and the host into a ParserUnavailableError.
+ */
+export class ParserSetupError extends Error {
+  override name = 'ParserSetupError';
+  constructor(message: string, cause?: unknown) {
+    super(message, { cause });
+  }
+}
+
 export const tooLarge = (limit: ExceededLimit, message: string, detail: FailureDetail = {}): ParseFailure =>
   new ParseFailure('too_large', message, { ...detail, limit });
 

@@ -6,7 +6,7 @@ import { titleSimilarity } from '../roles/similarity';
 
 import { normalizeCompany } from './company';
 import type { PostingIdentity } from './identity';
-import { normalizeRequisitionId, sameReliableIdentity } from './identity';
+import { differentPostsOnSameBoard, normalizeRequisitionId, sameReliableIdentity } from './identity';
 
 export const PROBABLE_DUPLICATE_TITLE_SIMILARITY = 0.85;
 
@@ -23,7 +23,7 @@ function identifiersConflict(a: DuplicateCandidate, b: DuplicateCandidate): bool
     const reqB = normalizeRequisitionId(b.requisitionId);
     if (reqA !== '' && reqB !== '' && reqA !== reqB) return true;
   }
-  return a.provider === b.provider && a.tenant === b.tenant && a.sourceJobId !== b.sourceJobId;
+  return differentPostsOnSameBoard(a, b);
 }
 
 /** Unknown is compatible; two stated places must name the same place (any pair of a multi-place text). */

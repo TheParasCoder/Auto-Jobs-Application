@@ -372,7 +372,7 @@ export async function startTestObjectStorage(
     config,
     backend: double ? 'memory-s3' : 'external',
     async stop() {
-      for (const key of await storage.list('')) await storage.delete(key);
+      for (const key of await storage.listAll()) await storage.delete(key);
       await storage.close();
       await double?.close();
     },

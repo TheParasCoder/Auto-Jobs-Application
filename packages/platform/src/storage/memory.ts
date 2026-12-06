@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 
 import type { Clock } from '../clock';
 import { systemClock } from '../clock';
-import { assertObjectKey, assertPresignOptions, StorageError } from './port';
+import { assertListPrefix, assertObjectKey, assertPresignOptions, StorageError } from './port';
 import type { GetObjectResult, ObjectInfo, ObjectStorage, PresignOptions, PutOptions } from './port';
 
 interface StoredObject {
@@ -75,11 +75,13 @@ export class MemoryObjectStorage implements ObjectStorage {
   }
 
   async head(key: string): Promise<ObjectInfo | null> {
+    assertObjectKey(key);
     const found = this.#objects.get(key);
     return found ? info(key, found) : null;
   }
 
   async get(key: string, range?: string): Promise<GetObjectResult | null> {
+    assertObjectKey(key);
     const found = this.#objects.get(key);
     if (!found) return null;
     const total = found.body.length;
@@ -94,6 +96,7 @@ export class MemoryObjectStorage implements ObjectStorage {
   }
 
   async copy(fromKey: string, toKey: string): Promise<{ etag: string }> {
+    assertObjectKey(fromKey);
     assertObjectKey(toKey);
     const source = this.#objects.get(fromKey);
     if (!source) throw new StorageError('object_missing', 'The object to copy does not exist.');
@@ -102,6 +105,8 @@ export class MemoryObjectStorage implements ObjectStorage {
   }
 
   async move(fromKey: string, toKey: string): Promise<void> {
+    assertObjectKey(fromKey);
+    assertObjectKey(toKey);
     if (!this.#objects.has(fromKey)) {
       if (this.#objects.has(toKey)) return; // an earlier attempt already finished
       throw new StorageError('object_missing', 'The object to move does not exist.');
@@ -111,10 +116,12 @@ export class MemoryObjectStorage implements ObjectStorage {
   }
 
   async delete(key: string): Promise<void> {
+    assertObjectKey(key);
     this.#objects.delete(key);
   }
 
   async list(prefix: string): Promise<string[]> {
+    assertListPrefix(prefix);
     return [...this.#objects.keys()].filter((key) => key.startsWith(prefix)).sort();
   }
 

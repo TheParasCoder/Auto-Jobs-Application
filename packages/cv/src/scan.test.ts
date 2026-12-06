@@ -79,6 +79,126 @@ describe('structuralScan on PDFs', () => {
     expect(await scan(pdf)).toEqual({ status: 'ok', type: 'pdf', flags: [] });
   });
 
+  it('flags a script entry whatever form its value has, and not the bare letters', async () => {
+    for (const entry of [
+      '/JS (app.alert\\(1\\))',
+      '/JS<6170702e616c657274283129>',
+      '/JS 9 0 R',
+      '/JS\n9 0 R',
+    ]) {
+      const pdf = makeRawPdf({ pages: [text], extraObjects: [`<< /Type /Action ${entry} >>`] });
+      expect(await scan(pdf), entry).toMatchObject({ status: 'ok', flags: ['pdf_javascript'] });
+    }
+    const harmless = makeRawPdf({ pages: [text], extraObjects: ['<< /Kind /JS /JS /None >>'] });
+    expect(await scan(harmless)).toEqual({ status: 'ok', type: 'pdf', flags: [] });
+  });
+
+  describe('stream data', () => {
+    /** Reproducible bytes: the same "random" megabyte on every run. */
+    function noise(length: number, alphabet?: string): string {
+      let state = 0x2545f491;
+      let out = '';
+      for (let i = 0; i < length; i++) {
+        state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+        const value = state >>> 16;
+        out +=
+          alphabet === undefined
+            ? String.fromCharCode(value & 0xff)
+            : alphabet.charAt(value % alphabet.length);
+      }
+      return out;
+    }
+    const streamObject = (dictionary: string, data: string): string =>
+      `<< ${dictionary} /Length ${data.length} >>\nstream\n${data}\nendstream`;
+    /** Every name the scanner flags, as it would turn up by chance in megabytes of compressed data. */
+    const NAMES =
+      '/JS (x) /JS<00> /JS 1 0 R /JavaScript /Launch /EmbeddedFile /EmbeddedFiles /OpenAction /Encrypt ';
+
+    it('is not searched for names: a megabyte of image data with every flagged name in it is clean', async () => {
+      const binary = noise(1024 * 1024).replace(/endstream|endobj/g, 'XXXXXXXXX');
+      const data = Array.from({ length: 16 }, (_, part) =>
+        binary.slice(part * 65536, (part + 1) * 65536),
+      ).join(NAMES);
+      const pdf = makeRawPdf({
+        pages: [text],
+        extraObjects: [streamObject('/Type /XObject /Subtype /Image /Width 1 /Height 1', data)],
+      });
+      expect(data).toContain('/JS (x)');
+      expect(await scan(pdf)).toEqual({ status: 'ok', type: 'pdf', flags: [] });
+    });
+
+    it('is not searched for names when it is ASCII85 text either', async () => {
+      const alphabet = Array.from({ length: 85 }, (_, index) => String.fromCharCode(33 + index)).join('');
+      // 85 printable characters with "/", "J", "S", "(" and "<" among them: in a megabyte "/JS(" turns
+      // up by chance in a few files out of a hundred. Here it is put in, so that every run has it.
+      const encoded = noise(1024 * 1024, alphabet).replace(/endstream|endobj/g, 'XXXXXXXXX');
+      const data = `${encoded.slice(0, 400_000)}/JS(${encoded.slice(400_000, 800_000)}/JS<${encoded.slice(800_000)}`;
+      const pdf = makeRawPdf({
+        pages: [text],
+        extraObjects: [streamObject('/Filter [/ASCII85Decode /FlateDecode]', `${data}~>`)],
+      });
+      expect(await scan(pdf)).toEqual({ status: 'ok', type: 'pdf', flags: [] });
+    });
+
+    it('still reads the dictionary of a stream', async () => {
+      const pdf = makeRawPdf({
+        pages: [text],
+        extraObjects: [streamObject('/Type /EmbeddedFile', NAMES), streamObject('/S /JavaScript', 'x')],
+      });
+      expect(await scan(pdf)).toMatchObject({ flags: ['pdf_javascript', 'pdf_embedded_file'] });
+    });
+
+    it('cannot be faked to hide a script: a "stream" inside a string hides nothing', async () => {
+      const pdf = makeRawPdf({
+        pages: [text],
+        extraObjects: ['<< /A (>>\nstream\n) /S /JavaScript /JS (app.alert\\(1\\)) /B (endstream) >>'],
+      });
+      expect(await scan(pdf)).toMatchObject({ status: 'ok', flags: ['pdf_javascript'] });
+    });
+
+    it('cannot be faked to hide a script: a "stream" inside a comment hides nothing', async () => {
+      const pdf = makeRawPdf({
+        pages: [text],
+        extraObjects: ['<< /A 1 % >> stream\n/JS (app.alert\\(1\\)) /B (endstream) >>'],
+      });
+      expect(await scan(pdf)).toMatchObject({ status: 'ok', flags: ['pdf_javascript'] });
+    });
+
+    it('cannot be faked to hide a script: a "stream" that runs over other objects hides nothing', async () => {
+      const pdf = makeRawPdf({
+        pages: [text],
+        extraObjects: ['<< /Length 5 >>\nstream\nhello', '<< /JS (app.alert\\(1\\)) >>', '(endstream)'],
+      });
+      expect(await scan(pdf)).toMatchObject({ status: 'ok', flags: ['pdf_javascript'] });
+    });
+
+    it('keeps everything when the structure cannot be followed', async () => {
+      const pdf = makeRawPdf({
+        pages: [text],
+        extraObjects: ['<< /T (this string never closes >>', streamObject('', '/JS (x)')],
+      });
+      // Doubt leads to a flag, never to silence.
+      expect(await scan(pdf)).toMatchObject({ status: 'ok', flags: ['pdf_javascript'] });
+    });
+
+    it.each([
+      ['empty streams', '>>stream\nendstream ', ''],
+      ['stream keywords that all run to one far end', '>>stream\nendobj ', ' endstream'],
+      ['comments', '%\n', ''],
+      ['strings', '()', ''],
+    ])('stays linear on a file that is nothing but %s', async (_name, filler, last) => {
+      // The scan runs in the worker process: four megabytes of structure must not cost more than data.
+      const size = 4 * 1024 * 1024;
+      const head = '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n';
+      const tail = `${last}\nstartxref\n0\n%%EOF\n`;
+      const body = filler.repeat(Math.ceil(size / filler.length)).slice(0, size);
+      const started = performance.now();
+      const result = await scan(new Uint8Array(Buffer.from(head + body + tail, 'latin1')));
+      expect(result).toEqual({ status: 'ok', type: 'pdf', flags: [] });
+      expect(performance.now() - started).toBeLessThan(5_000);
+    });
+  });
+
   it('refuses a PDF without end marker, cross-reference pointer or objects', async () => {
     const whole = Buffer.from(makeRawPdf({ pages: [text] })).toString('latin1');
     const bytes = (value: string) => new Uint8Array(Buffer.from(value, 'latin1'));

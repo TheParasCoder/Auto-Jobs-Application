@@ -193,7 +193,11 @@ export async function enqueue(db: Db, job: EnqueueInput, now: Date): Promise<Enq
       )
       .limit(1);
     if (existing !== undefined) {
-      return { id: existing.id, created: false, status: existing.status === 'running' ? 'running' : 'queued' };
+      return {
+        id: existing.id,
+        created: false,
+        status: existing.status === 'running' ? 'running' : 'queued',
+      };
     }
   }
   throw new Error('enqueue: could not resolve the dedupe key');

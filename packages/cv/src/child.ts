@@ -9,8 +9,8 @@
 import { writeSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 
-import { ParseFailure, tooLarge } from './errors.ts';
-import { RSS_MARKER } from './protocol.ts';
+import { ParseFailure, ParserSetupError, tooLarge } from './errors.ts';
+import { RSS_MARKER, STARTUP_EXIT_CODE, STARTUP_MARKER } from './protocol.ts';
 import type { ChildRequest, ChildResponse } from './protocol.ts';
 
 // Nothing but the response may reach stdout, whatever a dependency decides to log.
@@ -59,8 +59,24 @@ function respond(response: ChildResponse, exitCode: number): void {
   process.stdout.write(JSON.stringify(response) + '\n', () => process.exit(exitCode));
 }
 
+/** The error code of what stopped the parser from loading ("ERR_MODULE_NOT_FOUND"), for the operator. */
+function setupCause(error: ParserSetupError): string {
+  const code = (error.cause as { code?: unknown } | undefined)?.code;
+  return typeof code === 'string' && /^[A-Z_]{1,60}$/.test(code) ? code : 'UNKNOWN';
+}
+
 function fail(error: unknown): void {
   const ms = performance.now();
+  if (error instanceof ParserSetupError) {
+    // The parser could not be loaded. That is not an answer about the file, so none is given: the
+    // marker and the exit code tell the host that the installation is broken.
+    try {
+      writeSync(2, `${STARTUP_MARKER} ${setupCause(error)}\n`);
+    } catch {
+      // stderr is gone; the exit code still tells the host
+    }
+    process.exit(STARTUP_EXIT_CODE);
+  }
   if (error instanceof ParseFailure) {
     const { code, message, detail } = error;
     respond({ ok: false, ms, peakRssBytes: peakRss(), error: { code, message, detail } }, 0);
@@ -108,11 +124,20 @@ function readRequest(input: Buffer): { request: ChildRequest; payload: Buffer } 
   return { request, payload };
 }
 
+/** yauzl and saxes are loaded with the parser; pdf.js when the first PDF is opened (see pdf.ts). */
+async function loadParser() {
+  try {
+    return (await import('./parse.ts')).parseCv;
+  } catch (error) {
+    throw new ParserSetupError('The parser modules could not be loaded', error);
+  }
+}
+
 try {
   const { request, payload } = readRequest(await readStdin(HARD_REQUEST_CAP));
   if (request.maxRssBytes > 0) startRssWatchdog(request.maxRssBytes);
   // The parsers are imported only now: a malformed request never reaches pdf.js, yauzl or saxes.
-  const { parseCv } = await import('./parse.ts');
+  const parseCv = await loadParser();
   const result = await parseCv(payload, request.limits);
   respond({ ok: true, ms: performance.now(), peakRssBytes: peakRss(), result }, 0);
 } catch (error) {

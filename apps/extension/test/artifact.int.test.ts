@@ -219,6 +219,10 @@ describe('verifyArtifact catches violations', () => {
 
   it('rejects forbidden strings, source maps, remote URLs and eval in emitted files', () => {
     expect(extraScript('const api = "http://localhost:8787";')).toMatch(/localhost/);
+    expect(extraScript('const board = "acmenetworks";')).toMatch(/acmenetworks/);
+    expect(extraScript('const host = "careers.initech.example";')).toMatch(/initech/);
+    expect(extraScript('class ZodError extends Error {}')).toMatch(/schema library/);
+    expect(extraScript('schema.safeParse(value);')).toMatch(/schema library/);
     expect(extraScript('fetch("https://cdn.example.net/lib.js");')).toMatch(/unexpected URL/);
     expect(extraScript('eval("1")')).toMatch(/eval/);
     expect(extraScript('import "https://cdn.example.net/x.js";')).toMatch(/non-relative import/);

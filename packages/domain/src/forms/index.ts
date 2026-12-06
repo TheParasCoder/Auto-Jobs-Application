@@ -1,5 +1,5 @@
 export type { LabelClassification } from './classify';
-export { CLASSIFY_CONFIDENT, classifyQuestionLabel, parseUnitHints } from './classify';
+export { CLASSIFY_CONFIDENT, classifyQuestionLabel, labelSensitivity, parseUnitHints } from './classify';
 export type { CandidateValueCheck } from './confirm';
 export { applyCandidateConfirmation, displayQuestionValue, validateCandidateValue } from './confirm';
 export type { LongAnswerDraft } from './draft-long-answer';

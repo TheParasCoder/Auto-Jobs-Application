@@ -18,7 +18,7 @@ import { canonicalScope } from '../answers/scope';
 import { sameCompany } from '../dedup/company';
 import { formatMonths } from '../experience/format';
 import { countryName, isCountryCode } from '../location/countries';
-import { formatLocation, locationFromTarget, matchesAnyLocation } from '../location/match';
+import { formatLocation, locationFromTarget, locationsMatch, matchesAnyLocation } from '../location/match';
 import { isRemoteText, parseLocations } from '../location/parse';
 import { moneyOverlapsOrExceeds } from '../money/compare';
 import { formatMoney } from '../money/format';
@@ -107,6 +107,21 @@ function countryText(code: string): string {
   return isCountryCode(code) ? countryName(code) : code;
 }
 
+/**
+ * Whole-word match of an exclude keyword that also accepts the plural of its last word, so
+ * "night shift" excludes "rotating night shifts". Nothing longer is accepted: "intern" must not
+ * exclude "internal" or "international". Both arguments are already `foldKey`ed.
+ */
+function containsKeyword(haystack: string, keyword: string): boolean {
+  if (keyword === '') return false;
+  return (
+    containsWords(haystack, keyword) ||
+    containsWords(haystack, `${keyword}s`) ||
+    containsWords(haystack, `${keyword}es`) ||
+    (keyword.endsWith('y') && containsWords(haystack, `${keyword.slice(0, -1)}ies`))
+  );
+}
+
 /** Title and description: what the exclude keywords are searched in. */
 function jobText(job: MatchJob): string {
   return `${job.title}\n${job.descriptionText}`;
@@ -192,15 +207,32 @@ function locationSignal(
   }
   if (remoteOk) return facts(known(weight, 1, 'Remote work, which you accept.', ['Remote']));
 
-  const destinations = answersOfKey(candidate.answers, 'relocation')
-    .filter(
-      (r) =>
-        r.state === 'answered' &&
-        !isAnswerExpired(r, now) &&
-        (r.value?.answer === 'yes' || r.value?.answer === 'conditional'),
-    )
+  const relocation = answersOfKey(candidate.answers, 'relocation').filter(
+    (r) => r.state === 'answered' && !isAnswerExpired(r, now),
+  );
+  const approves = (r: (typeof relocation)[number]): boolean =>
+    r.value?.answer === 'yes' || r.value?.answer === 'conditional';
+  const destinations = relocation
+    .filter(approves)
     .map((r) => locationFromTarget({ city: r.scope.city ?? null, country: r.scope.country }));
-  const relocatable = places.find((p) => matchesAnyLocation(p, destinations));
+  // The most specific answer decides: a record for the job's own city wins over the record for its
+  // country, so "yes" for the UAE does not approve Sharjah when Sharjah itself was answered "no".
+  const approved = (place: LocationValue): boolean => {
+    if (place.country === null) return matchesAnyLocation(place, destinations);
+    const inCountry = relocation.filter((r) => r.scope.country === place.country);
+    const countryLevel = inCountry.filter((r) => r.scope.city === undefined);
+    if (place.city === null) {
+      // A posting that names only the country: the country answer, else any approved city in it.
+      return countryLevel.length > 0 ? countryLevel.some(approves) : inCountry.some(approves);
+    }
+    const forCity = inCountry.filter(
+      (r) =>
+        r.scope.city !== undefined &&
+        locationsMatch(place, locationFromTarget({ city: r.scope.city, country: r.scope.country })),
+    );
+    return forCity.length > 0 ? forCity.every(approves) : countryLevel.some(approves);
+  };
+  const relocatable = places.find(approved);
   if (relocatable !== undefined) {
     const where = formatLocation(relocatable);
     return facts(
@@ -247,6 +279,12 @@ interface PayFacts {
   signal: Signal;
   /** true = reaches the expectation, false = below it, null = cannot be compared. */
   meets: boolean | null;
+  /**
+   * Whether `meets` compares like with like. A posting states no basis and no component, which by
+   * convention is gross base pay; an expectation that is net or total, or that was saved for
+   * another market, is only an indication and must not exclude a job on its own.
+   */
+  likeForLike: boolean;
 }
 
 function compensationSignal(
@@ -263,7 +301,7 @@ function compensationSignal(
     pay.period === null ||
     (pay.min === null && pay.max === null)
   ) {
-    return { signal: unknown(weight, 'The posting does not state pay.'), meets: null };
+    return { signal: unknown(weight, 'The posting does not state pay.'), meets: null, likeForLike: false };
   }
   // Same currency only: currencies are never converted. Prefer the record saved for the job's market.
   const rank = (country: string | undefined): number =>
@@ -282,6 +320,7 @@ function compensationSignal(
     return {
       signal: unknown(weight, `You have no expected compensation in ${pay.currency} to compare with.`),
       meets: null,
+      likeForLike: false,
     };
   }
   const { money, allowPeriodConversion } = expected.value;
@@ -293,14 +332,20 @@ function compensationSignal(
         'The posted pay cannot be compared with your expectation (different pay period).',
       ),
       meets: null,
+      likeForLike: false,
     };
   }
   const yours = formatMoney(money);
+  const savedFor = expected.scope.country;
   return {
     signal: meets
       ? known(weight, 1, `The posted pay reaches your expectation of ${yours}.`, [yours])
       : known(weight, 0, `The posted pay is below your expectation of ${yours}.`, [], [yours]),
     meets,
+    likeForLike:
+      money.basis === 'gross' &&
+      money.component === 'base' &&
+      (savedFor === undefined || savedFor === jobCountry),
   };
 }
 
@@ -355,7 +400,7 @@ export function scoreJob(
     dealBreakers.push(`The company is on your exclude list (${excludedCompany}).`);
   const haystack = foldKey(jobText(job));
   for (const keyword of rules.excludeKeywords) {
-    if (containsWords(haystack, foldKey(keyword))) {
+    if (containsKeyword(haystack, foldKey(keyword))) {
       dealBreakers.push(`The posting contains a keyword you excluded (${keyword}).`);
     }
   }
@@ -375,8 +420,14 @@ export function scoreJob(
     }
   }
   if (rules.compensationMinimum) {
-    if (pay.meets === false) dealBreakers.push('The posted pay is below your minimum (pay is a hard rule).');
-    else if (pay.meets === null) {
+    if (pay.meets === false && pay.likeForLike) {
+      dealBreakers.push('The posted pay is below your minimum (pay is a hard rule).');
+    } else if (pay.meets === false) {
+      // Unlike amounts (net or total pay, or a figure saved for another market) never exclude.
+      missingRequirements.push(
+        'Pay is a hard rule: the posted pay looks lower than your expectation, but the two are not stated on the same basis (gross or net, base or total, or another market). Check the pay yourself.',
+      );
+    } else if (pay.meets === null) {
       missingRequirements.push('Pay is a hard rule and the posted pay is missing or cannot be compared.');
     }
   }

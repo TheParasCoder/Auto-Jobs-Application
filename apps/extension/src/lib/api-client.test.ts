@@ -17,7 +17,7 @@ import {
   newIdempotencyKey,
   type RouteMeta,
 } from './api-client';
-import { readSession, readSessionEndReason, writeSession } from './session-store';
+import { clearSession, readSession, readSessionEndReason, writeSession } from './session-store';
 
 /** A route that is not in the contracts table, for `request` and `buildUrl`. */
 const thingRoute: RouteMeta = {
@@ -371,5 +371,143 @@ describe('token refresh', () => {
 
     expect(fake.requests.map((request) => request.url.pathname)).toEqual(['/v1/auth/refresh', '/v1/resumes']);
     expect(bearer(fake.requests[1]!)).toBe('Bearer jaa_at_g2');
+  });
+
+  describe('on a machine whose clock is wrong', () => {
+    // The server's clock; its tokens live 15 minutes.
+    const serverNow = Date.parse('2026-12-06T10:00:00.000Z');
+    const LIFETIME_MS = 15 * 60_000;
+    const refreshes = (): number => fake.to('/v1/auth/refresh').length;
+    /** A server that hands out g2, g3… on each refresh, with or without a Date header. */
+    const rotatingServer = (withDate: boolean): void => {
+      let generation = 1;
+      fake.setHandler((request) => {
+        if (request.url.pathname !== '/v1/auth/refresh') return json(200, { items: [] });
+        generation += 1;
+        const expiry = new Date(serverNow + LIFETIME_MS).toISOString();
+        const { user: _user, ...pair } = tokens(`g${generation}`, expiry);
+        return json(200, pair, withDate ? { Date: new Date(serverNow).toUTCString() } : {});
+      });
+    };
+
+    it.each([
+      ['with the Date header of the answer', true],
+      ['without one', false],
+    ])(
+      'does not refresh before every request when the clock runs 20 minutes fast (%s)',
+      async (_name, withDate) => {
+        // Every token the server issues already looks expired to this machine.
+        let now = serverNow + 20 * 60_000;
+        await writeSession(tokens('g1', new Date(serverNow + LIFETIME_MS).toISOString()));
+        rotatingServer(withDate);
+        const client = createApiClient({ now: () => now });
+
+        for (let call = 0; call < 6; call += 1) {
+          await client.call('resumeList');
+          now += 3000;
+        }
+
+        // One refresh for the token of the sign-in, then none: not one per request.
+        expect(refreshes()).toBe(1);
+        expect(fake.to('/v1/resumes')).toHaveLength(6);
+      },
+    );
+
+    it('still refreshes ahead of time, measured by how long the server says the token lives', async () => {
+      let now = serverNow + 20 * 60_000;
+      await writeSession(tokens('g1', new Date(serverNow + LIFETIME_MS).toISOString()));
+      rotatingServer(true);
+      const client = createApiClient({ now: () => now });
+      await client.call('resumeList');
+      expect(refreshes()).toBe(1);
+
+      now += LIFETIME_MS - 60_000;
+      await client.call('resumeList');
+      expect(refreshes()).toBe(1);
+
+      now += 45_000;
+      await client.call('resumeList');
+      expect(refreshes()).toBe(2);
+      expect(bearer(fake.to('/v1/resumes').at(-1)!)).toBe('Bearer jaa_at_g3');
+    });
+
+    it('falls back on the 401 path when no refresh time can be trusted', async () => {
+      const now = serverNow + 20 * 60_000;
+      await writeSession(tokens('g1', new Date(serverNow + LIFETIME_MS).toISOString()));
+      rotatingServer(false);
+      const client = createApiClient({ now: () => now });
+      await client.call('resumeList');
+      expect(await readSession()).toMatchObject({ accessToken: 'jaa_at_g2', accessRefreshAt: null });
+
+      // The token really expires: the server says so, one refresh, one retry.
+      fake.setHandler((request) => {
+        if (request.url.pathname === '/v1/auth/refresh') {
+          const { user: _user, ...pair } = tokens('g9');
+          return json(200, pair);
+        }
+        return bearer(request) === 'Bearer jaa_at_g9'
+          ? json(200, { items: [] })
+          : apiError(401, 'session_expired');
+      });
+      await client.call('resumeList');
+      expect(await readSession()).toMatchObject({ accessToken: 'jaa_at_g9' });
+    });
+  });
+
+  describe('a refresh that finishes after sign-out', () => {
+    it('does not write the session back', async () => {
+      await writeSession(tokens('g1'));
+      fake.setHandler(async (request) => {
+        if (request.url.pathname === '/v1/auth/refresh') {
+          // The user signs out while the refresh is on its way.
+          await clearSession('signed_out');
+          const { user: _user, ...pair } = tokens('g2');
+          return json(200, pair);
+        }
+        return apiError(401, 'session_expired');
+      });
+
+      await expect(api.call('resumeList')).rejects.toMatchObject({ code: 'unauthenticated' });
+
+      expect(await readSession()).toBeNull();
+      expect(await readSessionEndReason()).toBe('signed_out');
+      // Nothing was retried with a token of the session that was ended.
+      expect(fake.to('/v1/resumes')).toHaveLength(1);
+    });
+
+    it('does not turn the sign-out into "your session was ended" when the server then refuses the token', async () => {
+      await writeSession(tokens('g1'));
+      fake.setHandler(async (request) => {
+        if (request.url.pathname === '/v1/auth/refresh') {
+          await clearSession('signed_out');
+          return apiError(401, 'session_revoked');
+        }
+        return apiError(401, 'session_expired');
+      });
+
+      await expect(api.call('resumeList')).rejects.toBeInstanceOf(ApiError);
+
+      expect(await readSession()).toBeNull();
+      expect(await readSessionEndReason()).toBe('signed_out');
+    });
+
+    it('does not replace the session of a sign-in that happened in the meantime', async () => {
+      await writeSession(tokens('g1'));
+      fake.setHandler(async (request) => {
+        if (request.url.pathname === '/v1/auth/refresh') {
+          await clearSession('signed_out');
+          await writeSession(tokens('other'));
+          const { user: _user, ...pair } = tokens('g2');
+          return json(200, pair);
+        }
+        return apiError(401, 'session_expired');
+      });
+
+      await expect(api.call('resumeList')).rejects.toMatchObject({ code: 'unauthenticated' });
+      expect(await readSession()).toMatchObject({
+        accessToken: 'jaa_at_other',
+        refreshToken: 'jaa_rt_other',
+      });
+    });
   });
 });

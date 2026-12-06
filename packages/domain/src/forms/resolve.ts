@@ -185,8 +185,7 @@ function resolved(
   if (!shaped.ok) return review(question, shaped.reason, shaped.detail, display);
   const conversion = extra.conversion ?? null;
   // For a select the candidate must see the option that will be chosen, not only the saved fact.
-  const shown =
-    shaped.optionLabel === undefined ? display : `${display}; selects "${shaped.optionLabel}"`;
+  const shown = shaped.optionLabel === undefined ? display : `${display}; selects "${shaped.optionLabel}"`;
   return {
     questionId: question.id,
     status: 'resolved',

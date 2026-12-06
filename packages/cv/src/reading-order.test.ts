@@ -43,6 +43,82 @@ describe('layoutPage', () => {
     expect(lines).toHaveLength(12);
   });
 
+  describe('a sidebar on the same baseline grid as the main column', () => {
+    const SIDEBAR = [
+      'CONTACT',
+      'asha@example.com',
+      '+91 98765 43210',
+      'SKILLS',
+      'Cisco',
+      'Fortinet',
+      'Linux',
+      'Python',
+    ];
+    const MAIN = [
+      'EXPERIENCE',
+      'Network Engineer',
+      'Acme Networks, Bengaluru | Mar 2021 - Present',
+      '- Ran the campus network for 2,000 users.',
+      'IT Support Engineer',
+      'Globex Services, Pune | Jun 2018 - Feb 2021',
+      '- Resolved 40 tickets a week.',
+      'EDUCATION',
+    ];
+    // Same font size, same leading, same top: every sidebar row sits exactly beside a main row.
+    const grid = (sideX: number, mainX: number): LayoutItem[] => [
+      run('Asha Verma', 200, 50, 24),
+      ...MAIN.map((text, row) => run(text, mainX, 110 + row * 15)),
+      ...SIDEBAR.map((text, row) => run(text, sideX, 110 + row * 15)),
+    ];
+
+    it('is read as a column of its own when it stands on the left', () => {
+      const { lines, columnSplits } = layoutPage(grid(36, 230));
+      expect(columnSplits).toBe(1);
+      expect(lines.map((line) => line.text)).toEqual(['Asha Verma', ...SIDEBAR, ...MAIN]);
+    });
+
+    it('is read as a column of its own when it stands on the right', () => {
+      const { lines, columnSplits } = layoutPage(grid(420, 36));
+      expect(columnSplits).toBe(1);
+      expect(lines.map((line) => line.text)).toEqual(['Asha Verma', ...MAIN, ...SIDEBAR]);
+    });
+
+    it('never glues a heading to a row of the other column', () => {
+      for (const items of [grid(36, 230), grid(420, 36)]) {
+        expect(layoutPage(items).lines.filter((line) => line.text.includes('\t'))).toEqual([]);
+      }
+    });
+  });
+
+  it('keeps a title with its place and an employer with its dates, two annotated rows at a time', () => {
+    const items: LayoutItem[] = [];
+    for (let role = 0; role < 4; role++) {
+      const y = 100 + role * 60;
+      items.push(run(`Engineer ${role}`, 50, y), run('Bengaluru', 480, y));
+      items.push(run(`Employer ${role}`, 50, y + 14), run('2019 - 2021', 480, y + 14));
+      items.push(run('A description of the work that was done there, in a full line', 50, y + 28));
+      items.push(run('and a second line of it that says how it went.', 50, y + 42));
+    }
+    const { lines, columnSplits } = layoutPage(items);
+    expect(columnSplits).toBe(0);
+    expect(lines[0]?.text).toBe('Engineer 0\tBengaluru');
+    expect(lines[1]?.text).toBe('Employer 0\t2019 - 2021');
+    expect(lines).toHaveLength(16);
+  });
+
+  it('keeps the rows of a "Label: value" table together', () => {
+    const labels = ['Name:', 'Phone:', 'Email:', 'City:', 'Languages:', 'Nationality:'];
+    const items = labels.flatMap((label, row) => [
+      run(label, 50, 100 + row * 16),
+      run(`the value that belongs to row number ${row}`, 200, 100 + row * 16),
+    ]);
+    const { lines, columnSplits } = layoutPage(items);
+    expect(columnSplits).toBe(0);
+    expect(lines.map((line) => line.text)).toEqual(
+      labels.map((label, row) => `${label}\tthe value that belongs to row number ${row}`),
+    );
+  });
+
   it('joins the runs of one line with a space only where there is a gap', () => {
     const { lines } = layoutPage([run('Net', 50, 100), run('work', 65, 100), run('engineer', 90, 100)]);
     expect(lines.map((line) => line.text)).toEqual(['Network engineer']);

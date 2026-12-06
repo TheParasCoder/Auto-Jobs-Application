@@ -25,7 +25,20 @@ export const PRODUCTION_FORBIDDEN_STRINGS = [
   'sample-employer',
   'acme-demo',
   'example.test',
+  // The seeded feed boards of the fixtures package (fixtures/src/feeds/boards.ts). The fixtures
+  // package is not a dependency of the extension, so the ids are repeated here;
+  // test/forbidden-strings.test.ts reads that file and fails when a board is missing from this list.
+  'acmenetworks',
+  'globex',
+  'initech',
+  'umbrella-offline',
 ] as const;
+
+/**
+ * Case-sensitive markers of the schema library. The extension imports types and the two Zod-free
+ * runtime modules of the contracts package only; these must not occur in any target's scripts.
+ */
+export const SCHEMA_LIBRARY_MARKERS = ['ZodError', 'safeParse'] as const;
 
 const MANIFEST_KEYS = [
   'manifest_version',
@@ -145,6 +158,11 @@ export function verifyArtifact(dir: string, target: ResolvedTarget): VerifyResul
     if (!TEXT_FILE.test(name)) continue;
     if (/sourceMappingURL=/.test(raw)) problems.push(`${name}: contains a sourceMappingURL`);
     if (name === 'manifest.json') continue;
+    for (const marker of SCHEMA_LIBRARY_MARKERS) {
+      if (raw.includes(marker)) {
+        problems.push(`${name}: contains "${marker}": the schema library must not be bundled`);
+      }
+    }
     if (/\beval\s*\(/.test(raw)) problems.push(`${name}: contains eval(`);
     if (/\bnew\s+Function\b/.test(raw)) problems.push(`${name}: contains new Function`);
     if (/\bimportScripts\s*\(/.test(raw)) problems.push(`${name}: contains importScripts(`);

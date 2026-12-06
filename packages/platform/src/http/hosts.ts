@@ -23,11 +23,41 @@ export const PRIVATE_HOST_SUFFIXES = [
  * 00-overview section 4 rule 6: the four link-only portals. No server code may request these
  * registrable domains or any sub-domain of them, whatever an allowlist says.
  */
-export const RESTRICTED_PORTAL_DOMAINS = ['linkedin.com', 'indeed.com', 'naukri.com', 'naukrigulf.com'] as const;
+export const RESTRICTED_PORTAL_DOMAINS = [
+  'linkedin.com',
+  'indeed.com',
+  'naukri.com',
+  'naukrigulf.com',
+] as const;
 
 const LOOPBACK = new BlockList();
 LOOPBACK.addSubnet('127.0.0.0', 8, 'ipv4');
 LOOPBACK.addAddress('::1', 'ipv6');
+
+// Where a service of the deployment's own private network may live. Link-local space is
+// deliberately absent: it holds the cloud metadata address.
+const PRIVATE_NETWORK = new BlockList();
+for (const [network, prefix] of [
+  ['10.0.0.0', 8],
+  ['127.0.0.0', 8],
+  ['172.16.0.0', 12],
+  ['192.168.0.0', 16],
+] as const) {
+  PRIVATE_NETWORK.addSubnet(network, prefix, 'ipv4');
+}
+PRIVATE_NETWORK.addSubnet('fc00::', 7, 'ipv6');
+PRIVATE_NETWORK.addAddress('::1', 'ipv6');
+
+/** An address literal in 10/8, 172.16/12, 192.168/16, loopback or fc00::/7 (also as IPv4-mapped IPv6). */
+export function isPrivateNetworkAddress(address: string): boolean {
+  try {
+    const version = isIP(address);
+    if (version === 4) return PRIVATE_NETWORK.check(address, 'ipv4');
+    return version === 6 && PRIVATE_NETWORK.check(address, 'ipv6');
+  } catch {
+    return false;
+  }
+}
 
 /** Lower case, without IPv6 brackets and without trailing dots. */
 export function normaliseHostName(hostname: string): string {

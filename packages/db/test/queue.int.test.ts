@@ -1,8 +1,9 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   claim,
+  claimWithExpired,
   complete,
   countByStatus,
   type Db,
@@ -10,13 +11,15 @@ import {
   expireExhausted,
   extendLease,
   fail,
+  isCheckViolation,
   type JobRow,
   jobs,
   oldestQueuedAt,
   purgeFinished,
+  release,
 } from '../src/index';
 import { createTestDb, type TestDb, truncateAll } from '../src/testing';
-import { at, MINUTE, SECOND, T0 } from './factories';
+import { at, MINUTE, rejection, SECOND, T0 } from './factories';
 
 let testDb: TestDb;
 let db: Db;
@@ -79,15 +82,17 @@ describe('enqueue', () => {
   it('a dedupe key makes a second enqueue a no-op that returns the existing job', async () => {
     const first = await enqueue(db, sweep({ dedupeKey: 'maintenance.sweep' }), T0);
     const second = await enqueue(db, sweep({ dedupeKey: 'maintenance.sweep', priority: 9 }), at(SECOND));
-    expect(second).toEqual({ id: first.id, created: false });
+    expect(first).toEqual({ id: first.id, created: true, status: 'queued' });
+    expect(second).toEqual({ id: first.id, created: false, status: 'queued' });
     expect(await db.$count(jobs)).toBe(1);
     expect((await load(first.id)).priority).toBe(0);
 
-    // Still held while the job is running ...
+    // Still held while the job is running, and the caller is told that it has already started.
     await claimOne(at(SECOND));
     expect(await enqueue(db, sweep({ dedupeKey: 'maintenance.sweep' }), at(2 * SECOND))).toEqual({
       id: first.id,
       created: false,
+      status: 'running',
     });
     // ... and free again once it has finished.
     await complete(db, first.id, { now: at(3 * SECOND) });
@@ -100,6 +105,37 @@ describe('enqueue', () => {
     expect((await enqueue(db, sweep(), T0)).created).toBe(true);
     expect((await enqueue(db, sweep(), T0)).created).toBe(true);
     expect(await db.$count(jobs)).toBe(5);
+  });
+
+  it('dedupe keys are per kind', async () => {
+    const key = 'same-key';
+    const sweepJob = await enqueue(db, sweep({ dedupeKey: key }), T0);
+    const purge = await enqueue(db, { kind: 'storage.purge', payload: { keys: [] }, dedupeKey: key }, T0);
+    expect(purge.created).toBe(true);
+    expect(purge.id).not.toBe(sweepJob.id);
+    // Each kind still dedupes against itself.
+    expect(await enqueue(db, sweep({ dedupeKey: key }), T0)).toMatchObject({
+      id: sweepJob.id,
+      created: false,
+    });
+    expect(
+      await enqueue(db, { kind: 'storage.purge', payload: { keys: [] }, dedupeKey: key }, T0),
+    ).toMatchObject({ id: purge.id, created: false });
+    expect(await db.$count(jobs)).toBe(2);
+  });
+
+  it('dedupe does not depend on the statement being planned with its parameter values', async () => {
+    // A generic plan sees no parameter values. The conflict target of the partial unique index must
+    // therefore spell its predicate with literals, or PostgreSQL finds no matching index (42P10).
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`set local plan_cache_mode = force_generic_plan`);
+      const first = await enqueue(tx, sweep({ dedupeKey: 'generic' }), T0);
+      expect(await enqueue(tx, sweep({ dedupeKey: 'generic' }), T0)).toMatchObject({
+        id: first.id,
+        created: false,
+      });
+    });
+    expect(await db.$count(jobs)).toBe(1);
   });
 
   it('works inside a transaction and rolls back with it', async () => {
@@ -229,6 +265,196 @@ describe('claim', () => {
     // Its dedupe key is free again.
     expect((await enqueue(db, sweep({ dedupeKey: 'poison' }), now)).created).toBe(true);
     expect(await expireExhausted(db, { now })).toEqual([]);
+  });
+
+  it('claimWithExpired hands the buried jobs to the caller, exactly once', async () => {
+    const poison = await enqueue(db, sweep({ maxAttempts: 1, priority: 5 }), T0);
+    const healthy = await enqueue(db, sweep(), T0);
+    await claimOne(T0); // the poison job (higher priority): its only attempt, and the worker dies
+
+    const now = at(LEASE + 1);
+    const result = await claimWithExpired(db, { workerId: 'w', now, limit: 5, leaseMs: LEASE });
+    expect(result.jobs.map((job) => job.id)).toEqual([healthy.id]);
+    expect(result.expired).toHaveLength(1);
+    expect(result.expired[0]).toMatchObject({
+      id: poison.id,
+      kind: 'maintenance.sweep',
+      status: 'dead',
+      lastError: 'lease_expired',
+      finishedAt: now,
+    });
+
+    // Nobody is told twice.
+    const again = await claimWithExpired(db, { workerId: 'w', now: at(2 * LEASE), limit: 5, leaseMs: LEASE });
+    expect(again).toEqual({ jobs: [], expired: [] });
+  });
+
+  it('a worker restricted to some kinds only buries jobs of those kinds', async () => {
+    const { id } = await enqueue(db, sweep({ maxAttempts: 1 }), T0);
+    await claimOne(T0);
+    const now = at(LEASE + 1);
+
+    const other = await claimWithExpired(db, {
+      workerId: 'w',
+      now,
+      limit: 5,
+      leaseMs: LEASE,
+      kinds: ['cv.process'],
+    });
+    expect(other).toEqual({ jobs: [], expired: [] });
+    expect((await load(id)).status).toBe('running');
+
+    const own = await claimWithExpired(db, {
+      workerId: 'w',
+      now,
+      limit: 5,
+      leaseMs: LEASE,
+      kinds: ['maintenance.sweep'],
+    });
+    expect(own.expired.map((job) => job.id)).toEqual([id]);
+  });
+
+  it('never returns more jobs than the limit, whatever plan the server picks', async () => {
+    for (let index = 0; index < 12; index += 1) await enqueue(db, sweep(), T0);
+    await db.transaction(async (tx) => {
+      // With these off the planner is left with a nested loop that runs an inline
+      // `IN (SELECT ... LIMIT n FOR UPDATE SKIP LOCKED)` once per outer row: the old form of the
+      // claim returned 3 jobs for limit 2 here.
+      for (const setting of [
+        'enable_hashjoin',
+        'enable_mergejoin',
+        'enable_material',
+        'enable_hashagg',
+        'enable_sort',
+      ]) {
+        await tx.execute(sql.raw(`set local ${setting} = off`));
+      }
+      const batch = await claim(tx, { workerId: 'w', now: T0, limit: 2, leaseMs: LEASE });
+      expect(batch).toHaveLength(2);
+    });
+    expect(await countByStatus(db)).toMatchObject({ queued: 10, running: 2 });
+  });
+});
+
+describe('release', () => {
+  it('puts the job back for later and gives the attempt back', async () => {
+    const { id } = await enqueue(db, sweep({ maxAttempts: 2 }), T0);
+    // More waits than max_attempts: a paused run must not bury its job.
+    for (let round = 0; round < 5; round += 1) {
+      const now = at(round * MINUTE);
+      const job = await claimOne(now);
+      expect(job.attempts).toBe(1);
+      expect(
+        await release(db, id, {
+          now,
+          runAt: at((round + 1) * MINUTE),
+          workerId: 'worker-1',
+          attempt: job.attempts,
+        }),
+      ).toBe(true);
+      expect(await load(id)).toMatchObject({
+        status: 'queued',
+        attempts: 0,
+        runAt: at((round + 1) * MINUTE),
+        lockedBy: null,
+        lockedUntil: null,
+        finishedAt: null,
+        updatedAt: now,
+      });
+      // Not due before runAt.
+      expect(await claim(db, { workerId: 'w', now, limit: 5, leaseMs: LEASE })).toEqual([]);
+    }
+  });
+
+  it('keeps last_error of an earlier failure and changes nothing when the claim is not held', async () => {
+    const { id } = await enqueue(db, sweep(), T0);
+    expect(await release(db, id, { now: T0, runAt: at(MINUTE), workerId: 'worker-1' })).toBe(false); // queued
+
+    await claimOne(T0);
+    await fail(db, id, { now: T0, code: 'provider_unavailable', retryAt: T0, workerId: 'worker-1' });
+    const job = await claimOne(T0);
+    expect(job.attempts).toBe(2);
+    expect(await release(db, id, { now: T0, runAt: at(MINUTE), workerId: 'someone-else' })).toBe(false);
+    expect(await release(db, id, { now: T0, runAt: at(MINUTE), workerId: 'worker-1', attempt: 1 })).toBe(
+      false,
+    );
+    expect((await load(id)).status).toBe('running');
+
+    expect(await release(db, id, { now: T0, runAt: at(MINUTE), workerId: 'worker-1', attempt: 2 })).toBe(
+      true,
+    );
+    expect(await load(id)).toMatchObject({
+      status: 'queued',
+      attempts: 1,
+      lastError: 'provider_unavailable',
+    });
+  });
+});
+
+describe('a report from a claim that is no longer held', () => {
+  it('is rejected by worker id and by attempt number', async () => {
+    const { id } = await enqueue(db, sweep(), T0);
+    const first = await claimOne(T0, 'worker-a');
+    const later = at(LEASE + 1);
+    const second = await claimOne(later, 'worker-b'); // A's lease expired; B holds the job now
+    expect([first.attempts, second.attempts]).toEqual([1, 2]);
+
+    const stale = { workerId: 'worker-a', attempt: first.attempts };
+    expect(await fail(db, id, { ...stale, now: later, code: 'late', retryAt: later })).toBeNull();
+    expect(await fail(db, id, { ...stale, now: later, code: 'late', dead: true })).toBeNull();
+    expect(await complete(db, id, { ...stale, now: later })).toBe(false);
+    expect(await extendLease(db, id, { ...stale, now: later, leaseMs: LEASE })).toBe(false);
+    // The attempt number alone already tells the two claims apart.
+    expect(await complete(db, id, { workerId: 'worker-b', attempt: first.attempts, now: later })).toBe(false);
+    expect(await load(id)).toMatchObject({ status: 'running', lockedBy: 'worker-b', attempts: 2 });
+
+    expect(
+      await extendLease(db, id, {
+        workerId: 'worker-b',
+        attempt: second.attempts,
+        now: later,
+        leaseMs: LEASE,
+      }),
+    ).toBe(true);
+    expect(await complete(db, id, { workerId: 'worker-b', attempt: second.attempts, now: later })).toBe(true);
+  });
+});
+
+describe('states the queue could never leave are refused by the table', () => {
+  it('a running job has a lease and a holder; attempts never pass the maximum', async () => {
+    const { id } = await enqueue(db, sweep({ maxAttempts: 2 }), T0);
+
+    const runningWithoutLease = await rejection(() =>
+      db.update(jobs).set({ status: 'running', lockedBy: 'w' }).where(eq(jobs.id, id)),
+    );
+    expect(isCheckViolation(runningWithoutLease, 'jobs_running_lease_ck')).toBe(true);
+    const runningWithoutHolder = await rejection(() =>
+      db
+        .update(jobs)
+        .set({ status: 'running', lockedUntil: at(MINUTE) })
+        .where(eq(jobs.id, id)),
+    );
+    expect(isCheckViolation(runningWithoutHolder, 'jobs_running_lease_ck')).toBe(true);
+    const tooManyAttempts = await rejection(() =>
+      db.update(jobs).set({ attempts: 3 }).where(eq(jobs.id, id)),
+    );
+    expect(isCheckViolation(tooManyAttempts, 'jobs_attempts_ck')).toBe(true);
+
+    await claimOne(T0);
+    const leaseOnFinishedJob = await rejection(() =>
+      db.update(jobs).set({ status: 'queued' }).where(eq(jobs.id, id)),
+    );
+    expect(isCheckViolation(leaseOnFinishedJob, 'jobs_running_lease_ck')).toBe(true);
+  });
+
+  it('a queued job already at its maximum is claimed once more instead of breaking every claim', async () => {
+    const { id } = await enqueue(db, sweep({ maxAttempts: 2 }), T0);
+    await db.update(jobs).set({ attempts: 2 }).where(eq(jobs.id, id)); // a hand-edited row
+    const other = await enqueue(db, sweep(), T0);
+
+    const batch = await claim(db, { workerId: 'w', now: T0, limit: 5, leaseMs: LEASE });
+    expect(batch.map((job) => job.id).sort()).toEqual([id, other.id].sort());
+    expect((await load(id)).attempts).toBe(2);
   });
 });
 
@@ -368,5 +594,19 @@ describe('queue metrics and retention', () => {
 
     expect(await purgeFinished(db, { before: at(5 * MINUTE) })).toBe(1);
     expect(await countByStatus(db)).toEqual({ queued: 1, running: 1, succeeded: 0, failed: 0, dead: 1 });
+  });
+
+  it('purgeFinished also removes a finished job that was written without finished_at', async () => {
+    const { id } = await enqueue(db, sweep(), T0);
+    // Behind the queue's back, as a hand-written statement would.
+    await db
+      .update(jobs)
+      .set({ status: 'dead', updatedAt: at(MINUTE) })
+      .where(eq(jobs.id, id));
+    expect((await load(id)).finishedAt).toBeNull();
+
+    expect(await purgeFinished(db, { before: at(MINUTE) })).toBe(0);
+    expect(await purgeFinished(db, { before: at(2 * MINUTE) })).toBe(1);
+    expect(await db.$count(jobs)).toBe(0);
   });
 });

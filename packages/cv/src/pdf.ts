@@ -6,8 +6,8 @@ import { dirname, sep } from 'node:path';
 
 import type * as PdfjsModule from 'pdfjs-dist';
 
-import { corrupt, errorMessage, ParseFailure, tooLarge } from './errors.ts';
-import { DEFAULT_PDF_LIMITS } from './limits.ts';
+import { corrupt, errorMessage, ParseFailure, ParserSetupError, tooLarge } from './errors.ts';
+import { DEFAULT_MAX_LINES, DEFAULT_MIN_PAGE_TEXT_CHARS, DEFAULT_PDF_LIMITS } from './limits.ts';
 import type { PdfLimits } from './limits.ts';
 import { layoutPage } from './reading-order.ts';
 import type { LayoutItem } from './reading-order.ts';
@@ -36,6 +36,9 @@ function loadPdfjs(): Promise<Pdfjs> {
       ]);
       (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = worker;
       return pdfjs;
+    } catch (error) {
+      // Not a fault of the file: the installation is broken (see ParserSetupError).
+      throw new ParserSetupError('pdfjs-dist could not be loaded', error);
     } finally {
       console.warn = warn;
     }
@@ -66,7 +69,11 @@ const latin1 = (bytes: Uint8Array): string =>
  * an empty document, without decoding a single image.
  */
 export function countImageXObjects(bytes: Uint8Array): number {
-  return (latin1(bytes).match(/\/Subtype\s*\/Image(?![A-Za-z0-9])/g) ?? []).length;
+  return countImagesIn(latin1(bytes));
+}
+
+function countImagesIn(raw: string): number {
+  return (raw.match(/\/Subtype\s*\/Image(?![A-Za-z0-9])/g) ?? []).length;
 }
 
 interface PdfTextItem extends LayoutItem {
@@ -106,8 +113,13 @@ export async function extractPdf(
       throw new ParseFailure('timeout', `PDF parsing exceeded ${limits.deadlineMs} ms`);
     }
   };
-  // Raw-byte signal first: pdf.js takes ownership of (detaches) the buffer it is given.
-  const images = countImageXObjects(input);
+  // Raw-byte signals first: pdf.js takes ownership of (detaches) the buffer it is given.
+  const raw = latin1(input);
+  const images = countImagesIn(raw);
+  // The trailer of an encrypted file names its /Encrypt dictionary in clear text.
+  const declaresEncryption = /\/Encrypt(?![A-Za-z0-9])/.test(raw);
+  const maxLines = limits.maxLines ?? DEFAULT_MAX_LINES;
+  const minPageTextChars = limits.minPageTextChars ?? DEFAULT_MIN_PAGE_TEXT_CHARS;
   const pdfjs = await loadPdfjs();
   const assets = assetDir();
 
@@ -133,6 +145,11 @@ export async function extractPdf(
       if (name === 'PasswordException') {
         throw new ParseFailure('password_protected', 'PDF is password protected');
       }
+      // Encrypted with a security handler pdf.js does not implement: still a locked file, which the
+      // candidate can do something about, and not a damaged one.
+      if (declaresEncryption) {
+        throw new ParseFailure('password_protected', 'PDF is encrypted', { handler: 'unsupported' });
+      }
       throw corrupt('PDF could not be opened', { pdfjs: name.slice(0, 60) });
     }
     const pageCount = doc.numPages;
@@ -148,6 +165,7 @@ export async function extractPdf(
     let items = 0;
     let chars = 0;
     let inked = 0;
+    let sparsePages = 0;
     let linkCount = 0;
     for (let pageNo = 1; pageNo <= pageCount; pageNo++) {
       checkDeadline();
@@ -159,6 +177,7 @@ export async function extractPdf(
       }
       const viewport = page.getViewport({ scale: 1 });
       const pageItems: PdfTextItem[] = [];
+      const inkedBefore = inked;
       const reader = page
         .streamTextContent({ includeMarkedContent: false, disableNormalization: false })
         .getReader();
@@ -238,6 +257,7 @@ export async function extractPdf(
         }
       }
       page.cleanup();
+      if (inked - inkedBefore < minPageTextChars) sparsePages++;
       pages.push({
         horizontal: pageItems.filter((item) => item.angle === 0),
         rotated: pageItems.filter((item) => item.angle !== 0),
@@ -251,6 +271,16 @@ export async function extractPdf(
         images > 0 ? 'PDF contains images but no extractable text' : 'PDF contains no extractable text',
         { pageCount, images, scanned: images > 0, chars: inked },
       );
+    }
+    // Page images with a few words on them (the stamp of a scanner app, a page number) are still a
+    // scan: no page carries a text layer, or the little text there is cannot be the document.
+    if (images > 0 && (sparsePages === pageCount || (inked < 2 * minPageTextChars && images >= pageCount))) {
+      throw new ParseFailure('no_text', 'PDF pages are images with almost no extractable text', {
+        pageCount,
+        images,
+        scanned: true,
+        chars: inked,
+      });
     }
 
     // The font that carries most of the text is the body font; a line set entirely in another one is emphasized.
@@ -275,6 +305,9 @@ export async function extractPdf(
       fontSize: number,
       bold: boolean,
     ): void => {
+      if (lines.length >= maxLines) {
+        throw tooLarge('text', `PDF has more than ${maxLines} lines of text`, { page });
+      }
       lines.push({
         text,
         page,

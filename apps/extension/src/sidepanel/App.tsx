@@ -12,6 +12,7 @@ import {
 import { isNetworkFailure } from '../lib/api-client';
 import { signOut } from '../lib/auth';
 import { API_ORIGIN, nonProductionLabel, PRODUCT_NAME } from '../lib/config';
+import { readKillSwitch } from '../lib/kill-switch';
 import { readPrefs, updatePrefs } from '../lib/prefs';
 import type { Me } from '@jaa/contracts';
 import { AccountScreen } from '../screens/account';
@@ -95,13 +96,6 @@ const GAP_TODO: Readonly<Record<OnboardingGap, string>> = {
   preferences: 'complete Preferences',
   other: 'finish setting up',
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/** Answers are not schema-checked on the client: read the one flag the shell needs defensively. */
-const globalKillSwitch = (policy: unknown): boolean =>
-  isRecord(policy) && isRecord(policy['killSwitch']) && policy['killSwitch']['global'] === true;
 
 function KillSwitchBanner(): ReactNode {
   return (
@@ -189,7 +183,7 @@ function SignedIn(): ReactNode {
   const banners = (
     <>
       {online ? null : <OfflineBanner />}
-      {globalKillSwitch(policy.data) ? <KillSwitchBanner /> : null}
+      {readKillSwitch(policy.data).global ? <KillSwitchBanner /> : null}
     </>
   );
 

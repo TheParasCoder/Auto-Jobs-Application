@@ -611,7 +611,10 @@ describe('safeFetch: trusted internal origins (the staging fixtures service)', (
     for (const url of ['http://fixtures:8791/', 'http://storage:8790/', 'https://fixtures:8790/']) {
       expect(
         reason(() =>
-          assertSafeUrl(url, { ...fixtures, allowedHosts: ['fixtures:8790', 'fixtures:8791', 'storage:8790'] }),
+          assertSafeUrl(url, {
+            ...fixtures,
+            allowedHosts: ['fixtures:8790', 'fixtures:8791', 'storage:8790'],
+          }),
         ),
         url,
       ).not.toBe('accepted');
@@ -667,7 +670,13 @@ describe('safeFetch: trusted internal origins (the staging fixtures service)', (
   });
 
   it('refuses malformed trusted entries', () => {
-    for (const entry of ['', 'http://fixtures:8790/path', 'http://user@fixtures:8790', 'ftp://fixtures', '*']) {
+    for (const entry of [
+      '',
+      'http://fixtures:8790/path',
+      'http://user@fixtures:8790',
+      'ftp://fixtures',
+      '*',
+    ]) {
       expect(
         reason(() =>
           assertSafeUrl('https://boards.example.org/', {
@@ -859,7 +868,10 @@ describe('safeFetch: restricted portals', () => {
   it('refuses a redirect to one of them', async () => {
     const target = encodeURIComponent('https://www.linkedin.com/jobs');
     const error = await rejection(
-      safeFetch(local(`/redirect?to=${target}`), loopback({ allowedHosts: ['127.0.0.1', 'www.linkedin.com'] })),
+      safeFetch(
+        local(`/redirect?to=${target}`),
+        loopback({ allowedHosts: ['127.0.0.1', 'www.linkedin.com'] }),
+      ),
     );
     expect(error.reason).toBe('restricted_host');
   });

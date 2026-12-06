@@ -1,6 +1,8 @@
 // The Auto Apply consent screen. It shows exactly what the server's preview says a run would do
 // (jobs, employers, rules, CV, answer policy, limits, expiry) and starts a run only after the
 // candidate ticked the acknowledgement and pressed Start. Limits can be lowered, never raised.
+// The acknowledgement covers what is on screen, so the preview is never taken from an earlier visit,
+// and when a reload changes anything the form (selection, limits, tick) starts over.
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { AutoRun, AutoRunPreview, RankingSignal, RouteFilter } from '@jaa/contracts';
 import {
@@ -17,12 +19,14 @@ import { api, newIdempotencyKey } from '../../lib/api-client';
 import { formatDateTime, formatNumber } from '../../lib/format';
 import { announce } from '../../state/announce';
 import { queryKey, useApiMutation, useApiQuery } from '../../state/api';
-import { setQueryData, useQuery } from '../../state/query';
+import { removeQueries, setQueryData, useQuery } from '../../state/query';
 import { useShell } from '../../state/shell';
 import { refreshApplicationViews } from './cache';
 import { codeText, compensationText, jobPlace, ROUTE_LABEL } from './labels';
 
+/** Prefix of the preview's cache keys. Every visit of the screen loads under its own key. */
 export const PREVIEW_KEY = 'autoRunPreview:all';
+let visits = 0;
 
 const ROUTE_FILTER_TEXT: Readonly<Record<RouteFilter, string>> = {
   easy_onsite: 'Easy / on-site applications only',
@@ -78,12 +82,18 @@ interface Problems {
 function ReviewForm({
   preview,
   online,
+  refreshing,
+  stale,
   submissionsOff,
   onStarted,
   onCancel,
 }: {
   preview: AutoRunPreview;
   online: boolean;
+  /** A newer preview is being loaded: what is shown may be about to change. */
+  refreshing: boolean;
+  /** The latest reload failed: what is shown is not known to be current. */
+  stale: boolean;
   submissionsOff: string | null;
   onStarted: (run: AutoRun) => void;
   onCancel: () => void;
@@ -103,7 +113,7 @@ function ReviewForm({
 
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    if (!online || start.isPending) return;
+    if (!online || start.isPending || refreshing || stale) return;
     const run = parseCap(perRun, preview.caps.perRun);
     const day = parseCap(perDay, preview.caps.perDay);
     const next: Problems = {};
@@ -136,7 +146,12 @@ function ReviewForm({
     });
   };
 
-  const blocked = cv === null ? 'No CV is selected, so a run cannot start.' : submissionsOff;
+  const blocked =
+    cv === null
+      ? 'No CV is selected, so a run cannot start.'
+      : stale
+        ? 'These details could not be reloaded, so they may be out of date. Load them again before you start.'
+        : submissionsOff;
 
   return (
     <form className="jaa-stack" noValidate onSubmit={submit}>
@@ -352,12 +367,17 @@ function ReviewForm({
           {errorMessage(start.error)}
         </Banner>
       )}
+      {refreshing ? (
+        <p className="jaa-hint" role="status">
+          Checking that these details are still current…
+        </p>
+      ) : null}
       <div className="jaa-row">
         <Button
           type="submit"
           variant="primary"
           busy={start.isPending}
-          disabled={!online || blocked !== null || preview.eligible.length === 0}
+          disabled={!online || refreshing || blocked !== null || preview.eligible.length === 0}
         >
           Start Auto Apply
         </Button>
@@ -386,9 +406,23 @@ export function AutoApplyReview({
   useEffect(() => {
     headingRef.current?.focus();
   }, []);
-  const preview = useQuery<AutoRunPreview>(PREVIEW_KEY, (signal) =>
+  // One cache entry per visit, forgotten when the visit ends: a preview that was loaded earlier (other
+  // jobs, another CV, an expiry that has passed) must never be what the candidate reads and ticks.
+  const [previewKey] = useState(() => `${PREVIEW_KEY}:${(visits += 1)}`);
+  useEffect(() => () => removeQueries(previewKey), [previewKey]);
+  const preview = useQuery<AutoRunPreview>(previewKey, (signal) =>
     api.call('autoRunPreview', { body: {}, signal }),
   );
+  // Any difference in what a reload brings counts as a change of what the permission would cover.
+  const content = preview.data === undefined ? null : JSON.stringify(preview.data);
+  const [seen, setSeen] = useState<{ content: string | null; changes: number }>({
+    content: null,
+    changes: 0,
+  });
+  if (content !== null && content !== seen.content) {
+    setSeen({ content, changes: seen.content === null ? 0 : seen.changes + 1 });
+  }
+  const stale = preview.data !== undefined && preview.error !== undefined;
   const policy = useApiQuery('policyGet');
 
   const submissionsOff =
@@ -425,14 +459,39 @@ export function AutoApplyReview({
             action={<Button onClick={onCancel}>Back to the queue</Button>}
           />
         ) : (
-          <ReviewForm
-            key={`${preview.data.caps.perRun}-${preview.data.caps.perDay}-${preview.data.consent.textVersion}`}
-            preview={preview.data}
-            online={online}
-            submissionsOff={submissionsOff}
-            onStarted={onStarted}
-            onCancel={onCancel}
-          />
+          <>
+            {seen.changes === 0 ? null : (
+              <Banner tone="warning" title="The details changed while this page was open">
+                What a run would do is not what was shown before. Your choices and your tick were cleared:
+                read the details again.
+              </Banner>
+            )}
+            {stale ? (
+              <Banner
+                tone="warning"
+                title="These details may be out of date"
+                action={
+                  <Button size="sm" onClick={preview.refetch} disabled={!online || preview.isFetching}>
+                    Load again
+                  </Button>
+                }
+              >
+                The latest reload did not work: {errorMessage(preview.error)} A run cannot be started from
+                details that are not known to be current.
+              </Banner>
+            ) : null}
+            {/* A new key is a new form: the selection, the limits and the tick never outlive a change. */}
+            <ReviewForm
+              key={seen.changes}
+              preview={preview.data}
+              online={online}
+              refreshing={preview.isFetching}
+              stale={stale}
+              submissionsOff={submissionsOff}
+              onStarted={onStarted}
+              onCancel={onCancel}
+            />
+          </>
         )
       ) : preview.isLoading ? (
         <Skeleton lines={8} label="Loading what a run would do" />

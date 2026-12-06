@@ -25,6 +25,35 @@ export const AUTH_TIMEOUT_MS = 15_000;
 export const UPLOAD_TIMEOUT_MS = 120_000;
 /** Refresh ahead of time when the access token has less than this left. */
 const REFRESH_SKEW_MS = 30_000;
+/**
+ * A new token that seems to live shorter than this is not refreshed ahead of time at all. Either the
+ * server really issues such tokens, or (the usual reason) this machine's clock runs far ahead; in
+ * both cases refreshing early would mean refreshing before almost every request.
+ */
+const MIN_AHEAD_LIFETIME_MS = 120_000;
+
+/**
+ * When to refresh a token that was just received, on this machine's clock. The lifetime is measured
+ * against the server's own clock (the `Date` header of the answer) when that is readable, so the
+ * difference between the two clocks drops out; without it the local clock has to do.
+ */
+export function refreshAheadTime(
+  accessExpiresAt: string,
+  receivedAt: number,
+  dateHeader: string | null,
+): number | null {
+  const serverNow = dateHeader === null ? Number.NaN : Date.parse(dateHeader);
+  const lifetime = Date.parse(accessExpiresAt) - (Number.isFinite(serverNow) ? serverNow : receivedAt);
+  if (!Number.isFinite(lifetime) || lifetime < MIN_AHEAD_LIFETIME_MS) return null;
+  return receivedAt + lifetime - REFRESH_SKEW_MS;
+}
+
+/** True when the access token should be replaced before it is used. */
+function refreshIsDue(session: StoredSession, at: number): boolean {
+  if (session.accessRefreshAt === null) return false;
+  // A session straight from sign-in has no note yet: compare its expiry with the local clock.
+  return at >= (session.accessRefreshAt ?? Date.parse(session.accessExpiresAt) - REFRESH_SKEW_MS);
+}
 
 export type ApiErrorKind = 'api' | 'network' | 'timeout' | 'aborted';
 
@@ -338,11 +367,23 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
         null,
         undefined,
       );
+      // The answer took a network round trip. If the session was ended meanwhile (sign-out, account
+      // deletion, or a new sign-in), this answer is about a session that no longer exists: it must
+      // neither bring revoked tokens back nor overwrite why the session ended.
+      const stillCurrent = async (): Promise<boolean> =>
+        (await readSession())?.refreshToken === current.refreshToken;
+
       if (!answer.ok) {
         const error = failure(answer);
         // The server refused the refresh token: the session is over. Server trouble (5xx, 429) is not
         // a verdict on the session, so it stays and the user can retry.
-        if (error.status >= 400 && error.status < 500 && error.status !== 429 && error.status !== 408) {
+        if (
+          error.status >= 400 &&
+          error.status < 500 &&
+          error.status !== 429 &&
+          error.status !== 408 &&
+          (await stillCurrent())
+        ) {
           await clearSession(endReasonFor(error.code));
         }
         throw error;
@@ -353,8 +394,13 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
       } catch {
         parsed = undefined;
       }
-      const next = applyRefresh(current, parsed);
-      if (next === null) throw notUnderstood(answer);
+      const refreshed = applyRefresh(current, parsed);
+      if (refreshed === null) throw notUnderstood(answer);
+      const next: StoredSession = {
+        ...refreshed,
+        accessRefreshAt: refreshAheadTime(refreshed.accessExpiresAt, now(), answer.headers.get('Date')),
+      };
+      if (!(await stillCurrent())) throw signedOut();
       await writeSession(next);
       return next;
     });
@@ -372,9 +418,7 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
 
     let session = await readSession();
     if (session === null) throw signedOut();
-    if (Date.parse(session.accessExpiresAt) - now() < REFRESH_SKEW_MS) {
-      session = await refreshSession(session.accessToken);
-    }
+    if (refreshIsDue(session, now())) session = await refreshSession(session.accessToken);
 
     let answer = await send(route, input, session.accessToken, idempotencyKey);
     if (answer.status === 401 && failure(answer).code === 'session_expired') {

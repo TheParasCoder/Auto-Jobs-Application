@@ -1,6 +1,7 @@
 export { normalizeCompany, sameCompany } from './company';
 export type { PostingIdentity } from './identity';
 export {
+  differentPostsOnSameBoard,
   normalizeRequisitionId,
   reliableIdentityKeys,
   requisitionKey,

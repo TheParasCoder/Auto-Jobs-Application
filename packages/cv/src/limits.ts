@@ -1,5 +1,13 @@
 // Limits and their defaults. No imports: the host loads this file without pulling in pdf.js, yauzl or saxes.
 
+/**
+ * Lines of text a document may have. A 30-page CV has fewer than 2,500; the bound exists because
+ * the lines are handed to fact extraction, which runs in the worker process itself.
+ */
+export const DEFAULT_MAX_LINES = 5_000;
+/** Below this many non-whitespace characters a page that came with images counts as an image of a page. */
+export const DEFAULT_MIN_PAGE_TEXT_CHARS = 100;
+
 export interface PdfLimits {
   /** Documents with more pages are refused (too_many_pages) before any page is loaded. */
   maxPages: number;
@@ -15,6 +23,14 @@ export interface PdfLimits {
   maxObjects: number;
   /** Link annotations kept per document. */
   maxLinks: number;
+  /** Lines of text over the whole document; more is refused as limits_exceeded / text (default 5,000). */
+  maxLines?: number;
+  /**
+   * A file with images is a scan when every page has fewer non-whitespace characters than this, or
+   * when the whole document has fewer than twice this and at least one image per page (default 100).
+   * The stamp a scanner app prints on each page ("Scanned with ...") is not a text layer.
+   */
+  minPageTextChars?: number;
 }
 
 export const DEFAULT_PDF_LIMITS: PdfLimits = {
@@ -25,6 +41,8 @@ export const DEFAULT_PDF_LIMITS: PdfLimits = {
   minTextChars: 40,
   maxObjects: 200_000,
   maxLinks: 200,
+  maxLines: DEFAULT_MAX_LINES,
+  minPageTextChars: DEFAULT_MIN_PAGE_TEXT_CHARS,
 };
 
 export interface DocxLimits {
@@ -41,7 +59,7 @@ export interface DocxLimits {
   ratioFloorBytes: number;
   /** Extracted characters over body, headers and footers. */
   maxChars: number;
-  /** Paragraphs + tables + table cells. */
+  /** Paragraphs + tables + table cells + line breaks inside paragraphs. */
   maxBlocks: number;
   /** XML element nesting depth. */
   maxDepth: number;
@@ -50,6 +68,8 @@ export interface DocxLimits {
   /** Hyperlinks kept per document. */
   maxLinks: number;
   deadlineMs: number;
+  /** Lines of text over body, headers and footers; more is refused as limits_exceeded / text (default 5,000). */
+  maxLines?: number;
 }
 
 export const DEFAULT_DOCX_LIMITS: DocxLimits = {
@@ -65,6 +85,7 @@ export const DEFAULT_DOCX_LIMITS: DocxLimits = {
   maxHeaderFooterParts: 6,
   maxLinks: 200,
   deadlineMs: 8_000,
+  maxLines: DEFAULT_MAX_LINES,
 };
 
 export interface CvLimits {

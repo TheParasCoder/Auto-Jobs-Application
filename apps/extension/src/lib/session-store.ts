@@ -14,6 +14,14 @@ export interface StoredSession {
   /** ISO-8601 */
   refreshExpiresAt: string;
   user: SessionUser;
+  /**
+   * When to refresh the access token ahead of its expiry, as a time on THIS machine's clock (epoch
+   * ms); null: never ahead of time, the server's "expired" answer triggers the refresh. Written by the
+   * API client when a refresh stores the session, from how long the server said the token lives, so
+   * that a wrong local clock cannot make every new token look expired. Absent on a session that came
+   * straight from sign-in: then `accessExpiresAt` is compared with the local clock.
+   */
+  accessRefreshAt?: number | null;
 }
 
 /** Why there is no session any more; shown on the Sign In screen. Not sensitive. */
@@ -49,19 +57,28 @@ export function parseSession(value: unknown): StoredSession | null {
   ) {
     return null;
   }
+  const refreshAt = value.accessRefreshAt;
   return {
     accessToken: value.accessToken,
     accessExpiresAt: value.accessExpiresAt,
     refreshToken: value.refreshToken,
     refreshExpiresAt: value.refreshExpiresAt,
     user,
+    ...(refreshAt === null || (typeof refreshAt === 'number' && Number.isFinite(refreshAt))
+      ? { accessRefreshAt: refreshAt }
+      : {}),
   };
 }
 
 /** The refresh response carries a new token pair; the user is kept (or replaced when the server sends one). */
 export function applyRefresh(current: StoredSession, refreshed: unknown): StoredSession | null {
   if (!isRecord(refreshed)) return null;
-  return parseSession({ ...refreshed, user: parseUser(refreshed.user) ?? current.user });
+  // `accessRefreshAt` is this machine's own note about the token: never taken from an answer.
+  return parseSession({
+    ...refreshed,
+    user: parseUser(refreshed.user) ?? current.user,
+    accessRefreshAt: undefined,
+  });
 }
 
 export async function readSession(): Promise<StoredSession | null> {

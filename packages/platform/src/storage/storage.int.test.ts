@@ -14,7 +14,8 @@ import {
   S3ObjectStorage,
   StorageError,
 } from './index';
-import type { ObjectStorage } from './index';
+import type { ObjectInfo, ObjectStorage } from './index';
+import { copyMatchesSource } from './s3';
 
 const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
 
@@ -203,6 +204,70 @@ describe.each(backends)('object storage contract: $name', (backend) => {
         StorageError,
       );
     }
+  });
+
+  it('refuses malformed keys on read, copy, move and delete as well', async () => {
+    const good = cvObjectKey('clean', userId, randomUUID(), 'pdf');
+    const invalid = { name: 'StorageError', code: 'invalid_key' };
+    for (const key of ['', '/leading', 'a//b', 'a/../b', '../x', 'a\\b', 'a\nb', 'trailing/']) {
+      await expect(storage.head(key), key).rejects.toMatchObject(invalid);
+      await expect(storage.get(key), key).rejects.toMatchObject(invalid);
+      await expect(storage.delete(key), key).rejects.toMatchObject(invalid);
+      await expect(storage.copy(key, good), key).rejects.toMatchObject(invalid);
+      await expect(storage.move(key, good), key).rejects.toMatchObject(invalid);
+      await expect(storage.move(good, key), key).rejects.toMatchObject(invalid);
+    }
+  });
+
+  it('lists only under a complete prefix: never the whole bucket, never a sibling user', async () => {
+    // Two user ids where one is a string prefix of the other, as "u1" and "u10" would be.
+    const short = '11111111-1111-4111-8111-11111111111';
+    const own = `quarantine/${short}1/${randomUUID()}/original.pdf`;
+    const sibling = `quarantine/${short}12/${randomUUID()}/original.pdf`;
+    await storage.put(own, Buffer.from('own'), { contentType: 'application/pdf' });
+    await storage.put(sibling, Buffer.from('sibling'), { contentType: 'application/pdf' });
+    for (const prefix of ['', '/', 'quarantine', `quarantine/${short}1`, 'quarantine//', '../', 'a/../']) {
+      await expect(storage.list(prefix), JSON.stringify(prefix)).rejects.toMatchObject({
+        name: 'StorageError',
+        code: 'invalid_key',
+      });
+    }
+    expect(await storage.list(`quarantine/${short}1/`)).toEqual([own]);
+    await storage.delete(own);
+    await storage.delete(sibling);
+  });
+});
+
+describe('move verification', () => {
+  const md5 = '"e4d909c290d0fb1ca068ffaddf22cbd0"';
+  const info = (overrides: Partial<ObjectInfo> = {}): ObjectInfo => ({
+    key: 'k',
+    size: 10,
+    etag: '"9e107d9d372bb6826bd81d3542a419d6"',
+    contentType: 'application/pdf',
+    lastModified: new Date(0),
+    metadata: { sha256: 'a'.repeat(64) },
+    ...overrides,
+  });
+
+  it('accepts a copy whose ETag differs when ETags are not content hashes (SSE-KMS, multipart)', () => {
+    const multipart = info({ etag: '"9e107d9d372bb6826bd81d3542a419d6-3"' });
+    expect(copyMatchesSource(multipart, info({ etag: md5 }), md5)).toBe(true);
+    expect(copyMatchesSource(info(), info({ etag: '"0f343b0931126a20f133d67c2b018a3b-1"' }), '')).toBe(true);
+    expect(copyMatchesSource(info({ etag: 'opaque-kms-etag' }), info({ etag: md5 }), md5)).toBe(true);
+  });
+
+  it('rejects a different size, a different recorded hash, or different MD5 ETags', () => {
+    expect(copyMatchesSource(info(), info(), info().etag)).toBe(true);
+    expect(copyMatchesSource(info(), info({ size: 9 }), info().etag)).toBe(false);
+    expect(copyMatchesSource(info(), info({ metadata: { sha256: 'b'.repeat(64) } }), info().etag)).toBe(
+      false,
+    );
+    expect(copyMatchesSource(info(), info({ metadata: {} }), info().etag)).toBe(false);
+    expect(copyMatchesSource(info(), info({ etag: md5 }), md5)).toBe(false);
+    expect(copyMatchesSource(info(), info({ etag: md5 }), '')).toBe(false);
+    // Without a recorded hash on the source, size and ETag are all there is.
+    expect(copyMatchesSource(info({ metadata: {} }), info({ metadata: {} }), info().etag)).toBe(true);
   });
 });
 

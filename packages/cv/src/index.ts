@@ -2,9 +2,23 @@
 export type { OcrAdapter, OcrResult, ScannerAdapter, ScannerVerdict } from './adapters';
 export { PARSE_FAILURE_CODES, ParseFailure } from './errors';
 export type { ExceededLimit, FailureDetail, ParseFailureCode } from './errors';
-export { DEFAULT_ISOLATION, defaultChildEntry, parseCvIsolated, runIsolated } from './host';
-export type { IsolatedRun, IsolationOptions } from './host';
-export { DEFAULT_DOCX_LIMITS, DEFAULT_LIMITS, DEFAULT_PDF_LIMITS } from './limits';
+export {
+  checkChildEntry,
+  childPermissionFlags,
+  DEFAULT_ISOLATION,
+  defaultChildEntry,
+  parseCvIsolated,
+  ParserUnavailableError,
+  runIsolated,
+} from './host';
+export type { IsolatedRun, IsolationOptions, ParserUnavailableReason } from './host';
+export {
+  DEFAULT_DOCX_LIMITS,
+  DEFAULT_LIMITS,
+  DEFAULT_MAX_LINES,
+  DEFAULT_MIN_PAGE_TEXT_CHARS,
+  DEFAULT_PDF_LIMITS,
+} from './limits';
 export type { CvLimits, DocxLimits, PdfLimits } from './limits';
 export { outcomeDisposition, toOutcome } from './outcome';
 export { parseCv } from './parse';
@@ -28,7 +42,9 @@ export {
   EXTRACTION_WARNINGS,
   extractProfile,
   HEADING_VOCABULARY,
+  MAX_EXTRACTION_LINES,
   SECTION_KINDS,
+  YEAR_ONLY_NOT_COUNTED_REASON,
 } from './extract/index';
 export type {
   ConfidenceLevel,

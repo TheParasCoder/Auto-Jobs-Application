@@ -18,6 +18,7 @@ import { ParseFailure } from './errors';
 import { DEFAULT_LIMITS } from './limits';
 import { toOutcome } from './outcome';
 import { parseCv } from './parse';
+import { makeRawDocx, paragraph, table } from './testing/docx-builder';
 import { makeRawPdf } from './testing/pdf-builder';
 import { documentText } from './text';
 import type { ExtractedDocument, ParseOutcome } from './types';
@@ -197,6 +198,76 @@ describe('parseCv: PDF fixtures', () => {
       reason: 'no_text',
     });
   });
+
+  it('reports a PDF encrypted with a handler pdf.js does not know as encrypted, not as damaged', async () => {
+    const raw = Buffer.from(readCvFixture('encrypted.pdf')).toString('latin1');
+    expect(raw).toMatch(/\/Filter\s*\/Standard/);
+    const patched = new Uint8Array(
+      Buffer.from(raw.replace(/\/Filter(\s*)\/Standard/, '/Filter$1/StandarX'), 'latin1'),
+    );
+    const failure = await failureOf(patched);
+    expect(failure).toMatchObject({ code: 'password_protected', detail: { handler: 'unsupported' } });
+    expect(toOutcome(failure)).toEqual({ status: 'encrypted' });
+  });
+
+  describe('scans with a little text on them', () => {
+    const IMAGE =
+      '<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 1 >>\nstream\nX\nendstream';
+    const cvPage = [
+      'Asha Verma, Network Engineer, Bengaluru, India',
+      'Runs the campus network for two thousand users on Cisco and Fortinet equipment.',
+      'Migrated the firewalls and wrote the runbooks the service desk works from.',
+      'Before that: three years of IT support for a logistics company in Pune.',
+    ];
+
+    it('reports page images that only carry the stamp of a scanner app as scanned', async () => {
+      // 3 x 23 characters is more than minTextChars, so the whole-document threshold lets it pass.
+      const stamp = ['Scanned with CamScanner'];
+      const pdf = makeRawPdf({ pages: [stamp, stamp, stamp], extraObjects: [IMAGE, IMAGE, IMAGE] });
+      const failure = await failureOf(pdf);
+      expect(failure).toMatchObject({ code: 'no_text', detail: { scanned: true, pageCount: 3, images: 3 } });
+      expect(toOutcome(failure)).toEqual({ status: 'scanned', pageCount: 3 });
+    });
+
+    it('reports a few words spread over image pages as scanned even when one page has more of them', async () => {
+      const pdf = makeRawPdf({
+        // Page two has more than a hundred characters, the document as a whole fewer than two hundred.
+        pages: [
+          ['Page 1 of 2'],
+          [
+            'Scanned by the front desk of the Bengaluru office on a Monday morning,',
+            'exactly as it was received from the candidate, both sides of the sheet.',
+          ],
+        ],
+        extraObjects: [IMAGE, IMAGE],
+      });
+      expect(await outcomeOf(pdf)).toEqual({ status: 'scanned', pageCount: 2 });
+    });
+
+    it('still parses a text CV with a photo, also when its last page is nearly empty', async () => {
+      const onePage = await parseCv(makeRawPdf({ pages: [cvPage], extraObjects: [IMAGE] }));
+      expect(onePage.lines).toHaveLength(4);
+      const twoPages = await parseCv(
+        makeRawPdf({ pages: [cvPage, ['References on request']], extraObjects: [IMAGE] }),
+      );
+      expect(twoPages.lines).toHaveLength(5);
+    });
+
+    it('still parses a CV whose appended certificates are images', async () => {
+      const pdf = makeRawPdf({
+        pages: [cvPage, ['Certificate'], ['Certificate']],
+        extraObjects: [IMAGE, IMAGE, IMAGE],
+      });
+      expect((await parseCv(pdf)).lines).toHaveLength(6);
+    });
+
+    it('does not call a short text document without images a scan', async () => {
+      expect(
+        (await parseCv(makeRawPdf({ pages: [['Scanned with CamScanner'], ['Scanned with CamScanner']] })))
+          .lines,
+      ).toHaveLength(2);
+    });
+  });
 });
 
 describe('parseCv: PDF limits', () => {
@@ -221,6 +292,32 @@ describe('parseCv: PDF limits', () => {
     const items = { ...DEFAULT_LIMITS, pdf: { ...DEFAULT_LIMITS.pdf, maxItems: 20 } };
     expect(await outcomeOf(pdf, chars)).toEqual({ status: 'limits_exceeded', limit: 'text' });
     expect(await outcomeOf(pdf, items)).toEqual({ status: 'limits_exceeded', limit: 'text' });
+  });
+
+  it('refuses more lines of text than the line limit', async () => {
+    const pdf = readCvFixture('asha-verma-single-column.pdf');
+    const lineCount = (await parseCv(pdf)).lines.length;
+    const limitsOf = (maxLines: number) => ({ ...DEFAULT_LIMITS, pdf: { ...DEFAULT_LIMITS.pdf, maxLines } });
+    expect((await parseCv(pdf, limitsOf(lineCount))).lines).toHaveLength(lineCount);
+    const failure = await failureOf(pdf, limitsOf(lineCount - 1));
+    expect(failure).toMatchObject({ code: 'too_large', detail: { limit: 'text' } });
+    expect(toOutcome(failure)).toEqual({ status: 'limits_exceeded', limit: 'text' });
+    // The default leaves a thirty-page CV plenty of room and is what the worker's extraction is sized for.
+    expect(DEFAULT_LIMITS.pdf.maxLines).toBe(5_000);
+    expect(DEFAULT_LIMITS.docx.maxLines).toBe(5_000);
+  });
+
+  it('applies the default line limit to limits written before it existed', async () => {
+    const { maxLines: _maxLines, ...older } = DEFAULT_LIMITS.pdf;
+    const limits = { ...DEFAULT_LIMITS, pdf: { ...older, maxPages: 200 } };
+    const lines = Array.from(
+      { length: 40 },
+      (_, index) => `Line ${index} of a page that is full of short lines.`,
+    );
+    const pagesOf = (count: number) => makeRawPdf({ pages: Array.from({ length: count }, () => lines) });
+    expect((await parseCv(pagesOf(30), limits)).lines).toHaveLength(1_200);
+    // 130 pages of 40 lines are 5,200 lines.
+    expect(await outcomeOf(pagesOf(130), limits)).toEqual({ status: 'limits_exceeded', limit: 'text' });
   });
 
   it('honours the cooperative deadline', async () => {
@@ -284,6 +381,61 @@ describe('parseCv: DOCX fixtures', () => {
     expectFacts(document, expected);
     expectRolesWithDates(document, expected);
     expect(document.links.map((link) => link.url)).toEqual(expected.links.map((link) => link.url));
+  });
+});
+
+describe('parseCv: hand-written Word files', () => {
+  const lineBreaks = (count: number): string =>
+    `<w:p>${'<w:r><w:t>ab</w:t><w:br/></w:r>'.repeat(count)}</w:p>`;
+
+  it('reads paragraphs, line breaks and table rows', async () => {
+    const document = await parseCv(
+      makeRawDocx({
+        body:
+          paragraph('Asha Verma', { bold: true }) +
+          '<w:p><w:r><w:t>first</w:t><w:br/><w:t>second</w:t><w:cr/><w:t>third</w:t></w:r></w:p>' +
+          table([['Skills', 'Cisco, Fortinet']]),
+      }),
+    );
+    expect(document.lines.map((line) => line.text)).toEqual([
+      'Asha Verma',
+      'first',
+      'second',
+      'third',
+      'Skills\tCisco, Fortinet',
+    ]);
+    expect(document.lines[0]?.bold).toBe(true);
+  });
+
+  it('refuses a small file that is one paragraph of a hundred thousand line breaks', async () => {
+    const docx = makeRawDocx({ body: paragraph('Asha Verma') + lineBreaks(100_000) });
+    const failure = await failureOf(docx);
+    expect(failure).toMatchObject({ code: 'too_large', detail: { limit: 'text' } });
+    expect(toOutcome(failure)).toEqual({ status: 'limits_exceeded', limit: 'text' });
+  });
+
+  it('counts a line break as a block and stops at the line limit', async () => {
+    const docx = makeRawDocx({ body: lineBreaks(300) });
+    const blocks = { ...DEFAULT_LIMITS, docx: { ...DEFAULT_LIMITS.docx, maxBlocks: 200 } };
+    const lines = { ...DEFAULT_LIMITS, docx: { ...DEFAULT_LIMITS.docx, maxLines: 299 } };
+    expect((await failureOf(docx, blocks)).message).toContain('blocks');
+    expect((await failureOf(docx, lines)).message).toContain('lines');
+    expect((await parseCv(docx)).lines).toHaveLength(300);
+  });
+
+  it('reports a file that holds pictures and no text as scanned', async () => {
+    const picture = new Uint8Array(2_000).fill(7);
+    const docx = makeRawDocx({ body: '<w:p><w:r><w:drawing/></w:r></w:p>', media: [picture, picture] });
+    const failure = await failureOf(docx);
+    expect(failure).toMatchObject({ code: 'no_text', detail: { scanned: true, images: 2 } });
+    expect(toOutcome(failure)).toEqual({ status: 'scanned', pageCount: 1 });
+  });
+
+  it('reports a file without text and without pictures as unreadable', async () => {
+    expect(await outcomeOf(makeRawDocx({ body: '<w:p/>' }))).toEqual({
+      status: 'unreadable',
+      reason: 'no_text',
+    });
   });
 });
 

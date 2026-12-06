@@ -218,7 +218,10 @@ describe('a child row cannot belong to another user than its parent', () => {
 
     // The owner's own references are accepted.
     await db.insert(candidateProfiles).values({ userId: a.user, activeCvAssetId: a.cv });
-    await db.update(profileRevisions).set({ basedOnCvAssetId: a.cv }).where(eq(profileRevisions.id, a.revision));
+    await db
+      .update(profileRevisions)
+      .set({ basedOnCvAssetId: a.cv })
+      .where(eq(profileRevisions.id, a.revision));
     await db
       .insert(applicationDrafts)
       .values({ ...draftValues(applicationOfA, a.user), cvAssetId: a.cv, profileRevisionId: a.revision });
@@ -256,12 +259,15 @@ describe('a child row cannot belong to another user than its parent', () => {
 
     // run_id on events, applications and attempts: an existing run of the same user.
     await expectForeignKey(
-      () => db.insert(applicationEvents).values({ userId: a.user, runId: b.run, type: 'run_started', at: T0 }),
+      () =>
+        db.insert(applicationEvents).values({ userId: a.user, runId: b.run, type: 'run_started', at: T0 }),
       'application_events_run_id_user_id_fk',
     );
     await expectForeignKey(
       () =>
-        db.insert(applicationEvents).values({ userId: a.user, runId: randomUUID(), type: 'run_started', at: T0 }),
+        db
+          .insert(applicationEvents)
+          .values({ userId: a.user, runId: randomUUID(), type: 'run_started', at: T0 }),
       'application_events_run_id_user_id_fk',
     );
     await expectForeignKey(
@@ -326,9 +332,10 @@ describe('a private manual job is referenced by its owner only', () => {
     );
     await expectForeignKey(
       () =>
-        db
-          .insert(searchResults)
-          .values({ ...searchResultValues(a.searchRun, a.user, sharedJob), probableDuplicateOf: b.privateJob }),
+        db.insert(searchResults).values({
+          ...searchResultValues(a.searchRun, a.user, sharedJob),
+          probableDuplicateOf: b.privateJob,
+        }),
       'search_results_job_visible_fk',
     );
 
@@ -336,7 +343,10 @@ describe('a private manual job is referenced by its owner only', () => {
     const ownApplication = await insertApplication(db, a.user, a.privateJob);
     await expectForeignKey(
       () =>
-        db.update(applications).set({ canonicalJobId: b.privateJob }).where(eq(applications.id, ownApplication)),
+        db
+          .update(applications)
+          .set({ canonicalJobId: b.privateJob })
+          .where(eq(applications.id, ownApplication)),
       'applications_job_visible_fk',
     );
     const [link] = await db
@@ -344,16 +354,19 @@ describe('a private manual job is referenced by its owner only', () => {
       .values({ userId: a.user, canonicalJobId: sharedJob, mergedIntoJobId: a.privateJob })
       .returning({ id: userJobLinks.id });
     await expectForeignKey(
-      () => db.update(userJobLinks).set({ mergedIntoJobId: b.privateJob }).where(eq(userJobLinks.id, link!.id)),
+      () =>
+        db.update(userJobLinks).set({ mergedIntoJobId: b.privateJob }).where(eq(userJobLinks.id, link!.id)),
       'user_job_links_job_visible_fk',
     );
 
     // The owner's own private job and every shared job stay usable.
     await db.insert(userJobLinks).values({ userId: b.user, canonicalJobId: b.privateJob });
-    await db.insert(searchResults).values([
-      searchResultValues(a.searchRun, a.user, a.privateJob),
-      { ...searchResultValues(a.searchRun, a.user, sharedJob), probableDuplicateOf: a.privateJob },
-    ]);
+    await db
+      .insert(searchResults)
+      .values([
+        searchResultValues(a.searchRun, a.user, a.privateJob),
+        { ...searchResultValues(a.searchRun, a.user, sharedJob), probableDuplicateOf: a.privateJob },
+      ]);
   });
 
   it('the owner of a job, an application or a run never changes', async () => {

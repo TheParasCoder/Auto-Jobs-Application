@@ -91,8 +91,9 @@ const TIME_WORDS: readonly (readonly [TimeUnit | 'hours', RegExp])[] = [
   // Named so that an hourly band never agrees with anything: hours are not a unit we answer in.
   ['hours', /(?<![a-z])(?:hours?|hrs?|hourly)(?![a-z])/],
 ];
-// "10k", "1.5m", "5 lakh": a magnitude the number alone does not carry.
-const MAGNITUDE = /\d\s?(?:k|m|mn|bn|l|lacs?|lakhs?|cr|crores?|millions?|thousands?|hundreds?)(?![a-z])/;
+// "10k", "1.5m", "5 lakh", "15+ lakh": a magnitude the number alone does not carry.
+const MAGNITUDE =
+  /\d\s?\+?\s?(?:k|m|mn|bn|l|lpa|lacs?|lakhs?|cr|crores?|millions?|thousands?|hundreds?)(?![a-z])/;
 
 /** False when the label names a time unit other than the question's ("0-6 months" asked in years). */
 function unitAgrees(text: string, timeUnit: TimeUnit | undefined): boolean {

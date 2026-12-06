@@ -5,7 +5,8 @@
   "description": "Pure domain logic: matching, answers, state machine, policy, URL safety.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./url-safety": "./src/url-safety.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

@@ -14,14 +14,20 @@ export function isReusable(record: Pick<AnswerRecord, 'reusePermission'>): boole
   return record.reusePermission === 'always';
 }
 
+/** Approval time as a number: "…10:00:00Z" and "…10:00:00.000Z" are the same instant. Unreadable sorts first. */
+function approvedTime(record: AnswerRecord): number {
+  const at = Date.parse(record.approvedAt);
+  return Number.isNaN(at) ? Number.NEGATIVE_INFINITY : at;
+}
+
 function newest<T extends AnswerRecord>(records: readonly T[]): T | null {
   let best: T | null = null;
   for (const record of records) {
     // Later approval wins; the id breaks ties so the result never depends on input order.
     if (
       best === null ||
-      record.approvedAt > best.approvedAt ||
-      (record.approvedAt === best.approvedAt && record.id > best.id)
+      approvedTime(record) > approvedTime(best) ||
+      (approvedTime(record) === approvedTime(best) && record.id > best.id)
     ) {
       best = record;
     }

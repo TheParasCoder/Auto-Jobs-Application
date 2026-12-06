@@ -170,6 +170,31 @@ export interface ContactResult {
 
 const ZONE_PREAMBLE_LINES = 15;
 
+const REFERENCES_LINE = /^[^\p{L}\p{N}]*(?:references?|referees?)\b/iu;
+
+/**
+ * The lines above a references heading. In a document without recognised sections everything is
+ * "before the first heading", including the referees at the end.
+ */
+function beforeReferences(lines: readonly Ln[]): Ln[] {
+  const at = lines.findIndex((ln) => wordCount(ln.text) <= 5 && REFERENCES_LINE.test(ln.text));
+  return at < 0 ? [...lines] : lines.slice(0, at);
+}
+
+const DOMAIN_IN_TEXT = /\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/giu;
+
+/** The host of a URL without "www.", lower case; '' when the URL is not acceptable. */
+function bareHost(url: string): string {
+  return hostOf(url).replace(/^www\./u, '');
+}
+
+/** True when the text prints a web address whose host is not `host` (and not a part of it). */
+function showsAnotherHost(text: string, host: string): boolean {
+  const masked = blank(text, EMAIL).toLowerCase();
+  const shown = [...masked.matchAll(DOMAIN_IN_TEXT)].map((match) => match[0].replace(/^www\./u, ''));
+  return shown.length > 0 && !shown.some((domain) => domain === host || host.endsWith(`.${domain}`));
+}
+
 export function extractContact(
   document: ExtractedDocument,
   sectioned: Sectioned,
@@ -181,31 +206,52 @@ export function extractContact(
   const preamble = sectioned.preamble.slice(0, structured ? ZONE_PREAMBLE_LINES : 6);
   const zone = [...preamble, ...sectionLines(sectioned, 'contact')];
   const zoneLines = new Set<TextLine>(zone.map((ln) => ln.src));
+  // Where the candidate's own details may still be when the contact block has none: the rest of the
+  // text before the first heading and the summary. Never a role, an education entry or an ignored
+  // section, and nothing below a references heading: an address or a number found there belongs to
+  // an employer or a referee, a third person whose details must not become the candidate's.
+  const fallbackZone = [...beforeReferences(sectioned.preamble), ...sectionLines(sectioned, 'summary')];
+  // Lines of ignored sections (references, interests, declarations ...): nothing personal is read there.
+  const ignoredLines = new Set<TextLine>(sectionLines(sectioned, 'other').map((ln) => ln.src));
 
   // --- email -----------------------------------------------------------------------------------
   let email = emptyField<string>();
   const emailInZone = findEmail(zone);
-  const emailAnywhere = emailInZone ?? findEmail(all);
+  const emailAnywhere = emailInZone ?? findEmail(fallbackZone);
   if (emailAnywhere !== null) {
-    email = extractedField(emailAnywhere.value, emailInZone === null ? CONFIDENCE.good : CONFIDENCE.certain, [
+    email = extractedField(emailAnywhere.value, emailInZone === null ? CONFIDENCE.weak : CONFIDENCE.certain, [
       evidenceAt(emailAnywhere.ln, cvAssetId, emailAnywhere.index, emailAnywhere.value.length),
     ]);
   } else {
-    const mailto = document.links.find((link) => /^mailto:/iu.test(link.url));
-    const address = mailto?.url.replace(/^mailto:/iu, '').replace(/\?.*$/u, '') ?? '';
-    if (new RegExp(`^${EMAIL.source}$`, 'u').test(address) && address.length <= MAX_EMAIL_LENGTH) {
-      // Carried by a link annotation only: there is no line of text to quote.
-      email = extractedField(address, CONFIDENCE.medium, []);
+    // A mailto: link. It counts only when its address is printed nowhere (an address printed in a
+    // role or under references was passed over on purpose) and its label is not outside the zones.
+    const fallbackLines = new Set<TextLine>(fallbackZone.map((ln) => ln.src));
+    const addressOf = (url: string): string => url.replace(/^mailto:/iu, '').replace(/\?.*$/u, '');
+    let found: { address: string; inZone: boolean } | null = null;
+    for (const link of document.links) {
+      if (!/^mailto:/iu.test(link.url)) continue;
+      const address = addressOf(link.url);
+      if (!new RegExp(`^${EMAIL.source}$`, 'u').test(address) || address.length > MAX_EMAIL_LENGTH) continue;
+      if (all.some((ln) => ln.text.includes(address))) continue;
+      const label = link.text.trim();
+      const home = label === '' || label === link.url ? undefined : all.find((ln) => ln.text.includes(label));
+      if (home !== undefined && !zoneLines.has(home.src) && !fallbackLines.has(home.src)) continue;
+      found = { address, inZone: home !== undefined && zoneLines.has(home.src) };
+      break;
+    }
+    if (found !== null) {
+      // Carried by a link only: there is no line of text to quote.
+      email = extractedField(found.address, found.inZone ? CONFIDENCE.medium : CONFIDENCE.weak, []);
     } else warnings.push('email_not_found');
   }
 
   // --- phone -----------------------------------------------------------------------------------
   let phone = emptyField<string>();
   const phoneInZone = findPhone(zone, false);
-  const phoneAnywhere = phoneInZone ?? findPhone(all, true);
+  const phoneAnywhere = phoneInZone ?? findPhone(fallbackZone, true);
   if (phoneAnywhere !== null) {
     const confidence =
-      phoneInZone === null ? CONFIDENCE.medium : phoneAnywhere.strong ? CONFIDENCE.certain : CONFIDENCE.good;
+      phoneInZone === null ? CONFIDENCE.weak : phoneAnywhere.strong ? CONFIDENCE.certain : CONFIDENCE.good;
     phone = extractedField(phoneAnywhere.value, confidence, [
       evidenceAt(phoneAnywhere.ln, cvAssetId, phoneAnywhere.index, phoneAnywhere.value.length),
     ]);
@@ -331,19 +377,42 @@ export function extractContact(
     else if (confidence > have.confidence) candidates.set(key, { url: have.url, kind, confidence, evidence });
   };
   if (structured) {
-    for (const ln of all) {
+    const readable = all.filter((ln) => !ignoredLines.has(ln.src));
+    for (const ln of readable) {
       for (const match of ln.text.matchAll(URL_IN_TEXT)) offer(match[0], ln, match.index, false);
       for (const match of ln.text.matchAll(LABELLED_DOMAIN)) {
         const domain = match[1];
         if (domain !== undefined) offer(domain, ln, match.index + match[0].length - domain.length, true);
       }
     }
+    // Link annotations (PDF) and hyperlinks (DOCX): the target is not part of the visible text, so it
+    // only counts as printed when the line it sits on shows its host.
     for (const link of document.links) {
       if (!/^https?:\/\//iu.test(link.url)) continue;
+      const host = bareHost(link.url);
+      if (host === '') continue;
       const needle = link.text.trim() === '' ? link.url : link.text.trim();
       const home =
         all.find((ln) => ln.text.includes(needle)) ?? all.find((ln) => ln.text.includes(link.url)) ?? null;
-      offer(link.url, home, home === null ? 0 : Math.max(0, home.text.indexOf(needle)), false);
+      if (home !== null && ignoredLines.has(home.src)) continue;
+      const visible = home?.text.toLowerCase().includes(host) === true;
+      if (visible && home !== null) {
+        offer(link.url, home, Math.max(0, home.text.indexOf(needle)), false);
+        continue;
+      }
+      // The text under the link prints a different address ("linkedin.com/in/asha" pointing somewhere
+      // else): a leftover of a template or a deception. The printed address was read above; the hidden
+      // target is dropped.
+      if (showsAnotherHost(link.text, host)) continue;
+      // A link behind a label ("Portfolio", an icon): kept only where a personal link is expected, as
+      // a weak suggestion of unknown kind, and without evidence, since no line shows the address.
+      const inZone = home !== null && zoneLines.has(home.src);
+      if (hostKind(host) === null && !inZone) continue;
+      if (link.url.length > MAX_URL_LENGTH || !assessUrl(link.url).ok) continue;
+      const key = linkKey(link.url);
+      if (!candidates.has(key)) {
+        candidates.set(key, { url: link.url, kind: 'other', confidence: CONFIDENCE.weak, evidence: [] });
+      }
     }
   }
   const links = [...candidates.values()].slice(0, MAX_PROFILE_LINKS).map((candidate) => ({

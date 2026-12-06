@@ -1,10 +1,17 @@
 import { readFileSync } from 'node:fs';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { assertSafeUrl } from '../http/safe-fetch';
 import { createTestConfig, TEST_EXTENSION_ID } from '../testing';
-import { ConfigError, loadConfig, looksLikePlaceholder } from './load';
-import { ENV_KEYS } from './schema';
+import {
+  ConfigError,
+  findSuspectEnvKeys,
+  loadConfig,
+  loadConfigFromProcess,
+  looksLikePlaceholder,
+} from './load';
+import { ENV_KEYS, EXAMPLE_SECRET_VALUES } from './schema';
 
 const EXT_A = 'abcdefghijklmnopabcdefghijklmnop';
 const EXT_B = 'ponmlkjihgfedcbaponmlkjihgfedcba';
@@ -100,7 +107,9 @@ describe('loadConfig: valid configurations', () => {
       feedsBaseUrl: null,
       sampleEmployerBaseUrl: null,
       sampleEmployerApiKey: null,
+      trustedInternalOrigins: [],
     });
+    expect(config.worker).toEqual({ concurrency: 2, pollMs: 1000 });
     expect(config.features).toMatchObject({ submissionsEnabled: false, writesKillSwitch: false });
     expect(config.limits.maxCvBytes).toBe(10 * 1024 * 1024);
     expect(config.rateLimits).toEqual({
@@ -132,6 +141,7 @@ describe('loadConfig: valid configurations', () => {
       feedsBaseUrl: 'http://fixtures:8790/feeds',
       sampleEmployerBaseUrl: 'http://fixtures:8790/sample-employer',
       sampleEmployerApiKey: SAMPLE_KEY,
+      trustedInternalOrigins: ['http://fixtures:8790'],
     });
     expect(config.features).toMatchObject({ submissionsEnabled: true, submissionsFixtureOnly: true });
   });
@@ -171,8 +181,11 @@ describe('loadConfig: valid configurations', () => {
         LOG_LEVEL: 'warn',
         WRITES_KILL_SWITCH: 'true',
         OPERATOR_BOARDS_FILE: '/etc/jaa/boards.json',
+        WORKER_CONCURRENCY: '4',
+        WORKER_POLL_MS: '250',
       }),
     );
+    expect(config.worker).toEqual({ concurrency: 4, pollMs: 250 });
     expect(config.server.port).toBe(9000);
     expect(config.limits.maxCvBytes).toBe(5_242_880);
     expect(config.rateLimits.general.max).toBe(100);
@@ -435,16 +448,35 @@ describe('loadConfig: rules that apply everywhere', () => {
 describe('.env.example', () => {
   const text = readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8');
   const active: Record<string, string> = {};
+  const examples: Record<string, string> = {};
   const documented = new Set<string>();
   for (const line of text.split(/\r?\n/)) {
     const match = /^(#\s?)?([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
     if (!match) continue;
     documented.add(match[2]!);
+    examples[match[2]!] ??= match[3]!;
     if (match[1] === undefined) active[match[2]!] = match[3]!;
   }
+  // Read by a process directly, not through the configuration schema.
+  const otherProcessKeys = [
+    'NODE_ENV',
+    'GIT_SHA',
+    'FIXTURES_PUBLIC_URL',
+    'MOCK_OIDC_CLIENT_ID',
+    'MOCK_OIDC_CLIENT_SECRET',
+    'MOCK_OIDC_REDIRECT_URIS',
+  ];
+  const secretKeys = [
+    'S3_ACCESS_KEY_ID',
+    'S3_SECRET_ACCESS_KEY',
+    'GOOGLE_CLIENT_ID',
+    'GOOGLE_CLIENT_SECRET',
+    'AUTH_DEV_ACCESS_CODE',
+    'SAMPLE_EMPLOYER_API_KEY',
+  ];
 
-  it('documents every configuration key and nothing unknown', () => {
-    expect([...documented].sort()).toEqual([...ENV_KEYS].sort());
+  it('documents every configuration key, the keys other processes read, and nothing unknown', () => {
+    expect([...documented].sort()).toEqual([...ENV_KEYS, ...otherProcessKeys].sort());
   });
 
   it('loads as a working development configuration', () => {
@@ -452,10 +484,43 @@ describe('.env.example', () => {
     expect(config.env).toBe('development');
     expect(config.auth.devEnabled).toBe(true);
     expect(config.security.allowedOrigins).toHaveLength(1);
+    // The default must suit an API and a worker that are two processes: no PGlite directory.
+    expect(active['DATABASE_URL']).toBeUndefined();
+    expect(findSuspectEnvKeys(active)).toEqual([]);
+  });
+
+  it('loads in development with every commented example switched on', () => {
+    const config = loadConfig({
+      ...examples,
+      APP_ENV: 'development',
+      NODE_ENV: 'development',
+      STORAGE_DRIVER: 's3',
+    });
+    expect(config.storage.driver).toBe('s3');
+    expect(config.database.driver).toBe('postgres');
+    expect(config.auth.google).not.toBeNull();
+    expect(config.fixtures.enabled).toBe(true);
   });
 
   it('is rejected when used unchanged in production', () => {
     expect(() => loadConfig({ ...active, APP_ENV: 'production' })).toThrow(ConfigError);
+  });
+
+  it('lists every example secret it prints, and staging and production refuse each of them', () => {
+    for (const key of secretKeys) {
+      expect(EXAMPLE_SECRET_VALUES, key).toContain(examples[key]);
+    }
+    expect(EXAMPLE_SECRET_VALUES).toContain(decodeURIComponent(new URL(examples['DATABASE_URL']!).password));
+    for (const key of secretKeys) {
+      expect(failure(staging({ [key]: examples[key] })).keys, `staging ${key}`).toContain(key);
+      if (key !== 'AUTH_DEV_ACCESS_CODE' && key !== 'SAMPLE_EMPLOYER_API_KEY') {
+        expect(failure(production({ [key]: examples[key] })).keys, `production ${key}`).toEqual([key]);
+      }
+    }
+    for (const env of [production, staging]) {
+      const database = examples['DATABASE_URL']!.replace('127.0.0.1', 'db');
+      expect(failure(env({ DATABASE_URL: database })).keys).toEqual(['DATABASE_URL']);
+    }
   });
 });
 
@@ -487,5 +552,328 @@ describe('createTestConfig', () => {
     expect(config.security.allowedOrigins).toEqual(['chrome-extension://x']);
     expect(Object.isFrozen(config.limits)).toBe(true);
     expect(createTestConfig().limits.maxCvBytes).toBe(10 * 1024 * 1024);
+  });
+});
+
+describe('loadConfig: the fixtures address is one the hardened fetch accepts', () => {
+  it('trusts the Compose service origin in staging, with exactly the options the adapters pass', () => {
+    const config = loadConfig(staging());
+    const url = new URL(config.fixtures.feedsBaseUrl!);
+    expect(
+      assertSafeUrl(`${config.fixtures.feedsBaseUrl}/greenhouse/v1/boards/acme/jobs`, {
+        allowedHosts: [url.host],
+        allowLoopbackHttp: url.protocol === 'http:',
+        trustedInternalOrigins: config.fixtures.trustedInternalOrigins,
+      }).host,
+    ).toBe('fixtures:8790');
+  });
+
+  it('accepts the public https route and a loopback address, without trusting anything', () => {
+    for (const base of ['https://staging-api.jobassistant.example.org/fixtures', 'http://127.0.0.1:8790']) {
+      const config = loadConfig(staging({ FIXTURES_BASE_URL: base }));
+      expect(config.fixtures.baseUrl).toBe(base);
+      expect(config.fixtures.trustedInternalOrigins).toEqual([]);
+    }
+  });
+
+  it.each([
+    ['plain http to a public name', 'http://fixtures.jobassistant.example.org'],
+    ['an address literal', 'http://10.0.0.5:8790'],
+    ['an https address literal', 'https://10.0.0.5'],
+    ['the metadata address', 'http://169.254.169.254'],
+    ['a restricted portal', 'https://www.linkedin.com/fixtures'],
+  ])('rejects %s at start-up in staging and development', (_label, base) => {
+    expect(failure(staging({ FIXTURES_BASE_URL: base })).keys).toEqual(['FIXTURES_BASE_URL']);
+    expect(failure({ APP_ENV: 'development', FIXTURES_BASE_URL: base }).keys).toEqual(['FIXTURES_BASE_URL']);
+  });
+
+  it('never trusts an origin in production', () => {
+    expect(loadConfig(production()).fixtures.trustedInternalOrigins).toEqual([]);
+  });
+});
+
+describe('loadConfig: example and weak secrets in staging and production', () => {
+  const weak: [string, Env][] = [
+    ['S3_SECRET_ACCESS_KEY', { S3_SECRET_ACCESS_KEY: 'dev-local-storage-credential-01' }],
+    ['S3_SECRET_ACCESS_KEY', { S3_SECRET_ACCESS_KEY: 'test-secret-key' }],
+    ['S3_SECRET_ACCESS_KEY', { S3_SECRET_ACCESS_KEY: 'password1234' }],
+    ['S3_SECRET_ACCESS_KEY', { S3_SECRET_ACCESS_KEY: 'secretsecret' }],
+    ['S3_SECRET_ACCESS_KEY', { S3_SECRET_ACCESS_KEY: 'jaa-local-dev-secret-key' }],
+    ['S3_SECRET_ACCESS_KEY', { S3_SECRET_ACCESS_KEY: 'abababababababab' }],
+    ['S3_ACCESS_KEY_ID', { S3_ACCESS_KEY_ID: 'jaa-local-dev-access' }],
+    ['DATABASE_URL', { DATABASE_URL: 'postgres://jaa:pw@db:5432/jaa' }],
+    ['DATABASE_URL', { DATABASE_URL: 'postgres://jaa:jaa@db:5432/jaa' }],
+    ['DATABASE_URL', { DATABASE_URL: 'postgres://jaa:password1@db:5432/jaa' }],
+    ['DATABASE_URL', { DATABASE_URL: 'postgres://jaa-database-user:jaa-database-user@db:5432/jaa' }],
+    ['DATABASE_URL', { DATABASE_URL: 'postgres://jaa:jaa-local-dev-password@db:5432/jaa' }],
+    ['DATABASE_URL', { DATABASE_URL: 'postgres://jaa:aaaaaaaaaaaaaaab@db:5432/jaa' }],
+  ];
+
+  it.each(weak)('rejects a weak %s (%#)', (key, overrides) => {
+    expect(failure(production(overrides)).keys).toEqual([key]);
+    expect(failure(staging(overrides)).keys).toEqual([key]);
+  });
+
+  it.each([
+    'local-dev-sign-in-code-01',
+    'passwordpassword',
+    'abababababababab',
+    'aaaaaaaaaaaaaaab',
+    'paste-the-access-code-here',
+  ])('rejects the staging access code %s', (code) => {
+    expect(failure(staging({ AUTH_DEV_ACCESS_CODE: code })).keys).toEqual(['AUTH_DEV_ACCESS_CODE']);
+  });
+
+  it.each([
+    [
+      'the example client id',
+      { GOOGLE_CLIENT_ID: '000000000000-abcdefghijklmnop.apps.googleusercontent.com' },
+      'GOOGLE_CLIENT_ID',
+    ],
+    ['a mock client id', { GOOGLE_CLIENT_ID: 'mock-client-id-01' }, 'GOOGLE_CLIENT_ID'],
+    [
+      'a client id of another domain',
+      { GOOGLE_CLIENT_ID: '812345678901-q7w8e9r0t1y2u3i4o5p6.apps.example.org' },
+      'GOOGLE_CLIENT_ID',
+    ],
+    [
+      'the example client secret',
+      { GOOGLE_CLIENT_SECRET: 'paste-the-client-secret-here' },
+      'GOOGLE_CLIENT_SECRET',
+    ],
+    ['a mock client secret', { GOOGLE_CLIENT_SECRET: 'mock-client-secret-0001' }, 'GOOGLE_CLIENT_SECRET'],
+  ] as [string, Env, string][])('production rejects %s', (_label, overrides, key) => {
+    expect(failure(production(overrides)).keys).toEqual([key]);
+  });
+
+  it('keeps accepting generated secrets, including the hex values the server bootstrap writes', () => {
+    const generated = {
+      DATABASE_URL: 'postgres://jaa:3f9a1c0b7e5d2a4486b0c9d1e7f3a25b6c8d0e1f2a3b4c5d@postgres:5432/jaa',
+      S3_ACCESS_KEY_ID: 'jaa4f1c9b2e7a6d3058',
+      S3_SECRET_ACCESS_KEY: '9c1e7a3b5d0f2468ace13579bdf02468ace13579bdf0246813579bdf02468ace',
+      AUTH_DEV_ACCESS_CODE: '7b3e9a1c5d0f2468ace1357b',
+      SAMPLE_EMPLOYER_API_KEY: '0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978',
+    };
+    expect(loadConfig(staging(generated)).auth.devAccessCode).toBe(generated.AUTH_DEV_ACCESS_CODE);
+    // Random text that merely contains a short placeholder word is a real secret.
+    for (const value of [
+      'Qtodo81LmZx4VbN7kRw2',
+      'kRxxxx7Lm2Qp9Zt4VbN8',
+      'q9Dummy4Zt7Lm2VbN8kR',
+      'mQhere7Lfake2mockZ9t4',
+    ]) {
+      expect(looksLikePlaceholder(value), value).toBe(false);
+      expect(looksLikePlaceholder(value, { strict: true }), value).toBe(false);
+      expect(loadConfig(production({ S3_SECRET_ACCESS_KEY: value })).env).toBe('production');
+    }
+  });
+
+  it('leaves development values alone', () => {
+    const config = loadConfig({
+      APP_ENV: 'development',
+      STORAGE_DRIVER: 's3',
+      S3_ENDPOINT: 'http://127.0.0.1:7070',
+      S3_ACCESS_KEY_ID: 'jaa-local-dev-access',
+      S3_SECRET_ACCESS_KEY: 'jaa-local-dev-secret-key',
+      DATABASE_URL: 'postgres://jaa:jaa-local-dev-password@127.0.0.1:5432/jaa',
+      SAMPLE_EMPLOYER_API_KEY: 'se-dev-key-acme-demo-not-a-secret',
+      GOOGLE_CLIENT_ID: 'jaa-dev-client.apps.example.invalid',
+      GOOGLE_CLIENT_SECRET: 'jaa-dev-client-secret-not-a-secret',
+      OIDC_ISSUER_OVERRIDE: 'http://127.0.0.1:8790/oidc',
+    });
+    expect(config.auth.google?.clientId).toBe('jaa-dev-client.apps.example.invalid');
+  });
+});
+
+describe('loadConfig: APP_ENV is cross-checked', () => {
+  it('refuses a development or test configuration in a production build', () => {
+    expect(failure({ APP_ENV: 'development', NODE_ENV: 'production' }).keys).toEqual(['APP_ENV']);
+    expect(failure({ APP_ENV: 'test', NODE_ENV: ' Production ' }).keys).toEqual(['APP_ENV']);
+    expect(loadConfig(production({ NODE_ENV: 'production' })).env).toBe('production');
+    expect(loadConfig(staging({ NODE_ENV: 'production' })).env).toBe('staging');
+    expect(loadConfig({ APP_ENV: 'development', NODE_ENV: 'development' }).env).toBe('development');
+    expect(loadConfig({ APP_ENV: 'test', NODE_ENV: 'test' }).env).toBe('test');
+  });
+
+  it('needs a loopback HOST or an access code for dev sign-in outside staging', () => {
+    for (const host of ['0.0.0.0', '::', '192.168.1.20', 'api.internal']) {
+      expect(failure({ APP_ENV: 'development', HOST: host, AUTH_DEV_ENABLED: 'true' }).keys, host).toEqual([
+        'AUTH_DEV_ACCESS_CODE',
+      ]);
+    }
+    for (const host of ['127.0.0.1', '127.0.0.2', '::1', 'localhost']) {
+      expect(
+        loadConfig({ APP_ENV: 'development', HOST: host, AUTH_DEV_ENABLED: 'true' }).auth.devEnabled,
+      ).toBe(true);
+    }
+    expect(
+      loadConfig({
+        APP_ENV: 'development',
+        HOST: '0.0.0.0',
+        AUTH_DEV_ENABLED: 'true',
+        AUTH_DEV_ACCESS_CODE: 'local-dev-sign-in-code-01',
+      }).auth.devAccessCode,
+    ).toBe('local-dev-sign-in-code-01');
+    expect(loadConfig({ APP_ENV: 'development', HOST: '0.0.0.0' }).auth.devEnabled).toBe(false);
+  });
+
+  it('refuses a public host name as the API origin outside staging and production', () => {
+    for (const origin of ['https://api.jobassistant.example.org', 'http://api.jobassistant.example.org']) {
+      expect(failure({ APP_ENV: 'development', PUBLIC_API_ORIGIN: origin }).keys).toEqual([
+        'PUBLIC_API_ORIGIN',
+      ]);
+      expect(failure({ APP_ENV: 'test', PUBLIC_API_ORIGIN: origin }).keys).toEqual(['PUBLIC_API_ORIGIN']);
+    }
+    for (const origin of [
+      'http://localhost:8787',
+      'http://127.0.0.1:8787',
+      'http://192.168.1.20:8787',
+      'https://api.jaa.test',
+      'http://api:8787',
+    ]) {
+      expect(loadConfig({ APP_ENV: 'development', PUBLIC_API_ORIGIN: origin }).server.publicApiOrigin).toBe(
+        origin,
+      );
+    }
+  });
+});
+
+describe('loadConfig: origin, endpoint and log level rules', () => {
+  it.each([
+    'https://localhost..',
+    'https://localhost.',
+    'https://my-app.home.arpa',
+    'https://a.b.corp',
+    'https://api.home',
+    'https://api.intranet',
+    'https://api.example',
+  ])('production rejects the private origin %s', (origin) => {
+    expect(failure(production({ PUBLIC_API_ORIGIN: origin })).keys).toEqual(['PUBLIC_API_ORIGIN']);
+  });
+
+  it('refuses silent logging in staging and production', () => {
+    expect(failure(production({ LOG_LEVEL: 'silent' })).keys).toEqual(['LOG_LEVEL']);
+    expect(failure(staging({ LOG_LEVEL: 'silent' })).keys).toEqual(['LOG_LEVEL']);
+    expect(loadConfig({ APP_ENV: 'development', LOG_LEVEL: 'silent' }).logging.level).toBe('silent');
+  });
+
+  it('requires https for a storage endpoint outside the private network', () => {
+    for (const endpoint of [
+      'http://s3.eu-central-1.amazonaws.com',
+      'http://93.184.216.34:9000',
+      'http://203.0.113.10:9000',
+      'http://169.254.169.254',
+    ]) {
+      expect(failure(production({ S3_ENDPOINT: endpoint })).keys, endpoint).toEqual(['S3_ENDPOINT']);
+      expect(failure(staging({ S3_ENDPOINT: endpoint })).keys, endpoint).toEqual(['S3_ENDPOINT']);
+    }
+    for (const endpoint of [
+      'http://objectstore:7070',
+      'http://storage.internal:9000',
+      'http://127.0.0.1:7070',
+      'http://10.0.0.5:9000',
+      'https://s3.eu-central-1.amazonaws.com',
+    ]) {
+      expect(loadConfig(production({ S3_ENDPOINT: endpoint })).storage).toMatchObject({ endpoint });
+    }
+    expect(
+      loadConfig({
+        APP_ENV: 'development',
+        STORAGE_DRIVER: 's3',
+        S3_ENDPOINT: 'http://s3.eu-central-1.amazonaws.com',
+        S3_ACCESS_KEY_ID: 'jaa-local-dev-access',
+        S3_SECRET_ACCESS_KEY: 'jaa-local-dev-secret-key',
+      }).storage.driver,
+    ).toBe('s3');
+  });
+});
+
+describe('loadConfig: a mistyped key is not ignored', () => {
+  it('finds unknown keys that look like configuration keys', () => {
+    expect(
+      findSuspectEnvKeys({
+        WRITE_KILL_SWITCH: 'true',
+        writes_kill_switch: 'true',
+        SUBMISSION_ENABLED: 'false',
+        S3_ENDPIONT: 'http://storage:7070',
+        AUTH_DEV_CODE: 'x',
+        RATE_LIMIT_GENERAL: '10',
+        RETENTION_SESSIONS: '3',
+        LOGLEVEL: 'debug',
+        APP_ENVS: 'production',
+      }).map((entry) => entry.key),
+    ).toEqual([
+      'APP_ENVS',
+      'AUTH_DEV_CODE',
+      'LOGLEVEL',
+      'RATE_LIMIT_GENERAL',
+      'RETENTION_SESSIONS',
+      'S3_ENDPIONT',
+      'SUBMISSION_ENABLED',
+      'WRITE_KILL_SWITCH',
+      'writes_kill_switch',
+    ]);
+    expect(findSuspectEnvKeys({ WRITE_KILL_SWITCH: 'true' })).toEqual([
+      { key: 'WRITE_KILL_SWITCH', similarTo: 'WRITES_KILL_SWITCH' },
+    ]);
+  });
+
+  it('leaves the keys of the site file, the container and the shell alone', () => {
+    expect(
+      findSuspectEnvKeys({
+        ...production(),
+        POSTGRES_PASSWORD: 'x',
+        JAA_SITE_ADDRESS: 'x',
+        JAA_MAX_BODY: '11MB',
+        NODE_ENV: 'production',
+        NODE_OPTIONS: '--max-old-space-size=192',
+        GIT_SHA: 'abc',
+        HOME: '/home/node',
+        HOSTNAME: 'api',
+        PATH: '/usr/bin',
+        PWD: '/app',
+        TERM: 'xterm',
+        TZ: 'UTC',
+        LANG: 'C.UTF-8',
+        FIXTURES_PUBLIC_URL: 'https://x/fixtures',
+        MOCK_OIDC_CLIENT_ID: 'x',
+        WORKER_CONCURRENCY: '2',
+        // An empty value is unset: nothing to warn about.
+        WRITE_KILL_SWITCH: ' ',
+      }),
+    ).toEqual([]);
+  });
+
+  it('is an error in staging and production, and only a finding elsewhere', () => {
+    const error = failure(production({ WRITE_KILL_SWITCH: 'true' }));
+    expect(error.keys).toEqual(['WRITE_KILL_SWITCH']);
+    expect(error.message).toContain('WRITES_KILL_SWITCH');
+    expect(failure(staging({ SUBMISSION_ENABLED: 'true' })).keys).toEqual(['SUBMISSION_ENABLED']);
+    expect(loadConfig({ APP_ENV: 'development', WRITE_KILL_SWITCH: 'true' }).features.writesKillSwitch).toBe(
+      false,
+    );
+  });
+});
+
+describe('loadConfigFromProcess', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it('names a mistyped key on stderr in development, without its value', () => {
+    for (const key of ENV_KEYS) vi.stubEnv(key, undefined);
+    vi.stubEnv('APP_ENV', 'development');
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('WRITE_KILL_SWITCH', 'true-Vv88');
+    const written: string[] = [];
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      written.push(String(chunk));
+      return true;
+    });
+    expect(loadConfigFromProcess().features.writesKillSwitch).toBe(false);
+    expect(written.join('')).toContain('WRITE_KILL_SWITCH');
+    expect(written.join('')).toContain('WRITES_KILL_SWITCH');
+    expect(written.join('')).not.toContain('Vv88');
   });
 });

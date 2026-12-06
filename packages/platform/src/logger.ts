@@ -19,10 +19,10 @@ export interface Logger {
 
 export const REDACTED = '[redacted]';
 
-// Error and status codes must stay readable, so a bare `code` key is not redacted: OAuth and handoff
-// codes travel in query strings, which scrubLogString removes.
 // Keys are compared lower-case with "_" and "-" removed, so accessToken, access_token and
 // ACCESS-TOKEN are the same key.
+// `code` and `state` are not in these lists: error codes and job states must stay readable. They
+// are judged by their value instead (see isReadableCode).
 const SENSITIVE_KEY_PARTS = [
   'authorization',
   'cookie',
@@ -64,12 +64,48 @@ const SENSITIVE_KEYS: ReadonlySet<string> = new Set([
   'dateofbirth',
   'handoffcode',
   'authcode',
+  'handoff',
+  'nonce',
+  'otp',
+  'onetimecode',
+  'verificationcode',
+  'oauthstate',
+  'stateparam',
+  'tx',
+  'mobile',
+  'querystring',
+  'rawquery',
   'pay',
   'ctc',
 ]);
 
+// Keys that hold either something harmless (an error code, a job state) or a one-time secret (an
+// OAuth authorization code, the OAuth state, a handoff code).
+const VALUE_JUDGED_KEYS: ReadonlySet<string> = new Set(['code', 'state']);
+
+function normaliseKey(key: string): string {
+  return key.toLowerCase().replace(/[_\-.\s]/g, '');
+}
+
+/**
+ * true for what an error code or a state name looks like: `not_found`, `ECONNREFUSED`, `23505`,
+ * `P2002`. Random tokens mix upper and lower case or carry many digits, so they fail this test.
+ */
+function isReadableCode(value: string): boolean {
+  if (value.length > 64) return false;
+  if (!/^[a-z][a-z0-9_.-]*$/.test(value) && !/^[A-Z0-9][A-Z0-9_]*$/.test(value)) return false;
+  return value.replace(/\D/g, '').length <= 5;
+}
+
+function isJudgedSecret(key: string, value: unknown): boolean {
+  if (!VALUE_JUDGED_KEYS.has(normaliseKey(key))) return false;
+  if (typeof value === 'string') return !isReadableCode(value);
+  // A number, a boolean or nothing cannot be a one-time code; an object is walked as usual.
+  return false;
+}
+
 export function isSensitiveLogKey(key: string): boolean {
-  const normalised = key.toLowerCase().replace(/[_\-.\s]/g, '');
+  const normalised = normaliseKey(key);
   if (SENSITIVE_KEYS.has(normalised)) return true;
   return SENSITIVE_KEY_PARTS.some((part) => normalised.includes(part));
 }
@@ -79,6 +115,13 @@ const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
 const APP_TOKEN = /\bjaa_[a-z]{2,4}_[A-Za-z0-9_-]{16,}/g;
 const URL_QUERY = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s?#"']+)[?#][^\s"']*/gi;
 const URL_CREDENTIALS = /(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@"']+@/gi;
+// Node's `req.url` is always relative, and that is the form that carries the OAuth code, the state
+// and the handoff code: "/v1/auth/google/callback?code=...". Also covers "//host/path?...".
+const RELATIVE_QUERY = /(\/[^\s?#"']*)\?[^\s"']+/g;
+const RELATIVE_FRAGMENT = /(\/[^\s?#"']*)#[^\s"'=]*=[^\s"']*/g;
+// A query string without its path ("code=...&state=...").
+const ONE_TIME_PARAM =
+  /\b(code|state|nonce|otp|handoff|handoff_code|code_verifier|client_secret|access_token|refresh_token|id_token)=([^\s&#"']+)/gi;
 const MAX_STRING = 2_000;
 const MAX_DEPTH = 6;
 const MAX_ITEMS = 50;
@@ -89,6 +132,11 @@ export function scrubLogString(value: string): string {
   return clipped
     .replace(URL_CREDENTIALS, `$1${REDACTED}@`)
     .replace(URL_QUERY, `$1?${REDACTED}`)
+    .replace(RELATIVE_QUERY, `$1?${REDACTED}`)
+    .replace(RELATIVE_FRAGMENT, `$1#${REDACTED}`)
+    .replace(ONE_TIME_PARAM, (match: string, name: string, value: string) =>
+      VALUE_JUDGED_KEYS.has(name.toLowerCase()) && isReadableCode(value) ? match : `${name}=${REDACTED}`,
+    )
     .replace(BEARER, `$1 ${REDACTED}`)
     .replace(APP_TOKEN, REDACTED)
     .replace(EMAIL, REDACTED);
@@ -142,7 +190,9 @@ function sanitizeRecord(record: Record<string, unknown>, depth: number): Record<
   for (const [key, value] of Object.entries(record)) {
     if (value === undefined) continue;
     // An Error under a sensitive-looking key is still an error: keep its safe shape.
-    out[key] = isSensitiveLogKey(key) && !(value instanceof Error) ? REDACTED : sanitizeValue(value, depth);
+    if (isSensitiveLogKey(key) && !(value instanceof Error)) out[key] = REDACTED;
+    else if (isJudgedSecret(key, value)) out[key] = REDACTED;
+    else out[key] = sanitizeValue(value, depth);
   }
   return out;
 }
@@ -186,6 +236,15 @@ const PINO_REDACT_KEYS = [
   'fileName',
   'originalFilename',
   'body',
+  'nonce',
+  'otp',
+  'handoff',
+  'handoffCode',
+  'tx',
+  'mobile',
+  // Judged by value: see redactCensor.
+  'code',
+  'state',
 ] as const;
 
 function quote(key: string): string {
@@ -203,6 +262,38 @@ export const REDACT_PATHS: readonly string[] = PINO_REDACT_KEYS.flatMap((key) =>
   nested('*.*', key),
   nested('*.*.*', key),
 ]);
+
+/** `code` and `state` keep a readable error code or state name; every other listed key is replaced. */
+function redactCensor(value: unknown, path: string[]): unknown {
+  const key = path.at(-1) ?? '';
+  if (!VALUE_JUDGED_KEYS.has(normaliseKey(key))) return REDACTED;
+  if (typeof value === 'string') return isReadableCode(value) ? value : REDACTED;
+  return typeof value === 'number' || typeof value === 'boolean' || value === null ? value : REDACTED;
+}
+
+/** The path of a request target, with a marker where a query string or fragment was cut off. */
+function pathOnly(url: string): string {
+  const cut = url.search(/[?#]/);
+  return scrubLogString(cut === -1 ? url : `${url.slice(0, cut)}?${REDACTED}`);
+}
+
+// What an HTTP framework logs as `req` and `res`. Only the method, the path and the status are
+// kept: the query string carries one-time codes, headers carry credentials, and the remote
+// address is personal data.
+function serializeRequest(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const request = value as { method?: unknown; url?: unknown };
+  const out: Record<string, unknown> = {};
+  if (typeof request.method === 'string') out['method'] = scrubLogString(request.method);
+  if (typeof request.url === 'string') out['url'] = pathOnly(request.url);
+  return out;
+}
+
+function serializeResponse(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const status = (value as { statusCode?: unknown }).statusCode;
+  return typeof status === 'number' ? { statusCode: status } : {};
+}
 
 export interface LoggerConfig {
   readonly level: LogLevel;
@@ -232,11 +323,14 @@ export function createPinoLogger(
     base: sanitizeLogFields(options.base),
     messageKey: 'msg',
     timestamp: pino.stdTimeFunctions.isoTime,
-    redact: { paths: [...REDACT_PATHS], censor: REDACTED },
+    redact: { paths: [...REDACT_PATHS], censor: redactCensor },
     // pino's standard `err` serializer copies every enumerable property of an error (and flattens
     // objects that are not errors); ours keeps type, code and a scrubbed message and stack only.
+    // `req` and `res` make the raw instance safe for a framework's request logging.
     serializers: {
       err: (value: unknown): unknown => (value instanceof Error ? sanitizeError(value, 0) : value),
+      req: serializeRequest,
+      res: serializeResponse,
     },
     formatters: { level: (label: string) => ({ level: label }) },
     hooks: {

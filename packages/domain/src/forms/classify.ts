@@ -203,7 +203,9 @@ function classifyRelocation(label: string, key: string): Guess {
   if (scope === null) return unsure(0.4);
   return {
     semantic:
-      scope === undefined ? { type: 'answer', key: 'relocation' } : { type: 'answer', key: 'relocation', scope },
+      scope === undefined
+        ? { type: 'answer', key: 'relocation' }
+        : { type: 'answer', key: 'relocation', scope },
     confidence: 0.85,
   };
 }
@@ -247,7 +249,10 @@ const LOCATION = whole('(current )?(location|city)( of residence)?');
 
 function classifyProfileField(key: string): Guess {
   if (SOMEONE_ELSE.test(key)) return unsure();
-  const field = (name: Extract<QuestionSemantic, { type: 'profile' }>['field'], confidence: number): Guess => ({
+  const field = (
+    name: Extract<QuestionSemantic, { type: 'profile' }>['field'],
+    confidence: number,
+  ): Guess => ({
     semantic: { type: 'profile', field: name },
     confidence,
   });
@@ -284,7 +289,9 @@ function classifySemantic(label: string, key: string, type: QuestionType): Guess
   }
 
   if (
-    /^(what is )?(your )?(earliest |expected |possible |available )*(start date|joining date|date of joining)$/.test(key) ||
+    /^(what is )?(your )?(earliest |expected |possible |available )*(start date|joining date|date of joining)$/.test(
+      key,
+    ) ||
     /^(when can you (start|join)|when are you available to (start|join))$/.test(key)
   ) {
     return { semantic: { type: 'answer', key: 'earliest_start' }, confidence: 0.85 };

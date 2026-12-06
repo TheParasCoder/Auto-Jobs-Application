@@ -13,10 +13,14 @@ const MAX_PART = 120;
 const WORK_MODE_WORDS =
   /(?<![\p{L}\p{N}])(?:(?:fully|100%)\s+)?(?:remote(?:ly)?|hybrid|on-?site|work(?:ing)?[\s-]from[\s-]home|wfh|in-office|telecommute|anywhere)(?![\p{L}\p{N}])/giu;
 const NEGATED_REMOTE = /(?<![\p{L}\p{N}])(?:no|not|non)[\s-]+(?:a\s+|fully\s+)?remote/iu;
+// "Remote" as the first word of a name ("Remote Sensing Lab", "Remote Access team") is not a work mode.
 const REMOTE =
-  /(?<![\p{L}\p{N}])(?:remote(?:ly)?|work(?:ing)?[\s-]from[\s-]home|wfh|telecommut(?:e|ing)|work from anywhere)(?![\p{L}\p{N}])/iu;
+  /(?<![\p{L}\p{N}])(?:remote(?:ly)?(?!\s+(?:sensing|control|access|support|desktop|monitoring|sites?|areas?|hands|management|infrastructure)(?![\p{L}\p{N}]))|work(?:ing)?[\s-]from[\s-]home|wfh|telecommut(?:e|ing)|work from anywhere)(?![\p{L}\p{N}])/iu;
 
-/** True when a location text says the job can be done remotely ("Remote - India", "WFH"). */
+/**
+ * True when a location text says the job can be done remotely ("Remote - India", "WFH"), and not
+ * when "remote" only starts the name of a team or a site ("Remote Sensing Lab, Pune").
+ */
 export function isRemoteText(text: string): boolean {
   return REMOTE.test(text) && !NEGATED_REMOTE.test(text);
 }
@@ -105,6 +109,24 @@ function clip(value: string | null): string | null {
   return clean === '' ? null : truncate(clean, MAX_PART);
 }
 
+// Words of a part that describes a site or an arrangement rather than naming a region or country.
+const NOT_A_PLACE =
+  /\d|\b(?:office|offices|hq|headquarters|campus|branch|centre|center|building|floor|tower|park|zone|district|area|downtown|city|street|road|time|shift|contract|permanent|temporary|flexible|travel|relocation|multiple|various|locations?|other|more)\b/;
+
+/** "ON" for Ontario, "KA" for Karnataka, "NSW" for New South Wales: same first letter, letters in order. */
+function abbreviates(abbreviation: string, name: string): boolean {
+  const letters = foldKey(abbreviation);
+  const target = foldKey(name);
+  if (letters === '' || letters[0] !== target[0]) return false;
+  let at = 0;
+  for (const letter of letters) {
+    at = target.indexOf(letter, at);
+    if (at < 0) return false;
+    at += 1;
+  }
+  return true;
+}
+
 function resolve(parts: Part[], raw: string): LocationValue {
   // "Atlanta, Georgia": the second part is the city's region, not the country of that name.
   for (const part of parts) {
@@ -162,11 +184,33 @@ function resolve(parts: Part[], raw: string): LocationValue {
     }
   }
 
+  // "London, Ontario": a part AFTER the city that is not the default city's region (or is a place we
+  // do not know at all) says this is another city of that name. The city is then kept as written
+  // instead of being placed in the default country, exactly like an unresolved code.
+  const defaultCity = knownCities[0];
+  const defaultContradicted =
+    country === null &&
+    cityPart !== null &&
+    defaultCity !== undefined &&
+    parts.slice(parts.indexOf(cityPart) + 1).some((part) => {
+      if (part.country !== null || part.cities.length > 0 || part.code !== null) return false;
+      if (NOT_A_PLACE.test(part.key)) return false;
+      if (/^[A-Z]{2,4}$/.test(part.raw)) {
+        // An abbreviation we have no table for ("ON", "KA", "NSW"): it contradicts the default
+        // city only when it cannot stand for that city's region.
+        return (
+          defaultCity.region !== null &&
+          !knownCities.some((c) => c.region !== null && abbreviates(part.raw, c.region))
+        );
+      }
+      return !regionsByKey(part.key).some((r) => knownCities.some((c) => c.country === r.country));
+    });
+
   if (cityPart !== null) {
     const entry =
       country !== null
         ? knownCities.find((c) => c.country === country)
-        : codeUnresolved
+        : codeUnresolved || defaultContradicted
           ? undefined
           : knownCities[0];
     if (entry !== undefined) {

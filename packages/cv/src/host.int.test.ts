@@ -1,5 +1,8 @@
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -14,7 +17,14 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { ParseFailure } from './errors';
-import { defaultChildEntry, parseCvIsolated, runIsolated } from './host';
+import {
+  checkChildEntry,
+  childPermissionFlags,
+  defaultChildEntry,
+  parseCvIsolated,
+  ParserUnavailableError,
+  runIsolated,
+} from './host';
 import type { IsolationOptions } from './host';
 import { DEFAULT_LIMITS } from './limits';
 import { parseCv } from './parse';
@@ -231,10 +241,189 @@ describe('parseCvIsolated: the process boundary', () => {
     expect(failure).toMatchObject({ code: 'too_large', detail: { limit: 'output' } });
   });
 
-  it('reports a missing child entry instead of throwing something else', async () => {
-    expect(await parseCvIsolated(pdf(), { entry: standIn('does-not-exist') })).toEqual({
+  it('refuses more lines than the limit, whatever the child claims', async () => {
+    const failure = await failureOf(pdf(), { entry: standIn('many-lines') });
+    expect(failure).toMatchObject({ code: 'too_large', detail: { limit: 'text', lines: 20_000 } });
+    expect(await parseCvIsolated(pdf(), { entry: standIn('many-lines') })).toEqual({
+      status: 'limits_exceeded',
+      limit: 'text',
+    });
+  });
+});
+
+describe('parseCvIsolated: a parser that cannot run is not a fault of the file', () => {
+  const pdf = (): Uint8Array => readCvFixture('asha-verma-single-column.pdf');
+
+  async function unavailable(run: Promise<unknown>): Promise<ParserUnavailableError> {
+    try {
+      await run;
+    } catch (error) {
+      if (error instanceof ParserUnavailableError) return error;
+      throw error;
+    }
+    throw new Error('expected the parser to be reported as unavailable');
+  }
+
+  it('rejects when the child entry does not exist: no outcome is made up for the file', async () => {
+    const error = await unavailable(parseCvIsolated(pdf(), { entry: standIn('does-not-exist') }));
+    expect(error.reason).toBe('entry_missing');
+    expect(error).not.toBeInstanceOf(ParseFailure);
+  });
+
+  it('rejects when the process cannot be started', async () => {
+    // The child is started with process.execPath: pointing it at nothing makes spawn itself fail,
+    // as it does when the machine is out of memory or of process slots.
+    const previous = process.execPath;
+    process.execPath = standIn('no-such-node-binary');
+    try {
+      const error = await unavailable(parseCvIsolated(pdf(), { entry: standIn('garbage') }));
+      expect(error.reason).toBe('spawn_failed');
+      expect(error.detail.errno).toBe('ENOENT');
+    } finally {
+      process.execPath = previous;
+    }
+  });
+
+  it('rejects when the entry cannot be loaded', async () => {
+    const error = await unavailable(parseCvIsolated(pdf(), { entry: standIn('missing-import') }));
+    expect(error.reason).toBe('startup_failed');
+  });
+
+  it('rejects when the child reports that a parser dependency is missing', async () => {
+    const error = await unavailable(parseCvIsolated(pdf(), { entry: standIn('setup-failure') }));
+    expect(error).toMatchObject({
+      reason: 'startup_failed',
+      detail: { exitCode: 71, cause: 'ERR_MODULE_NOT_FOUND' },
+    });
+  });
+
+  it('rejects when the real child cannot load pdf.js, yauzl or saxes', async () => {
+    // Read access to the source files only: every package the parser imports is out of reach, as it
+    // is in an image that was built without them.
+    const execArgv = [
+      '--permission',
+      `--allow-fs-read=${join(dirname(defaultChildEntry()), '*')}`,
+      '--allow-worker',
+    ];
+    for (const name of ['asha-verma-single-column.pdf', 'asha-verma.docx'] as const) {
+      const error = await unavailable(parseCvIsolated(readCvFixture(name), { execArgv }));
+      expect(error, name).toMatchObject({ reason: 'startup_failed', detail: { exitCode: 71 } });
+    }
+    const check = await unavailable(checkChildEntry({ execArgv }));
+    expect(check.reason).toBe('startup_failed');
+  });
+
+  it('still reports a parser that died while reading the file as a crash of that file', async () => {
+    expect(await parseCvIsolated(pdf(), { entry: standIn('garbage') })).toEqual({
       status: 'unreadable',
       reason: 'crashed',
     });
+  });
+});
+
+describe('checkChildEntry', () => {
+  it('passes for the real child, started exactly as a parse would start it', async () => {
+    const result = await checkChildEntry();
+    expect(result.entry).toBe(defaultChildEntry());
+    expect(result.ms).toBeGreaterThan(0);
+  });
+
+  it('rejects for a missing entry, a child that cannot load and a child that does not parse', async () => {
+    const reasons = [];
+    for (const name of ['does-not-exist', 'missing-import', 'setup-failure', 'garbage', 'env-probe']) {
+      try {
+        await checkChildEntry({ entry: standIn(name) });
+        reasons.push('passed');
+      } catch (error) {
+        reasons.push(error instanceof ParserUnavailableError ? error.reason : 'other error');
+      }
+    }
+    expect(reasons).toEqual([
+      'entry_missing',
+      'startup_failed',
+      'startup_failed',
+      'self_check_failed',
+      'self_check_failed',
+    ]);
+  });
+});
+
+describe('parseCvIsolated: the permission model', () => {
+  let directory: string | undefined;
+  afterEach(() => {
+    if (directory !== undefined) rmSync(directory, { recursive: true, force: true });
+    directory = undefined;
+  });
+
+  /** A file that stands for anything the worker can read: configuration, another candidate's CV. */
+  function outsideFile(): string {
+    directory = mkdtempSync(join(tmpdir(), 'jaa-cv-sandbox-'));
+    const path = join(directory, 'secret.txt');
+    writeFileSync(path, 'not for the parser');
+    return path;
+  }
+  const probe = async (path: string, options: IsolationOptions = {}): Promise<Record<string, string>> => {
+    const run = await runIsolated(new TextEncoder().encode(JSON.stringify({ outside: path })), {
+      ...options,
+      entry: standIn('fs-probe'),
+    });
+    return Object.fromEntries(
+      run.document.lines.map((line) => {
+        const at = line.text.indexOf(': ');
+        return [line.text.slice(0, at), line.text.slice(at + 2)];
+      }),
+    );
+  };
+
+  it('keeps the child away from files outside its own code, from writing and from starting processes', async () => {
+    const path = outsideFile();
+    expect(await probe(path)).toEqual({
+      read: 'ERR_ACCESS_DENIED',
+      write: 'ERR_ACCESS_DENIED',
+      spawn: 'ERR_ACCESS_DENIED',
+      // What pdf.js loads from its package directory is still there.
+      assets: 'ok',
+    });
+    expect(existsSync(`${path}.written`)).toBe(false);
+  });
+
+  it('is what holds the child back: without it the same child reads the file', async () => {
+    const path = outsideFile();
+    const result = await probe(path, { sandbox: false });
+    expect(result.read).toBe('read 18 characters');
+    expect(result.spawn).toBe('spawned');
+  });
+
+  it('leaves the flags to a caller who passes its own permission flags', async () => {
+    const path = outsideFile();
+    const result = await probe(path, {
+      execArgv: ['--permission', `--allow-fs-read=${join(dirname(standIn('fs-probe')), '*')}`],
+    });
+    // Only the stand-in's own directory: not even node_modules.
+    expect(result).toMatchObject({ read: 'ERR_ACCESS_DENIED', assets: 'ERR_ACCESS_DENIED' });
+  });
+
+  it('grants read access to the entry directory and the node_modules trees above it, nothing wider', () => {
+    const entry = defaultChildEntry();
+    const flags = childPermissionFlags(entry);
+    expect(flags[0]).toBe('--permission');
+    expect(flags).toContain('--allow-worker');
+    expect(flags).toContain(`--allow-fs-read=${join(dirname(entry), '*')}`);
+    const readable = flags
+      .filter((flag) => flag.startsWith('--allow-fs-read='))
+      .map((flag) => flag.slice('--allow-fs-read='.length));
+    expect(readable.length).toBeGreaterThan(2);
+    for (const path of readable) {
+      expect(path === join(dirname(entry), '*') || /[\\/]node_modules[\\/]\*$/.test(path), path).toBe(true);
+    }
+    expect(flags.some((flag) => /^--allow-(?:fs-write|child-process|addons|wasi)/.test(flag))).toBe(false);
+  });
+
+  it('does not get in the way of the memory watchdog or of either parser', async () => {
+    // The fixture tests above already run under the permission model; this pins that they do.
+    const run = await runIsolated(readCvFixture('asha-verma.docx'));
+    expect(run.document.kind).toBe('docx');
+    const failure = await failureOf(readCvFixture('asha-verma-single-column.pdf'), { maxRssMb: 8 });
+    expect(failure).toMatchObject({ code: 'too_large', detail: { limit: 'memory', reason: 'rss' } });
   });
 });

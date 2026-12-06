@@ -5,6 +5,7 @@ import type { AutoRun, EventType, RunEvent, RunStatus } from '@jaa/contracts';
 import { Badge, Banner, Button, ErrorState, errorMessage, Skeleton } from '../../components';
 import { isApiError } from '../../lib/api-client';
 import { formatDateTime, formatNumber } from '../../lib/format';
+import { readKillSwitch } from '../../lib/kill-switch';
 import { announce } from '../../state/announce';
 import { queryKey, useApiMutation, useApiQuery } from '../../state/api';
 import { setQueryData } from '../../state/query';
@@ -123,6 +124,10 @@ function Loaded({
       ),
   });
 
+  // An open run keeps its status while the operator's switch is engaged; say that nothing is sent.
+  const policy = useApiQuery('policyGet', undefined, { staleMs: 60_000 });
+  const halt = isOpen(run.status) ? readKillSwitch(policy.data) : null;
+
   const status = RUN_STATUS_PRESENTATION[run.status];
   const busy = pause.isPending || resume.isPending || stop.isPending;
   const actionError = pause.error ?? resume.error ?? stop.error;
@@ -153,6 +158,19 @@ function Loaded({
       {stale ? (
         <Banner tone="warning" title="This may be out of date">
           The latest reload did not work. You are seeing what was loaded before.
+        </Banner>
+      ) : null}
+
+      {halt === null ? null : halt.global ? (
+        <Banner tone="warning" title="Sending is halted by the service operator">
+          Automatic sending is switched off for everyone. Nothing new is sent while that lasts, even though
+          this run is still open. You can still apply by hand.
+        </Banner>
+      ) : halt.providers.length > 0 ? (
+        <Banner tone="warning" title="Sending is halted for some application systems">
+          The service operator has switched automatic sending off for {halt.providers.join(', ')}.
+          Applications in this run that go through {halt.providers.length === 1 ? 'it' : 'them'} are not sent
+          while that lasts.
         </Banner>
       ) : null}
 

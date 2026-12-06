@@ -32,13 +32,65 @@ export function sourceKey(posting: Pick<Posting, 'provider' | 'tenant' | 'source
   return `src:${posting.provider}|${posting.tenant}|${posting.sourceJobId}`;
 }
 
-/** A URL key, unless the URL has no path and no query (a careers home page identifies no vacancy). */
+// Hosted boards whose posting URLs carry the posting id in the path, so that `ref` / `source` on
+// them really is tracking. On any other host those parameters may be the posting itself.
+const BOARD_HOSTS: readonly RegExp[] = [/(^|\.)greenhouse\.io$/, /(^|\.)lever\.co$/, /(^|\.)ashbyhq\.com$/];
+// Tracking parameters by the spec, yet used by employer career sites to select the vacancy
+// ("/apply?ref=NET-1").
+const AMBIGUOUS_PARAMETERS: ReadonlySet<string> = new Set(['ref', 'refid', 'src', 'source']);
+// Path segments that name a section of a careers site, never one vacancy.
+const GENERIC_SEGMENT =
+  /^(?:careers?|jobs?|apply|apply-now|application|applications|openings?|positions?|vacanc(?:y|ies)|opportunities|join-us|work-with-us|search|index(?:\.\w+)?|[a-z]{2}(?:-[a-z]{2})?)$/i;
+
+/**
+ * Whether the canonical form of this URL still says which vacancy it is. It does not when
+ * canonicalisation dropped a part that can carry the identity (a `ref` / `source` parameter on an
+ * employer site, a `#/job/123` hash route), or when what is left is a shared page such as
+ * `/careers/apply`. Such a link is never an auto-merge key; the pair goes to `probableDuplicate`.
+ */
+function urlIdentifiesVacancy(input: string, canonical: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(input.trim());
+  } catch {
+    return false;
+  }
+  if (/^#[/!]/.test(url.hash)) return false;
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  const onBoard = BOARD_HOSTS.some((pattern) => pattern.test(host));
+  if (!onBoard && [...url.searchParams.keys()].some((name) => AMBIGUOUS_PARAMETERS.has(name.toLowerCase()))) {
+    return false;
+  }
+  const afterHost = canonical.replace(/^https?:\/\/[^/?]+/, '');
+  if (afterHost === '') return false;
+  if (afterHost.includes('?')) return true;
+  return !afterHost
+    .split('/')
+    .filter((segment) => segment !== '')
+    .every((segment) => GENERIC_SEGMENT.test(segment));
+}
+
+/**
+ * A URL key, unless the URL does not identify one vacancy: a careers home page, a shared apply
+ * page, or a link whose identity was in a part the canonical form drops.
+ */
 function urlKey(url: string | null): string | null {
   if (url === null) return null;
   const canonical = canonicalizeUrl(url);
   if (canonical === null) return null;
-  const afterHost = canonical.replace(/^https?:\/\/[^/?]+/, '');
-  return afterHost === '' ? null : `url:${canonical}`;
+  return urlIdentifiesVacancy(url, canonical) ? `url:${canonical}` : null;
+}
+
+/**
+ * Two posts on the same board (provider and tenant) under different job ids. The board itself says
+ * they are two vacancies, whatever else they share: one requisition is often posted once per
+ * location, and every post of an employer may point at the same apply page.
+ */
+export function differentPostsOnSameBoard(
+  a: Pick<Posting, 'provider' | 'tenant' | 'sourceJobId'>,
+  b: Pick<Posting, 'provider' | 'tenant' | 'sourceJobId'>,
+): boolean {
+  return a.provider === b.provider && a.tenant === b.tenant && a.sourceJobId !== b.sourceJobId;
 }
 
 /**
@@ -60,8 +112,15 @@ export function reliableIdentityKeys(posting: PostingIdentity): string[] {
   return [...keys];
 }
 
-/** True when the two postings share a reliable identity key. */
+/**
+ * True when the two postings share a reliable identity key. Never true for two different posts on
+ * the same board: a shared requisition id or apply link does not make them one vacancy.
+ *
+ * Callers that look keys up in storage instead of comparing two postings must apply
+ * `differentPostsOnSameBoard` to each hit themselves.
+ */
 export function sameReliableIdentity(a: PostingIdentity, b: PostingIdentity): boolean {
+  if (differentPostsOnSameBoard(a, b)) return false;
   const keys = new Set(reliableIdentityKeys(a));
   return reliableIdentityKeys(b).some((key) => keys.has(key));
 }

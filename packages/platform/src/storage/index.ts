@@ -23,7 +23,13 @@ export { MemoryObjectStorage } from './memory';
 export type { MemoryObjectStorageOptions } from './memory';
 export { createS3Client, S3ObjectStorage } from './s3';
 export type { S3StorageConfig } from './s3';
-export { assertObjectKey, MAX_PRESIGN_SECONDS, STORAGE_ERROR_CODES, StorageError } from './port';
+export {
+  assertListPrefix,
+  assertObjectKey,
+  MAX_PRESIGN_SECONDS,
+  STORAGE_ERROR_CODES,
+  StorageError,
+} from './port';
 export type {
   GetObjectResult,
   ObjectInfo,

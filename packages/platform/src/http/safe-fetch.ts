@@ -6,10 +6,19 @@ import { request as httpRequest } from 'node:http';
 import type { IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { BlockList, isIP } from 'node:net';
-import type { LookupFunction } from 'node:net';
+import type { LookupFunction, Socket } from 'node:net';
 import { PassThrough, pipeline } from 'node:stream';
 import type { Duplex } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
+
+import {
+  isLoopbackAddress,
+  isLoopbackHostName,
+  isPrivateHostName,
+  isPrivateNetworkAddress,
+  isRestrictedPortalHost,
+  normaliseHostName,
+} from './hosts';
 
 export const SAFE_FETCH_ERROR_CODES = [
   'invalid_url',
@@ -33,14 +42,34 @@ export const SAFE_FETCH_ERROR_CODES = [
 ] as const;
 export type SafeFetchErrorCode = (typeof SAFE_FETCH_ERROR_CODES)[number];
 
+/** Finer detail for a code that covers more than one rule. */
+export type SafeFetchErrorReason = 'restricted_host';
+
 /** Messages never contain the URL: it may carry a query string. Log `code` and the host you asked for. */
 export class SafeFetchError extends Error {
   readonly code: SafeFetchErrorCode;
+  /**
+   * `restricted_host` on a `host_not_allowed` error: the host is one of the link-only portals that no
+   * allowlist can open (00-overview section 4 rule 6).
+   */
+  readonly reason?: SafeFetchErrorReason;
+  /**
+   * Set on every error `safeFetch` rejects with. `false`: no connection was established, so no byte
+   * of the request (or of an earlier redirect hop) left this process. `true`: a connection was
+   * established and the request may have arrived. Undefined on errors raised elsewhere (`json()`,
+   * `assertSafeUrl`).
+   */
+  requestWritten?: boolean;
 
-  constructor(code: SafeFetchErrorCode, message: string, options?: { cause?: unknown }) {
-    super(message, options);
+  constructor(
+    code: SafeFetchErrorCode,
+    message: string,
+    options?: { cause?: unknown; reason?: SafeFetchErrorReason },
+  ) {
+    super(message, options?.cause === undefined ? undefined : { cause: options.cause });
     this.name = 'SafeFetchError';
     this.code = code;
+    if (options?.reason !== undefined) this.reason = options.reason;
   }
 }
 
@@ -64,7 +93,8 @@ export const SAFE_FETCH_REQUEST_HEADERS = [
   'x-api-key',
 ] as const;
 
-const CREDENTIAL_HEADERS: ReadonlySet<string> = new Set(['authorization', 'x-api-key']);
+/** Never carried to another origin by a redirect. */
+const ORIGIN_BOUND_HEADERS: ReadonlySet<string> = new Set(['authorization', 'x-api-key', 'idempotency-key']);
 
 export const SAFE_FETCH_DEFAULTS = {
   timeoutMs: 10_000,
@@ -93,6 +123,19 @@ export interface SafeFetchOptions {
    * (`localhost`, 127.0.0.0/8, `::1`). The host must still be in `allowedHosts`.
    */
   allowLoopbackHttp?: boolean;
+  /**
+   * Staging only: exact origins of services inside the deployment's own private network, such as
+   * `http://fixtures:8790` (also accepted: `host:port`, which covers both schemes). For a URL whose
+   * origin is listed AND whose host is a private name (single label, or a suffix such as `.internal`),
+   * plain http is permitted and the name may resolve to a private network address (10/8, 172.16/12,
+   * 192.168/16, loopback, fc00::/7). Nothing else changes: the host must still be in `allowedHosts`,
+   * address literals and public names over http stay refused, and every redirect hop is matched
+   * against this list by its own origin, so the allowance cannot spread.
+   * Pass `config.fixtures.trustedInternalOrigins`; it is empty in production.
+   */
+  trustedInternalOrigins?: readonly string[];
+  /** Same meaning as `trustedInternalOrigins`; both lists are combined. */
+  trustedFixtureOrigins?: readonly string[];
   signal?: AbortSignal;
 }
 
@@ -112,6 +155,7 @@ export interface SafeFetchResponse {
 interface Policy {
   hosts: readonly AllowedHost[];
   allowLoopbackHttp: boolean;
+  trusted: readonly TrustedOrigin[];
 }
 
 interface AllowedHost {
@@ -119,8 +163,16 @@ interface AllowedHost {
   port: string | null;
 }
 
-// Addresses a public API can never legitimately resolve to.
-const FORBIDDEN = new BlockList();
+interface TrustedOrigin {
+  /** null = either scheme (a `host:port` entry). */
+  protocol: 'http:' | 'https:' | null;
+  host: string;
+  /** null = the default port of the request's scheme. */
+  port: string | null;
+}
+
+// IPv4 ranges a public API can never legitimately resolve to.
+const FORBIDDEN_V4 = new BlockList();
 for (const [network, prefix] of [
   ['0.0.0.0', 8],
   ['10.0.0.0', 8],
@@ -130,78 +182,50 @@ for (const [network, prefix] of [
   ['172.16.0.0', 12],
   ['192.0.0.0', 24],
   ['192.0.2.0', 24],
+  ['192.88.99.0', 24],
   ['192.168.0.0', 16],
   ['198.18.0.0', 15],
   ['198.51.100.0', 24],
   ['203.0.113.0', 24],
   ['224.0.0.0', 3],
 ] as const) {
-  FORBIDDEN.addSubnet(network, prefix, 'ipv4');
+  FORBIDDEN_V4.addSubnet(network, prefix, 'ipv4');
 }
+
+// IPv6 is an allowlist: only global unicast (2000::/3) is public, minus the blocks inside it that
+// are protocol assignments (Teredo, ORCHID, ...), documentation space or 6to4 (which embeds an IPv4
+// address, so it could name a private one). Everything else - loopback, IPv4-compatible, NAT64,
+// site-local, unique-local, link-local, discard-only, multicast - is outside 2000::/3.
+const GLOBAL_V6 = new BlockList();
+GLOBAL_V6.addSubnet('2000::', 3, 'ipv6');
+const RESERVED_V6 = new BlockList();
 for (const [network, prefix] of [
-  ['::', 127],
-  ['64:ff9b::', 96],
+  ['2001::', 23],
   ['2001:db8::', 32],
-  ['fc00::', 7],
-  ['fe80::', 10],
-  ['ff00::', 8],
+  ['2002::', 16],
+  ['3fff::', 20],
 ] as const) {
-  FORBIDDEN.addSubnet(network, prefix, 'ipv6');
+  RESERVED_V6.addSubnet(network, prefix, 'ipv6');
 }
-
-const LOOPBACK = new BlockList();
-LOOPBACK.addSubnet('127.0.0.0', 8, 'ipv4');
-LOOPBACK.addAddress('::1', 'ipv6');
-
-const PRIVATE_SUFFIXES = [
-  '.localhost',
-  '.local',
-  '.localdomain',
-  '.internal',
-  '.intranet',
-  '.lan',
-  '.home',
-  '.corp',
-  '.home.arpa',
-  '.test',
-  '.example',
-  '.invalid',
-  '.onion',
-] as const;
-
-function family(address: string): 'ipv4' | 'ipv6' | null {
-  const version = isIP(address);
-  return version === 4 ? 'ipv4' : version === 6 ? 'ipv6' : null;
-}
-
-function isLoopbackAddress(address: string): boolean {
-  const kind = family(address);
-  return kind !== null && LOOPBACK.check(address, kind);
-}
+const V4_MAPPED = new BlockList();
+V4_MAPPED.addSubnet('::ffff:0:0', 96, 'ipv6');
 
 function isForbiddenAddress(address: string): boolean {
-  const kind = family(address);
-  return kind === null || FORBIDDEN.check(address, kind);
+  try {
+    const version = isIP(address);
+    if (version === 4) return FORBIDDEN_V4.check(address, 'ipv4');
+    if (version !== 6) return true;
+    // An IPv4-mapped address (::ffff:a.b.c.d) is judged by the IPv4 address it carries.
+    if (V4_MAPPED.check(address, 'ipv6')) return FORBIDDEN_V4.check(address, 'ipv6');
+    return !GLOBAL_V6.check(address, 'ipv6') || RESERVED_V6.check(address, 'ipv6');
+  } catch {
+    return true;
+  }
 }
 
 /** true for a globally routable IPv4/IPv6 address; false for private, loopback, link-local and reserved ranges. */
 export function isPublicAddress(address: string): boolean {
   return !isForbiddenAddress(address);
-}
-
-/** Host name as the URL parser normalised it, without IPv6 brackets or a trailing dot. */
-function bareHost(hostname: string): string {
-  const lower = hostname.toLowerCase();
-  if (lower.startsWith('[') && lower.endsWith(']')) return lower.slice(1, -1);
-  return lower.endsWith('.') ? lower.slice(0, -1) : lower;
-}
-
-function isPrivateName(host: string): boolean {
-  return !host.includes('.') || PRIVATE_SUFFIXES.some((suffix) => host.endsWith(suffix));
-}
-
-function isLoopbackHost(host: string): boolean {
-  return host === 'localhost' || isLoopbackAddress(host);
 }
 
 function parseAllowedHosts(entries: readonly string[]): AllowedHost[] {
@@ -220,12 +244,83 @@ function parseAllowedHosts(entries: readonly string[]): AllowedHost[] {
     }
     // The URL parser drops an explicit ":80" for http, so read the port from the entry text.
     const port = /:(\d{1,5})$/.exec(text.replace(/^\[[^\]]*\]/, ''))?.[1] ?? null;
-    return { host: bareHost(url.hostname), port };
+    return { host: normaliseHostName(url.hostname), port };
   });
 }
 
+function defaultPort(protocol: string): string {
+  return protocol === 'https:' ? '443' : '80';
+}
+
+function parseTrustedOrigins(entries: readonly string[]): TrustedOrigin[] {
+  const invalid = (): SafeFetchError =>
+    new SafeFetchError(
+      'invalid_options',
+      'trustedInternalOrigins entries must be an origin such as "http://host:port", or "host:port".',
+    );
+  return entries.map((entry) => {
+    const text = entry.trim().toLowerCase();
+    if (!text.includes('://')) {
+      let host: AllowedHost | undefined;
+      try {
+        host = parseAllowedHosts([text])[0];
+      } catch {
+        throw invalid();
+      }
+      if (!host) throw invalid();
+      return { protocol: null, host: host.host, port: host.port };
+    }
+    let url: URL | null = null;
+    if (!/[@?#*\s\\]/.test(text)) {
+      try {
+        url = new URL(text);
+      } catch {
+        url = null;
+      }
+    }
+    if (
+      !url ||
+      (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+      url.hostname === '' ||
+      url.pathname !== '/' ||
+      text.endsWith('/')
+    ) {
+      throw invalid();
+    }
+    return { protocol: url.protocol, host: normaliseHostName(url.hostname), port: effectivePort(url) };
+  });
+}
+
+function buildPolicy(
+  options: Pick<
+    SafeFetchOptions,
+    'allowedHosts' | 'allowLoopbackHttp' | 'trustedInternalOrigins' | 'trustedFixtureOrigins'
+  >,
+): Policy {
+  return {
+    hosts: parseAllowedHosts(options.allowedHosts),
+    allowLoopbackHttp: options.allowLoopbackHttp === true,
+    trusted: parseTrustedOrigins([
+      ...(options.trustedInternalOrigins ?? []),
+      ...(options.trustedFixtureOrigins ?? []),
+    ]),
+  };
+}
+
+/** The URL's origin is a trusted internal origin and its host is a private name (never an address literal). */
+function isTrustedInternal(url: URL, host: string, policy: Policy): boolean {
+  if (isIP(host) !== 0 || !isPrivateHostName(host)) return false;
+  const port = effectivePort(url);
+  return policy.trusted.some(
+    (entry) =>
+      entry.host === host &&
+      (entry.protocol === null || entry.protocol === url.protocol) &&
+      (entry.port ?? defaultPort(url.protocol)) === port,
+  );
+}
+
 function effectivePort(url: URL): string {
-  return url.port !== '' ? url.port : url.protocol === 'https:' ? '443' : '80';
+  return url.port !== '' ? url.port : defaultPort(url.protocol);
 }
 
 /**
@@ -234,12 +329,12 @@ function effectivePort(url: URL): string {
  */
 export function assertSafeUrl(
   input: string | URL,
-  options: Pick<SafeFetchOptions, 'allowedHosts' | 'allowLoopbackHttp'>,
+  options: Pick<
+    SafeFetchOptions,
+    'allowedHosts' | 'allowLoopbackHttp' | 'trustedInternalOrigins' | 'trustedFixtureOrigins'
+  >,
 ): URL {
-  return checkUrl(input, {
-    hosts: parseAllowedHosts(options.allowedHosts),
-    allowLoopbackHttp: options.allowLoopbackHttp === true,
-  });
+  return checkUrl(input, buildPolicy(options));
 }
 
 function checkUrl(input: string | URL, policy: Policy): URL {
@@ -264,10 +359,20 @@ function checkUrl(input: string | URL, policy: Policy): URL {
   if (url.username !== '' || url.password !== '') {
     throw new SafeFetchError('credentials_in_url', 'URLs with embedded credentials are refused.');
   }
-  const host = bareHost(url.hostname);
-  if (host === '') throw new SafeFetchError('invalid_url', 'The URL is not valid.');
-  const loopbackAllowed = policy.allowLoopbackHttp && isLoopbackHost(host);
-  if (url.protocol === 'http:' && !loopbackAllowed) {
+  const host = normaliseHostName(url.hostname);
+  // An empty label ("host..", "a..b") has no legitimate use and would be classified as another name.
+  if (host === '' || url.hostname.includes('..')) {
+    throw new SafeFetchError('invalid_url', 'The URL is not valid.');
+  }
+  // Before the allowlist, so no caller's list (or a configured fixture address) can open these.
+  if (isRestrictedPortalHost(host)) {
+    throw new SafeFetchError('host_not_allowed', 'This host may never be requested.', {
+      reason: 'restricted_host',
+    });
+  }
+  const loopbackAllowed = policy.allowLoopbackHttp && isLoopbackHostName(host);
+  const internalAllowed = isTrustedInternal(url, host, policy);
+  if (url.protocol === 'http:' && !loopbackAllowed && !internalAllowed) {
     throw new SafeFetchError('scheme_not_allowed', 'Only https URLs can be requested.');
   }
   // The URL parser has already normalised decimal, octal and hexadecimal IPv4 spellings to dotted form.
@@ -275,7 +380,7 @@ function checkUrl(input: string | URL, policy: Policy): URL {
     if (!loopbackAllowed) {
       throw new SafeFetchError('ip_literal_not_allowed', 'Address literals cannot be requested.');
     }
-  } else if (isPrivateName(host) && !loopbackAllowed) {
+  } else if (isPrivateHostName(host) && !loopbackAllowed && !internalAllowed) {
     throw new SafeFetchError('private_host_not_allowed', 'Private host names cannot be requested.');
   }
   const port = effectivePort(url);
@@ -294,7 +399,7 @@ function checkUrl(input: string | URL, policy: Policy): URL {
  * Exported for tests only (the resolver is injectable); not part of the package API.
  */
 export function guardedLookup(
-  policy: { allowLoopbackHttp: boolean },
+  policy: { allowLoopbackHttp: boolean; allowInternal?: boolean },
   state: { blocked: boolean },
   resolve: typeof dnsLookup = dnsLookup,
 ): LookupFunction {
@@ -302,7 +407,9 @@ export function guardedLookup(
     resolve(hostname, { ...options, all: true }, (error, addresses: LookupAddress[]) => {
       if (error) return callback(error, []);
       const permitted = (address: string): boolean =>
-        !isForbiddenAddress(address) || (policy.allowLoopbackHttp && isLoopbackAddress(address));
+        !isForbiddenAddress(address) ||
+        (policy.allowLoopbackHttp && isLoopbackAddress(address)) ||
+        (policy.allowInternal === true && isPrivateNetworkAddress(address));
       const first = addresses[0];
       if (!first || !addresses.every((entry) => permitted(entry.address))) {
         state.blocked = true;
@@ -346,6 +453,12 @@ function abortError(signal: AbortSignal): SafeFetchError {
     : new SafeFetchError('aborted', 'The request was aborted.');
 }
 
+/** What is known about the exchange so far; read when an error is reported. */
+interface Progress {
+  /** A connection was established for this call (any hop), so request bytes may have left. */
+  written: boolean;
+}
+
 function sendOnce(
   url: URL,
   method: SafeFetchMethod,
@@ -353,13 +466,15 @@ function sendOnce(
   body: Buffer | undefined,
   policy: Policy,
   signal: AbortSignal,
+  progress: Progress,
 ): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     const state = { blocked: false };
     const outgoing: Record<string, string | number> = Object.fromEntries(headers);
     outgoing['accept-encoding'] = 'gzip, br';
     if (body !== undefined) outgoing['content-length'] = body.length;
-    const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
+    const secure = url.protocol === 'https:';
+    const send = secure ? httpsRequest : httpRequest;
     // agent: false = one connection per request: no pooled socket outlives the call, and no cookie
     // jar or cache exists at this level at all.
     const request = send(url, {
@@ -367,17 +482,62 @@ function sendOnce(
       headers: outgoing,
       agent: false,
       signal,
-      lookup: guardedLookup(policy, state),
+      lookup: guardedLookup(
+        {
+          allowLoopbackHttp: policy.allowLoopbackHttp,
+          allowInternal: isTrustedInternal(url, normaliseHostName(url.hostname), policy),
+        },
+        state,
+      ),
     });
-    request.once('response', resolve);
-    request.once('error', (cause) => {
+    let settled = false;
+    const settle = (finish: () => void): void => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', onAbort);
+      finish();
+    };
+    const fail = (error: SafeFetchError): void => {
+      settle(() => {
+        request.destroy();
+        reject(error);
+      });
+    };
+    // Rejecting here, instead of waiting for Node to report the abort as an 'error', matters when
+    // the request is already closed (see 'upgrade' and 'close' below): then no 'error' ever comes.
+    function onAbort(): void {
+      fail(abortError(signal));
+    }
+    signal.addEventListener('abort', onAbort, { once: true });
+    request.once('socket', (socket: Socket) => {
+      // Until the connection (and for https the TLS handshake) is complete nothing of the request
+      // can have been written. When in doubt the answer is "written".
+      if (!socket.connecting && !secure) progress.written = true;
+      socket.once(secure ? 'secureConnect' : 'connect', () => {
+        progress.written = true;
+      });
+    });
+    request.once('response', (response) => {
+      settle(() => resolve(response));
+    });
+    // A "101 Switching Protocols" answer never becomes a 'response'. Without this listener Node
+    // destroys the socket and emits only 'close', which used to leave the promise pending forever.
+    request.once('upgrade', (_response, socket) => {
+      socket.destroy();
+      fail(new SafeFetchError('network_error', 'The server tried to switch protocols.'));
+    });
+    request.on('error', (cause) => {
       if (state.blocked) {
-        reject(new SafeFetchError('private_address_not_allowed', 'The host resolves to a private address.'));
+        fail(new SafeFetchError('private_address_not_allowed', 'The host resolves to a private address.'));
       } else if (signal.aborted) {
-        reject(abortError(signal));
+        fail(abortError(signal));
       } else {
-        reject(new SafeFetchError('network_error', 'The request failed.', { cause }));
+        fail(new SafeFetchError('network_error', 'The request failed.', { cause }));
       }
+    });
+    // Last resort: whatever ended the request, the caller gets an answer. A no-op once settled.
+    request.once('close', () => {
+      fail(new SafeFetchError('network_error', 'The connection closed without a response.'));
     });
     request.end(body);
   });
@@ -453,10 +613,23 @@ const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]
  * Resolves for every HTTP status (check `status` / `ok`); rejects with SafeFetchError otherwise.
  */
 export async function safeFetch(input: string | URL, options: SafeFetchOptions): Promise<SafeFetchResponse> {
-  const policy: Policy = {
-    hosts: parseAllowedHosts(options.allowedHosts),
-    allowLoopbackHttp: options.allowLoopbackHttp === true,
-  };
+  const progress: Progress = { written: false };
+  try {
+    return await exchange(input, options, progress);
+  } catch (error) {
+    if (error instanceof SafeFetchError && error.requestWritten === undefined) {
+      error.requestWritten = progress.written;
+    }
+    throw error;
+  }
+}
+
+async function exchange(
+  input: string | URL,
+  options: SafeFetchOptions,
+  progress: Progress,
+): Promise<SafeFetchResponse> {
+  const policy = buildPolicy(options);
   let method: SafeFetchMethod = options.method ?? 'GET';
   if (!(SAFE_FETCH_METHODS as readonly string[]).includes(method)) {
     throw new SafeFetchError('method_not_allowed', 'The HTTP method is not allowed.');
@@ -496,7 +669,7 @@ export async function safeFetch(input: string | URL, options: SafeFetchOptions):
   try {
     for (let redirects = 0; ; redirects += 1) {
       if (controller.signal.aborted) throw abortError(controller.signal);
-      const response = await sendOnce(url, method, headers, body, policy, controller.signal);
+      const response = await sendOnce(url, method, headers, body, policy, controller.signal, progress);
       const status = response.statusCode ?? 0;
       const location = response.headers.location;
       if (REDIRECT_STATUSES.has(status) && location !== undefined) {
@@ -515,13 +688,18 @@ export async function safeFetch(input: string | URL, options: SafeFetchOptions):
         if (url.protocol === 'https:' && next.protocol !== 'https:') {
           throw new SafeFetchError('invalid_redirect', 'A redirect may not downgrade from https.');
         }
-        if (next.origin !== url.origin) {
-          for (const name of CREDENTIAL_HEADERS) headers.delete(name);
-        }
         if (status === 303 ? method !== 'HEAD' : (status === 301 || status === 302) && method === 'POST') {
           method = 'GET';
           body = undefined;
           headers.delete('content-type');
+        }
+        if (next.origin !== url.origin) {
+          // A write that is still a write after the redirect (307, 308, or a PUT/PATCH/DELETE on
+          // 301/302) would hand its body and its Idempotency-Key to another origin.
+          if (method !== 'GET' && method !== 'HEAD') {
+            throw new SafeFetchError('invalid_redirect', 'A write may not be redirected to another origin.');
+          }
+          for (const name of ORIGIN_BOUND_HEADERS) headers.delete(name);
         }
         url = next;
         continue;

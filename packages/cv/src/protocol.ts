@@ -26,6 +26,14 @@ export type ChildResponse =
 /** Written to stderr by the RSS watchdog right before it kills the child. */
 export const RSS_MARKER = 'JAA_CHILD_RSS_LIMIT';
 
+/**
+ * Written to stderr by the child when it cannot load the parser at all (a missing or unreadable
+ * dependency). The child then exits with STARTUP_EXIT_CODE and without a response: this is a broken
+ * installation, not a property of the file.
+ */
+export const STARTUP_MARKER = 'JAA_CHILD_STARTUP_FAILED';
+export const STARTUP_EXIT_CODE = 71;
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const isCount = (value: unknown): value is number =>
@@ -83,8 +91,13 @@ function readDetail(value: unknown): FailureDetail {
   return detail;
 }
 
-/** Returns null for anything that is not exactly one well-formed response. */
-export function readChildResponse(text: string): ChildResponse | null {
+/**
+ * Returns null for anything that is not exactly one well-formed response.
+ *
+ * `maxLines` is the host's own check of the line limit: the child enforces it too, but the child has
+ * just parsed a hostile file, and what it returns is handed to code that runs in the worker process.
+ */
+export function readChildResponse(text: string, maxLines = Number.POSITIVE_INFINITY): ChildResponse | null {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -94,6 +107,19 @@ export function readChildResponse(text: string): ChildResponse | null {
   if (!isRecord(value) || !isCount(value.ms) || !isCount(value.peakRssBytes)) return null;
   const { ms, peakRssBytes } = value;
   if (value.ok === true) {
+    const lines = isRecord(value.result) ? value.result.lines : undefined;
+    if (Array.isArray(lines) && lines.length > maxLines) {
+      return {
+        ok: false,
+        ms,
+        peakRssBytes,
+        error: {
+          code: 'too_large',
+          message: `Parser returned more than ${maxLines} lines of text`,
+          detail: { limit: 'text', lines: lines.length },
+        },
+      };
+    }
     const result = readDocument(value.result);
     return result === null ? null : { ok: true, ms, peakRssBytes, result };
   }

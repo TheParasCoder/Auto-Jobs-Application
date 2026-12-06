@@ -192,12 +192,16 @@ export function JobDetailView({
           <li>
             <ExternalLink href={job.originalUrl}>Open the posting</ExternalLink>
           </li>
-          {job.applyUrl === null || job.applyUrl === job.originalUrl ? null : (
+          {/* An expired posting can still be read, but applying is disabled: no way to its form. */}
+          {job.status === 'expired' || job.applyUrl === null || job.applyUrl === job.originalUrl ? null : (
             <li>
               <ExternalLink href={job.applyUrl}>Open the application page</ExternalLink>
             </li>
           )}
         </ul>
+        {job.status === 'expired' && job.applyUrl !== null ? (
+          <p className="jaa-hint">This posting has expired, so its application page is not offered.</p>
+        ) : null}
       </section>
 
       {match === null ? null : (

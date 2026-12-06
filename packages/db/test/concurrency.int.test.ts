@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { asc, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, sql } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -119,11 +119,13 @@ describe.skipIf(serverUrl === '')('with several connections (PostgreSQL only)', 
     const other = await insertUser(db);
     const application = await insertApplication(db, user, await insertJob(db));
     const otherApplication = await insertApplication(db, other, await insertJob(db));
-    const poll = (cursor: number) =>
+    // The reader of the run panel: one user's events after a cursor. `seq` is a cursor WITHIN one
+    // user's events only; across users nothing orders commits, and nothing reads that way.
+    const poll = (userId: string, cursor: number) =>
       db
         .select({ seq: applicationEvents.seq, type: applicationEvents.type })
         .from(applicationEvents)
-        .where(gt(applicationEvents.seq, cursor))
+        .where(and(eq(applicationEvents.userId, userId), gt(applicationEvents.seq, cursor)))
         .orderBy(asc(applicationEvents.seq));
 
     // Writer A (the worker's submission transaction) writes an event and stays open.
@@ -140,34 +142,42 @@ describe.skipIf(serverUrl === '')('with several connections (PostgreSQL only)', 
     });
     await aHasWritten;
 
-    // Writer B (an API request of the same user) must not get ahead of A ...
-    let bDone = false;
-    const writerB = db
-      .insert(applicationEvents)
-      .values({ userId: user, applicationId: application, type: 'answer_confirmed', at: T0 })
-      .then(() => {
-        bDone = true;
-      });
-    // ... while another user's writer is not held up at all.
-    await db
-      .insert(applicationEvents)
-      .values({ userId: other, applicationId: otherApplication, type: 'status_changed', at: T0 });
-    await delay(300);
-    expect(bDone).toBe(false);
+    let cursor: number;
+    let writerB: Promise<void> | undefined;
+    try {
+      // Writer B (an API request of the same user) must not get ahead of A ...
+      let bDone = false;
+      writerB = db
+        .insert(applicationEvents)
+        .values({ userId: user, applicationId: application, type: 'answer_confirmed', at: T0 })
+        .then(() => {
+          bDone = true;
+        });
+      // ... while another user's writer is not held up at all.
+      await db
+        .insert(applicationEvents)
+        .values({ userId: other, applicationId: otherApplication, type: 'status_changed', at: T0 });
+      await delay(300);
+      expect(bDone).toBe(false);
+      expect((await poll(other, 0)).map((row) => row.type)).toEqual(['status_changed']);
 
-    // The reader polls while A is still open: whatever it sees, its cursor is below A's seq.
-    const early = await poll(0);
-    expect(early.map((row) => row.type)).toEqual(['status_changed']);
-    let cursor = early.at(-1)?.seq ?? 0;
+      // The reader polls while A is still open. Without the lock it would see B's event here, move
+      // its cursor past A's lower seq and never receive A's event.
+      const early = await poll(user, 0);
+      expect(early).toEqual([]);
+      cursor = early.at(-1)?.seq ?? 0;
+    } finally {
+      // Always let A finish: an open transaction would keep a pooled connection (and the user's
+      // event lock) for the tests after this one.
+      letACommit();
+      await writerA;
+      await writerB;
+    }
 
-    letACommit();
-    await writerA;
-    await writerB;
-
-    const late = await poll(cursor);
+    const late = await poll(user, cursor);
     expect(late.map((row) => row.type)).toEqual(['attempt_accepted', 'answer_confirmed']);
     cursor = late.at(-1)?.seq ?? cursor;
-    expect(await poll(cursor)).toEqual([]);
+    expect(await poll(user, cursor)).toEqual([]);
     expect(await db.$count(applicationEvents)).toBe(3);
   });
 

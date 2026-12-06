@@ -62,6 +62,71 @@ const reject = (reason: CvRejectReason, detail: ScanRejectDetail): ScanResult =>
 
 const TAIL_BYTES = 2048;
 const NAME_END = '(?![A-Za-z0-9])';
+/** The /JS key of a JavaScript action with its value: a string, a hex string or a reference to a stream. */
+const JS_ENTRY = /\/JS[\0\t\n\f\r ]*(?:[(<]|\d{1,10}[\0\t\n\f\r ]+\d{1,5}[\0\t\n\f\r ]+R(?![A-Za-z0-9]))/;
+/** Outside strings and comments: the start of a literal string, of a comment, or of stream data. */
+const STRUCTURE_TOKEN = /[(%]|>>[\0\t\n\f\r ]*stream(?:\r\n|\n|\r)/g;
+const END_OF_LINE = /[\r\n]/g;
+
+/**
+ * The file with the data of every stream cut out (`stream` ... `endstream` becomes a space).
+ *
+ * This must not become a hiding place: a region is only taken for stream data when a real PDF
+ * reader would take it for stream data too. So the `stream` keyword has to follow the end of a
+ * dictionary, outside literal strings and comments (which are skipped, not removed), and a region
+ * that contains an object boundary is kept, because real stream data does not. When the structure
+ * cannot be followed (a string that never closes, a stream that never ends) the rest of the file is
+ * kept as it is: doubt leads to more flags, never to fewer.
+ */
+function withoutStreamData(raw: string): string {
+  const kept: string[] = [];
+  let keptFrom = 0;
+  // Positions are only ever asked for further and further into the file, so the last answer is
+  // reused until the question passes it: the whole walk stays linear in the size of the file even
+  // when it consists of nothing but `stream` keywords.
+  const finder = (word: string): ((from: number) => number) => {
+    let found = -2;
+    return (from) => {
+      if (found !== -1 && found < from) found = raw.indexOf(word, from);
+      return found;
+    };
+  };
+  const nextEndOfStream = finder('endstream');
+  const nextObjectBoundary = finder('endobj');
+  STRUCTURE_TOKEN.lastIndex = 0;
+  for (let match = STRUCTURE_TOKEN.exec(raw); match !== null; match = STRUCTURE_TOKEN.exec(raw)) {
+    const after = STRUCTURE_TOKEN.lastIndex;
+    if (match[0] === '%') {
+      END_OF_LINE.lastIndex = after;
+      const end = END_OF_LINE.exec(raw);
+      if (end === null) break;
+      STRUCTURE_TOKEN.lastIndex = end.index;
+    } else if (match[0] === '(') {
+      // Balanced parentheses, with backslash escapes.
+      let depth = 1;
+      let at = after;
+      for (; at < raw.length && depth > 0; at++) {
+        const code = raw.charCodeAt(at);
+        if (code === 0x5c) at++;
+        else if (code === 0x28) depth++;
+        else if (code === 0x29) depth--;
+      }
+      if (depth > 0) break;
+      STRUCTURE_TOKEN.lastIndex = at;
+    } else {
+      const end = nextEndOfStream(after);
+      if (end < 0) break;
+      const boundary = nextObjectBoundary(after);
+      if (boundary >= 0 && boundary < end) continue; // not stream data: read on right behind the keyword
+      kept.push(raw.slice(keptFrom, after));
+      keptFrom = end;
+      STRUCTURE_TOKEN.lastIndex = end + 'endstream'.length;
+    }
+  }
+  if (keptFrom === 0) return raw;
+  kept.push(raw.slice(keptFrom));
+  return kept.join(' ');
+}
 
 function scanPdf(bytes: Uint8Array, limits: CvLimits): ScanResult {
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -78,15 +143,18 @@ function scanPdf(bytes: Uint8Array, limits: CvLimits): ScanResult {
   }
   if (objects === 0) return reject('corrupt', 'pdf_no_objects');
 
+  // Names are looked for in the objects, not in the data of streams: compressed images, fonts and
+  // page content are megabytes of arbitrary bytes in which a short name such as /JS occurs by chance.
+  const structure = withoutStreamData(raw);
   // Names may be written with #xx escapes (/J#61vaScript) to dodge exactly this kind of check.
-  const text = raw.includes('#')
-    ? raw.replace(/#([0-9A-Fa-f]{2})/g, (_whole, hex: string) =>
+  const text = structure.includes('#')
+    ? structure.replace(/#([0-9A-Fa-f]{2})/g, (_whole, hex: string) =>
         String.fromCharCode(Number.parseInt(hex, 16)),
       )
-    : raw;
+    : structure;
   const has = (name: string): boolean => new RegExp(`/${name}${NAME_END}`).test(text);
   const flags: ScanFlag[] = [];
-  if (has('JavaScript') || has('JS')) flags.push('pdf_javascript');
+  if (has('JavaScript') || JS_ENTRY.test(text)) flags.push('pdf_javascript');
   if (has('Launch')) flags.push('pdf_launch_action');
   if (has('EmbeddedFiles?')) flags.push('pdf_embedded_file');
   if (has('OpenAction')) flags.push('pdf_open_action');

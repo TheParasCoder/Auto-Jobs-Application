@@ -196,3 +196,100 @@ describe('AppError', () => {
     expect(toAppError(original)).toBe(original);
   });
 });
+
+describe('logger: one-time codes never reach a log line', () => {
+  // The shapes of a Google authorization code and of the base64url tokens used for state, nonce
+  // and handoff codes. Neither starts with the app token prefix, so only context can catch them.
+  const CODE = '4/0AVG7fiQ9xTzKp3LmNw8RbYc2DfHj5UeXs1Ao6ZvBq7CtIy4EgWk';
+  const STATE = 'Zk3vQ9xTzKp3LmNw8RbYc2DfHj5UeXs1Ao6ZvBq7CtI';
+  const HANDOFF = 'h7Lm2Qp9Zt4VbN8kRw3XcD6fGj1SaE5yUo0IiTqPzMn';
+  const leaks = (output: string): string[] =>
+    [CODE, STATE, HANDOFF].filter((value) => output.includes(value));
+
+  it('redacts the query of a relative URL in a message and in a field', () => {
+    const { lines, destination } = collector();
+    const logger = createLogger({ level: 'info' }, { destination });
+    logger.info(`GET /v1/auth/google/callback?code=${CODE}&state=${STATE}`);
+    logger.info('request', { url: `/v1/auth/google/callback?code=${CODE}&state=${STATE}` });
+    logger.info('request', { path: `/auth?code=${HANDOFF}`, other: `//host/cb?code=${CODE}` });
+    logger.info('fragment', { location: `/done#handoff=${HANDOFF}` });
+    expect(leaks(lines.join('\n'))).toEqual([]);
+    expect(JSON.parse(lines[0]!).msg).toBe(`GET /v1/auth/google/callback?${REDACTED}`);
+    expect(JSON.parse(lines[1]!).url).toBe(`/v1/auth/google/callback?${REDACTED}`);
+    expect(scrubLogString('is this fine? yes, and/or? maybe')).toBe('is this fine? yes, and/or? maybe');
+  });
+
+  it('redacts a bare query string and one-time values under their own keys', () => {
+    const { lines, destination } = collector();
+    const logger = createLogger({ level: 'info' }, { destination });
+    logger.info(`callback with code=${CODE}&state=${STATE}`);
+    logger.info('callback', { query: { code: CODE, state: STATE } });
+    logger.info('callback', { code: CODE });
+    logger.info('callback', { tx: 'tx-1', state: STATE, nonce: STATE, otp: '493817', handoff: HANDOFF });
+    logger.info('callback', { mobile: '+971501234567', handoffCode: HANDOFF, oauthState: STATE });
+    const output = lines.join('\n');
+    expect(leaks(output)).toEqual([]);
+    for (const value of ['493817', '971501234567', 'tx-1']) expect(output).not.toContain(value);
+    expect(JSON.parse(lines[1]!).query).toEqual({ code: REDACTED, state: REDACTED });
+  });
+
+  it('keeps error codes and states readable', () => {
+    expect(
+      sanitizeLogFields({
+        code: 'validation_failed',
+        state: 'queued',
+        nested: { code: 'ECONNREFUSED', state: 'needs_review' },
+        list: [{ code: '23505' }, { code: 'ERR_HTTP2_STREAM_ERROR' }, { code: 409 }, { code: 'P2002' }],
+      }),
+    ).toEqual({
+      code: 'validation_failed',
+      state: 'queued',
+      nested: { code: 'ECONNREFUSED', state: 'needs_review' },
+      list: [{ code: '23505' }, { code: 'ERR_HTTP2_STREAM_ERROR' }, { code: 409 }, { code: 'P2002' }],
+    });
+    expect(scrubLogString('job failed code=not_found state=dead')).toBe(
+      'job failed code=not_found state=dead',
+    );
+    for (const key of ['state', 'nonce', 'tx', 'otp', 'handoff', 'mobile', 'oauthState']) {
+      expect(isSensitiveLogKey(key), key).toBe(key !== 'state');
+    }
+  });
+
+  it('is safe on the raw pino instance: request and response serializers, code and state keys', () => {
+    const { lines, destination } = collector();
+    const raw = createPinoLogger({ level: 'info' }, { destination });
+    // The shape an HTTP framework logs for an incoming request and its response.
+    raw.info(
+      {
+        req: {
+          method: 'GET',
+          url: `/v1/auth/google/callback?code=${CODE}&state=${STATE}`,
+          headers: { cookie: 'sid=abc', referer: `https://x.example.org/?code=${CODE}` },
+          query: { code: CODE, state: STATE },
+          remoteAddress: '198.51.100.23',
+        },
+        res: { statusCode: 302, headers: { location: `https://ext.chromiumapp.org/auth?code=${HANDOFF}` } },
+      },
+      'request completed',
+    );
+    raw.info({ code: CODE, state: STATE, nonce: STATE, query: { code: CODE, state: STATE } }, 'callback');
+    const output = lines.join('\n');
+    expect(leaks(output)).toEqual([]);
+    expect(output).not.toContain('sid=abc');
+    expect(output).not.toContain('198.51.100.23');
+    const record = JSON.parse(lines[0]!);
+    expect(record.req).toEqual({ method: 'GET', url: `/v1/auth/google/callback?${REDACTED}` });
+    expect(record.res).toEqual({ statusCode: 302 });
+
+    raw.error({
+      err: Object.assign(new Error('boom'), { code: 'E_LOOKUP' }),
+      code: 'not_found',
+      state: 'dead',
+    });
+    expect(JSON.parse(lines.at(-1)!)).toMatchObject({
+      err: { code: 'E_LOOKUP' },
+      code: 'not_found',
+      state: 'dead',
+    });
+  });
+});

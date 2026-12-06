@@ -90,6 +90,20 @@ export interface AppConfig {
     /** `<baseUrl>/sample-employer`, or null. */
     readonly sampleEmployerBaseUrl: string | null;
     readonly sampleEmployerApiKey: string | null;
+    /**
+     * Pass as `trustedInternalOrigins` to `safeFetch` / `assertSafeUrl` for every fixture request.
+     * Holds the origin of `baseUrl` when that is a service name of the deployment's own private
+     * network (`http://fixtures:8790` in the staging Compose stack); empty otherwise and always
+     * empty in production.
+     */
+    readonly trustedInternalOrigins: readonly string[];
+  };
+  /** Tuning of the background worker process. */
+  readonly worker: {
+    /** Jobs run at the same time. */
+    readonly concurrency: number;
+    /** Pause between two looks at an empty queue, in milliseconds. */
+    readonly pollMs: number;
   };
   readonly logging: {
     readonly level: LogLevel;

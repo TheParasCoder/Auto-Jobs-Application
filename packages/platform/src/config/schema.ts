@@ -138,6 +138,9 @@ export const ENV_SCHEMA = {
   RETENTION_SUPERSEDED_DRAFTS_DAYS: int(1, 3_650),
   RETENTION_EXPIRED_JOBS_DAYS: int(1, 3_650),
   RETENTION_AUDIT_EVENTS_DAYS: int(1, 3_650),
+
+  WORKER_CONCURRENCY: int(1, 16),
+  WORKER_POLL_MS: int(100, 60_000),
 } as const;
 
 export type EnvKey = keyof typeof ENV_SCHEMA;
@@ -172,7 +175,37 @@ export const CONFIG_DEFAULTS = {
   retentionSupersededDraftsDays: 180,
   retentionExpiredJobsDays: 90,
   retentionAuditEventsDays: 365,
+  workerConcurrency: 2,
+  workerPollMs: 1_000,
 } as const;
+
+/**
+ * Every credential value that is printed somewhere in this repository: `.env.example`,
+ * `docker-compose.yml`, the README, the fixture service's development defaults and the examples
+ * earlier versions of `.env.example` carried. They work in development and test; staging and
+ * production refuse each of them for every secret key and for the database password.
+ * `config.test.ts` fails when `.env.example` prints a secret that is missing here.
+ */
+export const EXAMPLE_SECRET_VALUES: readonly string[] = [
+  'jaa-local-dev-access',
+  'jaa-local-dev-secret-key',
+  'jaa-local-dev-password',
+  'local-dev-sign-in-code-01',
+  'se-dev-key-acme-demo-not-a-secret',
+  'jaa-dev-client.apps.example.invalid',
+  'jaa-dev-client-secret-not-a-secret',
+  'dev-local-access-key',
+  'dev-local-storage-credential-01',
+  'local-sample-employer-key-01',
+  '000000000000-abcdefghijklmnop.apps.googleusercontent.com',
+  'paste-the-client-secret-here',
+];
+
+/** Minimum length of the database password in staging and production. */
+export const DATABASE_PASSWORD_MIN_LENGTH = 12;
+
+/** Minimum number of different characters in a secret in staging and production. */
+export const SECRET_MIN_DISTINCT_CHARACTERS = 6;
 
 /** Minimum lengths of secrets; shorter values are rejected in every environment. */
 export const SECRET_MIN_LENGTH = {

@@ -759,6 +759,37 @@ describe('Find Jobs: actions on a job', () => {
 });
 
 describe('Find Jobs: job details', () => {
+  const openDetails = async (): Promise<HTMLElement> => {
+    renderScreen();
+    await userEvent.click(within(await card()).getByRole('button', { name: /open job details/ }));
+    return screen.findByRole('region', { name: 'Job details' });
+  };
+  const APPLY_URL = 'https://boards.greenhouse.io/northwind/jobs/4012345/apply';
+
+  it('offers the application page of an open posting', async () => {
+    withResults();
+    server.state.jobs.set(IDS.job1, jobDetail({ applyUrl: APPLY_URL }));
+    const detail = await openDetails();
+
+    expect(
+      await within(detail).findByRole('link', { name: /Open the application page/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('does not offer the application page of an expired posting, but still shows the posting', async () => {
+    withResults();
+    server.state.jobs.set(
+      IDS.job1,
+      jobDetail({ status: 'expired', expiredAt: '2026-12-01T00:00:00.000Z', applyUrl: APPLY_URL }),
+    );
+    const detail = await openDetails();
+
+    expect(await within(detail).findByText('This posting has expired')).toBeInTheDocument();
+    expect(within(detail).getByRole('link', { name: /Open the posting/ })).toBeInTheDocument();
+    expect(within(detail).queryByRole('link', { name: /Open the application page/ })).toBeNull();
+    expect(within(detail).getByText(/its application page is not offered/)).toBeInTheDocument();
+  });
+
   it('opens the job, shows its text as plain text, and returns focus to the result on Back', async () => {
     withResults();
     server.state.jobs.set(

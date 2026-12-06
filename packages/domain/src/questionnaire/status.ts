@@ -1,5 +1,6 @@
 import type {
   AnswerRecord,
+  AnswerRecordOf,
   Preferences,
   ProfileData,
   QuestionnaireItem,
@@ -8,8 +9,12 @@ import type {
 } from '@jaa/contracts';
 
 import { findAnswer, findRelocationAnswer, isAnswerExpired } from '../answers/lookup';
+import { canonicalCityKey } from '../location/gazetteer';
 import { locationFromTarget, locationsMatch } from '../location/match';
 import { suggestTitles } from '../roles/suggest-titles';
+
+// `relocation:` + a country code + `:` leave room for this much of a city name in a 128-character id.
+const MAX_CITY_IN_ID = 100;
 
 function item(id: string, required: boolean, state: QuestionnaireItemState): QuestionnaireItem {
   return { id, required, satisfied: state !== 'missing', state };
@@ -63,20 +68,39 @@ export function questionnaireStatus(
     // Where the candidate already lives is not a relocation.
     if (home !== null && (home.country !== null || home.city !== null) && locationsMatch(home, place))
       continue;
-    const id =
-      target.city === null ? `relocation:${target.country}` : `relocation:${target.country}:${target.city}`;
-    if (seenDestinations.has(id)) continue;
+    // One item per place, however the target spells it ("dubai", "Dubai ", "DXB"): the id carries
+    // the gazetteer name, cut so that the whole id stays within the 128 characters of the contract.
+    const city = place.city === null ? null : place.city.slice(0, MAX_CITY_IN_ID).trim();
+    const id = city === null ? `relocation:${target.country}` : `relocation:${target.country}:${city}`;
+    const placeKey =
+      place.city === null
+        ? target.country
+        : `${target.country}:${canonicalCityKey(place.city, target.country)}`;
+    if (seenDestinations.has(placeKey) || seenDestinations.has(id)) continue;
+    seenDestinations.add(placeKey);
     seenDestinations.add(id);
-    const record = findRelocationAnswer(answers, target);
+    const record = findRelocationAnswer(answers, { country: target.country, city: place.city });
     items.push(item(id, destinationsRequired, recordState(record, now)));
   }
 
   items.push(item('experience_total', true, recordState(findAnswer(answers, 'experience.total', {}), now)));
 
   const market = preferences.market.country;
+  const marketCurrency = preferences.market.currency;
+  // An answered figure in another currency than the default market's cannot answer any question of
+  // that market (currencies are never converted), so it does not complete the item.
+  type Expected = AnswerRecordOf<'compensation.expected'>;
+  const usable = (record: Expected | null): Expected | null =>
+    record !== null &&
+    marketCurrency !== null &&
+    record.state === 'answered' &&
+    record.value !== null &&
+    record.value.money.currency !== marketCurrency
+      ? null
+      : record;
   const expected =
-    (market === null ? null : findAnswer(answers, 'compensation.expected', { country: market })) ??
-    findAnswer(answers, 'compensation.expected', {});
+    usable(market === null ? null : findAnswer(answers, 'compensation.expected', { country: market })) ??
+    usable(findAnswer(answers, 'compensation.expected', {}));
   items.push(item('compensation_expected', true, recordState(expected, now)));
   const current =
     (market === null ? null : findAnswer(answers, 'compensation.current', { country: market })) ??

@@ -6,7 +6,7 @@ import type { AutoRun } from '@jaa/contracts';
 import { apiError, json } from '../../../test/fake-api';
 import { LiveRegion } from '../../components';
 import { formatDateTime } from '../../lib/format';
-import { clearQueryCache } from '../../state/query';
+import { clearQueryCache, invalidateQueries } from '../../state/query';
 import { takeQueueFocus } from '../find-jobs/queue-handoff';
 import { ReviewQueueScreen } from '.';
 import { parseCap } from './AutoApplyReview';
@@ -15,6 +15,7 @@ import {
   createBackend,
   IDS,
   makeApplication,
+  makeJob,
   makePreview,
   makeRun,
   makeRunEvent,
@@ -281,6 +282,114 @@ describe('Auto Apply review screen', () => {
     expect(await screen.findByRole('button', { name: 'Start Auto Apply' })).toBeInTheDocument();
   });
 
+  describe('what is on screen is what the permission covers', () => {
+    const contoso = {
+      applicationId: IDS.app3,
+      job: makeJob({ id: IDS.job3, title: 'Site Reliability Engineer', company: 'Contoso' }),
+      provider: 'greenhouse' as const,
+      tenant: 'contoso',
+      employer: 'Contoso',
+    };
+    const widerPreview = (): ReturnType<typeof makePreview> =>
+      makePreview({
+        eligible: [...makePreview().eligible, contoso],
+        notEligible: [],
+        defaultExpiresAt: '2026-12-09T09:30:00.000Z',
+      });
+    /** A preview answer that arrives only when the test lets it. */
+    const heldPreview = (preview: object): { release: () => void } => {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((done) => {
+        release = done;
+      });
+      backend.on('POST', '/v1/auto-runs/preview', async () => {
+        await gate;
+        return json(200, preview);
+      });
+      return { release };
+    };
+    const acknowledgement = (): HTMLElement =>
+      screen.getByRole('checkbox', { name: /I have read this and I allow/ });
+
+    it('never shows the preview of an earlier visit while the current one is loading', async () => {
+      const user = await openReview();
+      await user.click(acknowledgement());
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      await screen.findByRole('list', { name: 'Ready applications' });
+
+      const held = heldPreview(widerPreview());
+      await user.click(screen.getByRole('button', { name: 'Review and start Auto Apply' }));
+
+      // The second visit: nothing of the first one may be on screen while its own load is under way.
+      expect(await screen.findByText(/Loading what a run would do/)).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox', { name: 'Backend Engineer at Northwind Labs' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Start Auto Apply' })).toBeNull();
+
+      await act(async () => {
+        held.release();
+        await Promise.resolve();
+      });
+      expect(
+        await screen.findByRole('checkbox', { name: 'Site Reliability Engineer at Contoso' }),
+      ).toBeChecked();
+      expect(acknowledgement()).not.toBeChecked();
+      expect(backend.calls('POST', '/v1/auto-runs/preview')).toHaveLength(2);
+    });
+
+    it('takes the acknowledgement back when the details change under it, and says so', async () => {
+      const user = await openReview();
+      await user.click(acknowledgement());
+      expect(acknowledgement()).toBeChecked();
+
+      const held = heldPreview(widerPreview());
+      act(() => invalidateQueries('autoRunPreview:'));
+      // While the newer preview is on its way a run cannot be started from the older one.
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Start Auto Apply' })).toBeDisabled());
+      await act(async () => {
+        held.release();
+        await Promise.resolve();
+      });
+
+      expect(
+        await screen.findByRole('checkbox', { name: 'Site Reliability Engineer at Contoso' }),
+      ).toBeInTheDocument();
+      expect(acknowledgement()).not.toBeChecked();
+      expect(screen.getByText('The details changed while this page was open')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Start Auto Apply' })).toBeEnabled());
+      expect(backend.calls('POST', '/v1/auto-runs')).toHaveLength(0);
+    });
+
+    it('keeps the acknowledgement when a reload brings the same details', async () => {
+      const user = await openReview();
+      await user.click(acknowledgement());
+
+      act(() => invalidateQueries('autoRunPreview:'));
+      await waitFor(() => expect(backend.calls('POST', '/v1/auto-runs/preview')).toHaveLength(2));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Start Auto Apply' })).toBeEnabled());
+
+      expect(acknowledgement()).toBeChecked();
+      expect(screen.queryByText('The details changed while this page was open')).toBeNull();
+    });
+
+    it('warns and does not start when the details could not be reloaded', async () => {
+      const user = await openReview();
+      await user.click(acknowledgement());
+      backend.on('POST', '/v1/auto-runs/preview', () =>
+        apiError(503, 'service_unavailable', 'The service is not available right now.'),
+      );
+
+      act(() => invalidateQueries('autoRunPreview:'));
+
+      expect(await screen.findByText('These details may be out of date')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Start Auto Apply' })).toBeDisabled();
+
+      backend.on('POST', '/v1/auto-runs/preview', makePreview());
+      await user.click(screen.getByRole('button', { name: 'Load again' }));
+      await waitFor(() => expect(screen.queryByText('These details may be out of date')).toBeNull());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Start Auto Apply' })).toBeEnabled());
+    });
+  });
+
   it('accepts only whole numbers from 1 to the allowed maximum as a limit', () => {
     expect(parseCap(' 3 ', 5)).toEqual({ ok: true, value: 3 });
     expect(parseCap('5', 5)).toEqual({ ok: true, value: 5 });
@@ -381,6 +490,75 @@ describe('Auto Apply run view', () => {
     await user.click(screen.getByRole('button', { name: 'Resume' }));
     expect(await screen.findByRole('button', { name: 'Pause' })).toBeEnabled();
     expect(backend.calls('POST', `${RUN}/resume`)).toHaveLength(1);
+  });
+
+  it('keeps the answer of Pause when a poll that left before the click comes back after it', async () => {
+    const user = await openRun(makeRun());
+    const paused = makeRun({ status: 'paused', pausedAt: '2026-12-01T10:00:00.000Z' });
+    backend.on('POST', `${RUN}/pause`, paused);
+    // A poll leaves and is still on its way when the candidate presses Pause.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    const before = backend.calls('GET', RUN).length;
+    backend.on('GET', RUN, async () => {
+      await gate;
+      return json(200, makeRun());
+    });
+    await becomeVisibleAgain();
+    await waitFor(() => expect(backend.calls('GET', RUN).length).toBeGreaterThan(before));
+
+    await user.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(await screen.findByRole('button', { name: 'Resume' })).toBeEnabled();
+
+    // The poll answers with what it saw before the click: the run must not go back to "Active".
+    backend.on('GET', RUN, paused);
+    await act(async () => {
+      release();
+      await new Promise((done) => setTimeout(done, 50));
+    });
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
+    expect(screen.getByText('Paused')).toBeInTheDocument();
+  });
+
+  it('says that sending is halted while the operator has switched it off', async () => {
+    backend.on('GET', '/v1/policy', {
+      env: 'test',
+      submissionsEnabled: true,
+      killSwitch: { global: true, providers: [] },
+      providers: [],
+    });
+    await openRun(makeRun());
+
+    const note = await screen.findByText('Sending is halted by the service operator');
+    expect(note.closest('[role="status"]')).toHaveTextContent(
+      'Automatic sending is switched off for everyone. Nothing new is sent while that lasts',
+    );
+  });
+
+  it('names the application systems whose own switch is off', async () => {
+    backend.on('GET', '/v1/policy', {
+      env: 'test',
+      submissionsEnabled: true,
+      killSwitch: { global: false, providers: ['greenhouse'] },
+      providers: [
+        { id: 'greenhouse', displayName: 'Greenhouse', tenants: [] },
+        { id: 'lever', displayName: 'Lever', tenants: [] },
+      ],
+    });
+    await openRun(makeRun());
+
+    const note = await screen.findByText('Sending is halted for some application systems');
+    expect(note.closest('[role="status"]')).toHaveTextContent('automatic sending off for Greenhouse.');
+    expect(note.closest('[role="status"]')).not.toHaveTextContent('Lever');
+  });
+
+  it('shows no halt note while no switch is engaged, or once the run has ended', async () => {
+    await openRun(makeRun());
+    await waitFor(() => expect(backend.calls('GET', '/v1/policy').length).toBeGreaterThan(0));
+    expect(screen.queryByText(/Sending is halted/)).toBeNull();
   });
 
   it('stops: pending items are cancelled, what is in flight is left to finish and stays visible', async () => {

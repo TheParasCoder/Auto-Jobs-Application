@@ -14,7 +14,7 @@ import {
 import type { HeadObjectCommandOutput, S3ClientConfig } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
-import { assertObjectKey, assertPresignOptions, StorageError } from './port';
+import { assertListPrefix, assertObjectKey, assertPresignOptions, StorageError } from './port';
 import type { GetObjectResult, ObjectInfo, ObjectStorage, PresignOptions, PutOptions } from './port';
 
 export interface S3StorageConfig {
@@ -80,6 +80,31 @@ function copySource(bucket: string, key: string): string {
   return `${bucket}/${key.split('/').map(encodeURIComponent).join('/')}`;
 }
 
+const MD5_ETAG = /^"?[0-9a-f]{32}"?$/i;
+
+function unquoted(etag: string): string {
+  return etag.replace(/^"|"$/g, '').toLowerCase();
+}
+
+/**
+ * Whether a server-side copy can be taken for its source. Size always counts. The `sha256` user
+ * metadata that the upload records travels with the object, so when the source has it the copy
+ * must carry the same value. ETags are compared only when both are plain MD5 values: with SSE-KMS
+ * or a multipart upload an ETag is not a content hash and legitimately differs between the source
+ * and its copy. Exported for tests; not part of the package API.
+ */
+export function copyMatchesSource(source: ObjectInfo, destination: ObjectInfo, copyEtag: string): boolean {
+  if (destination.size !== source.size) return false;
+  const recorded = source.metadata['sha256'];
+  if (recorded !== undefined && destination.metadata['sha256'] !== recorded) return false;
+  for (const etag of [copyEtag, destination.etag]) {
+    if (MD5_ETAG.test(source.etag) && MD5_ETAG.test(etag) && unquoted(etag) !== unquoted(source.etag)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** ObjectStorage on any S3-compatible server. One instance (one client) per process. */
 export class S3ObjectStorage implements ObjectStorage {
   readonly bucket: string;
@@ -126,6 +151,7 @@ export class S3ObjectStorage implements ObjectStorage {
   }
 
   async head(key: string): Promise<ObjectInfo | null> {
+    assertObjectKey(key);
     try {
       return toInfo(key, await this.#client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key })));
     } catch (error) {
@@ -136,6 +162,7 @@ export class S3ObjectStorage implements ObjectStorage {
   }
 
   async get(key: string, range?: string): Promise<GetObjectResult | null> {
+    assertObjectKey(key);
     try {
       const out = await this.#client.send(
         new GetObjectCommand({ Bucket: this.bucket, Key: key, ...(range ? { Range: range } : {}) }),
@@ -154,6 +181,7 @@ export class S3ObjectStorage implements ObjectStorage {
   }
 
   async copy(fromKey: string, toKey: string): Promise<{ etag: string }> {
+    assertObjectKey(fromKey);
     assertObjectKey(toKey);
     try {
       const out = await this.#client.send(
@@ -174,6 +202,8 @@ export class S3ObjectStorage implements ObjectStorage {
   }
 
   async move(fromKey: string, toKey: string): Promise<void> {
+    assertObjectKey(fromKey);
+    assertObjectKey(toKey);
     const source = await this.head(fromKey);
     if (!source) {
       // An earlier attempt already finished (crash after the delete, before the database commit).
@@ -182,7 +212,7 @@ export class S3ObjectStorage implements ObjectStorage {
     }
     const { etag } = await this.copy(fromKey, toKey);
     const destination = await this.head(toKey);
-    if (!destination || destination.size !== source.size || (etag !== '' && etag !== source.etag)) {
+    if (!destination || !copyMatchesSource(source, destination, etag)) {
       throw new StorageError('copy_verification_failed', 'The copied object does not match its source.');
     }
     // Only after the copy is verified.
@@ -190,18 +220,32 @@ export class S3ObjectStorage implements ObjectStorage {
   }
 
   async delete(key: string): Promise<void> {
+    assertObjectKey(key);
     // 204 even when the key is absent. Multi-delete is avoided on purpose: it still sends checksum headers.
     await this.#client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
   }
 
   async list(prefix: string): Promise<string[]> {
+    assertListPrefix(prefix);
+    return this.#listKeys(prefix);
+  }
+
+  /**
+   * Every key in the bucket, sorted. Deliberately not on the ObjectStorage port: application code
+   * lists by a user's prefix. For test clean-up and operator tooling only.
+   */
+  async listAll(): Promise<string[]> {
+    return this.#listKeys('');
+  }
+
+  async #listKeys(prefix: string): Promise<string[]> {
     const keys: string[] = [];
     let token: string | undefined;
     do {
       const page = await this.#client.send(
         new ListObjectsV2Command({
           Bucket: this.bucket,
-          Prefix: prefix,
+          ...(prefix === '' ? {} : { Prefix: prefix }),
           ...(token ? { ContinuationToken: token } : {}),
         }),
       );

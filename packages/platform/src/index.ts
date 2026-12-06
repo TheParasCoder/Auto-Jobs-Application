@@ -4,14 +4,26 @@ export type { Clock } from './clock';
 export {
   CONFIG_DEFAULTS,
   ConfigError,
+  DATABASE_PASSWORD_MIN_LENGTH,
   ENV_KEYS,
   ENV_SCHEMA,
+  EXAMPLE_SECRET_VALUES,
+  findSuspectEnvKeys,
   loadConfig,
   loadConfigFromProcess,
   looksLikePlaceholder,
+  SECRET_MIN_DISTINCT_CHARACTERS,
   SECRET_MIN_LENGTH,
 } from './config/index';
-export type { AppConfig, ConfigProblem, DeepPartial, EnvKey, EnvSource, RateLimitRule } from './config/index';
+export type {
+  AppConfig,
+  ConfigProblem,
+  DeepPartial,
+  EnvKey,
+  EnvSource,
+  RateLimitRule,
+  SuspectEnvKey,
+} from './config/index';
 
 export {
   canonicalJson,
@@ -52,8 +64,10 @@ export {
   safeFetch,
   SafeFetchError,
 } from './http/safe-fetch';
+export { isRestrictedPortalHost, PRIVATE_HOST_SUFFIXES, RESTRICTED_PORTAL_DOMAINS } from './http/hosts';
 export type {
   SafeFetchErrorCode,
+  SafeFetchErrorReason,
   SafeFetchMethod,
   SafeFetchOptions,
   SafeFetchResponse,
@@ -83,6 +97,7 @@ export type {
 } from './logger';
 
 export {
+  assertListPrefix,
   assertObjectKey,
   contentDisposition,
   createObjectStorage,

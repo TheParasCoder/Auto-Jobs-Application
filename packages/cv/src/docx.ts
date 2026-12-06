@@ -3,7 +3,7 @@
 import type { SaxesTagNS } from 'saxes';
 
 import { ParseFailure, tooLarge } from './errors.ts';
-import { DEFAULT_DOCX_LIMITS } from './limits.ts';
+import { DEFAULT_DOCX_LIMITS, DEFAULT_MAX_LINES } from './limits.ts';
 import type { DocxLimits } from './limits.ts';
 import {
   attr,
@@ -268,6 +268,9 @@ async function readStory(
           break;
         case 'br':
         case 'cr':
+          // Every break is a line of output, so it is counted like a paragraph: one paragraph with a
+          // hundred thousand breaks is as large as a hundred thousand paragraphs.
+          if (paragraph) countBlock();
           append('\n', false);
           break;
         case 'noBreakHyphen':
@@ -401,11 +404,14 @@ async function readStory(
 }
 
 /** A table row of one-line cells is one TAB-joined line; a layout table is read cell by cell. */
-function blocksToLines(blocks: Block[], lines: TextLine[]): void {
+function blocksToLines(blocks: Block[], lines: TextLine[], maxLines: number): void {
   const push = (text: string, column: number, source: { bold: boolean; fontSize: number }): void => {
     for (const part of text.split('\n')) {
       const clean = part.trim();
       if (clean === '') continue;
+      if (lines.length >= maxLines) {
+        throw tooLarge('text', `Document has more than ${maxLines} lines of text`);
+      }
       const lineNo = lines.length + 1;
       lines.push({
         text: clean,
@@ -489,12 +495,18 @@ export async function extractDocx(
     const footers = await readHeadersOrFooters(context, entries, mainName, rels, 'footer');
 
     const lines: TextLine[] = [];
-    for (const blocks of [...headers, body, ...footers]) blocksToLines(blocks, lines);
-    if (lines.length === 0) {
-      throw new ParseFailure('no_text', 'Document contains no text', { scanned: false, pageCount: 1 });
-    }
+    const maxLines = limits.maxLines ?? DEFAULT_MAX_LINES;
+    for (const blocks of [...headers, body, ...footers]) blocksToLines(blocks, lines, maxLines);
     let images = 0;
     for (const name of entries.keys()) if (/(^|\/)media\/[^/]+$/.test(name)) images++;
+    if (lines.length === 0) {
+      // Pictures and no text: pages that were pasted in as images, the Word form of a scan.
+      throw new ParseFailure(
+        'no_text',
+        images > 0 ? 'Document contains images but no text' : 'Document contains no text',
+        { scanned: images > 0, pageCount: 1, images },
+      );
+    }
     return {
       kind: 'docx',
       pageCount: 1,

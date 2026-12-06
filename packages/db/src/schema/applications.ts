@@ -208,9 +208,13 @@ export const autoRuns = pgTable(
  * `seq > cursor` in between would skip the lower one for ever. The trigger
  * `application_events_seq_order` (0001) therefore takes a transaction-scoped advisory lock on the
  * user and only then draws the value, so a second writer for the same user waits for the first to
- * commit. Consequences: values have gaps, and a transaction that has written an event holds that
- * user's event lock until it ends, so write events late in a transaction and never keep the
- * transaction open across a provider call.
+ * commit. Consequences:
+ * - `seq` is a cursor WITHIN one user's events: always read with `user_id` (or a `run_id` /
+ *   `application_id`, which belong to one user) in the WHERE clause. Across users nothing orders the
+ *   commits, so a cursor over the whole table can still skip rows.
+ * - Values have gaps.
+ * - A transaction that has written an event holds that user's event lock until it ends: write events
+ *   late in a transaction and never keep the transaction open across a provider call.
  */
 export const applicationEvents = pgTable(
   'application_events',

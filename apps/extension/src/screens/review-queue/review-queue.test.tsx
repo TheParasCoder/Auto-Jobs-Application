@@ -452,6 +452,68 @@ describe('Review Queue handoff and manual actions', () => {
     );
   });
 
+  it('opens nothing when the site the server names is not the site its address leads to', async () => {
+    const user = await openDetail();
+    // The name matches what is on screen, the address does not: the shortcut must not trust the name.
+    backend.on(
+      'POST',
+      `${APP}/handoff`,
+      handoff({ url: 'https://apply.elsewhere.example/postings/42', hostname: 'jobs.northwind.example' }),
+    );
+    await screen.findByText('jobs.northwind.example');
+
+    await user.click(screen.getByRole('button', { name: 'Open application page' }));
+
+    const refusal = (await screen.findByText('The page was not opened')).closest('[role="alert"]');
+    expect(refusal).toHaveTextContent(
+      'The service named jobs.northwind.example, but the address it gave leads to apply.elsewhere.example.',
+    );
+    expect(screen.queryByRole('button', { name: /^Open (jobs|apply)\./ })).toBeNull();
+    expect(chromeMock.api.tabs.create).not.toHaveBeenCalled();
+  });
+
+  it('asks before opening a site other than the one on screen, naming the site of the address', async () => {
+    const user = await openDetail();
+    backend.on(
+      'POST',
+      `${APP}/handoff`,
+      handoff({ url: 'https://careers.fabrikam.example/apply/42', hostname: 'careers.fabrikam.example' }),
+    );
+    await screen.findByText('jobs.northwind.example');
+
+    await user.click(screen.getByRole('button', { name: 'Open application page' }));
+
+    expect(await screen.findByText('Check the address before you continue')).toBeInTheDocument();
+    expect(chromeMock.api.tabs.create).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Open careers.fabrikam.example' }));
+    await waitFor(() =>
+      expect(chromeMock.api.tabs.create).toHaveBeenCalledWith({
+        url: 'https://careers.fabrikam.example/apply/42',
+        active: true,
+      }),
+    );
+    expect(await screen.findByText('Opened careers.fabrikam.example in a new tab')).toBeInTheDocument();
+  });
+
+  it('decides by itself that an address is internationalised, whatever the server flag says', async () => {
+    const user = await openDetail();
+    backend.on(
+      'POST',
+      `${APP}/handoff`,
+      handoff({
+        url: 'https://xn--nrthwind-n4a.example/apply',
+        hostname: 'xn--nrthwind-n4a.example',
+        idn: false,
+      }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Open application page' }));
+
+    expect(await screen.findByText('Check the address before you continue')).toBeInTheDocument();
+    expect(screen.getByText('Internationalised address: check it carefully')).toBeInTheDocument();
+    expect(chromeMock.api.tabs.create).not.toHaveBeenCalled();
+  });
+
   it('opens nothing when the address fails the safety check or the server refuses', async () => {
     const user = await openDetail();
     backend.on('POST', `${APP}/handoff`, handoff({ url: 'http://jobs.northwind.example/apply' }));
