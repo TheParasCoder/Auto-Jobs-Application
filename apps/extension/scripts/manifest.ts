@@ -46,7 +46,10 @@ export function createManifest(target: ResolvedTarget): chrome.runtime.ManifestV
     host_permissions: [`${origin}/*`],
     content_security_policy: { extension_pages: contentSecurityPolicy(origin) },
   };
-  // Public key only, and never for production: the Web Store assigns that id.
+  // Public key only. A Web Store production build has no key (the store assigns the id); a self-hosted
+  // production build (loaded unpacked, JAA_SELF_HOSTED=1) carries keys/production.json so every machine
+  // gets the same id and the server can allow-list its sign-in redirect.
   if (target.target !== 'production') manifest.key = readExtensionKey(target.target).key;
+  else if (process.env.JAA_SELF_HOSTED === '1') manifest.key = readExtensionKey('production').key;
   return manifest;
 }

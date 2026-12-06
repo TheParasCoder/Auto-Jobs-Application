@@ -60,6 +60,7 @@ async function main(argv: string[]): Promise<void> {
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index] ?? '';
     if (arg === '--release') process.env.JAA_RELEASE_STRICT = '1';
+    else if (arg === '--self-hosted') process.env.JAA_SELF_HOSTED = '1';
     else if (arg === '--out-root') {
       const value = argv[index + 1];
       if (value === undefined) throw new Error('--out-root needs a directory');

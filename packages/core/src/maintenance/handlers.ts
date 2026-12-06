@@ -1,10 +1,10 @@
-import { AppError } from '@jaa/platform';
-
 import type { JobHandler } from '../jobs/types';
+import { runMaintenanceSweep } from './sweep';
 
-// Placeholder until the owning slice is implemented: the registry needs the names from the start.
-function notImplemented(): never {
-  throw new AppError('internal_error', undefined, { details: { detail: 'not implemented' } });
-}
-
-export const maintenanceSweepHandler: JobHandler = async () => notImplemented();
+/**
+ * `maintenance.sweep`. Safe to run twice and at any time. A step that fails is logged and the others
+ * still run, so the job itself only fails when it is told to stop (shutdown, timeout).
+ */
+export const maintenanceSweepHandler: JobHandler = async (ctx, _payload, meta) => {
+  await runMaintenanceSweep(ctx, { signal: meta.signal });
+};

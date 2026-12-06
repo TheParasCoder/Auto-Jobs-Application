@@ -93,7 +93,7 @@ export function verifyArtifact(dir: string, target: ResolvedTarget): VerifyResul
     return { ok: false, problems: [...problems, 'manifest.json is missing'], files };
   }
   const manifest = JSON.parse(read('manifest.json')) as chrome.runtime.ManifestV3 & Record<string, unknown>;
-  const allowedKeys = isProduction ? MANIFEST_KEYS : [...MANIFEST_KEYS, 'key'];
+  const allowedKeys = isProduction && process.env.JAA_SELF_HOSTED !== '1' ? MANIFEST_KEYS : [...MANIFEST_KEYS, 'key'];
   for (const key of Object.keys(manifest)) {
     if (!allowedKeys.includes(key)) problems.push(`manifest.json: key "${key}" is not on the allowlist`);
   }
@@ -127,7 +127,9 @@ export function verifyArtifact(dir: string, target: ResolvedTarget): VerifyResul
     if (key !== 'default_title' && key !== 'default_icon')
       problems.push(`manifest.json: action.${key} is not allowed`);
   }
-  if (isProduction && 'key' in manifest) problems.push('manifest.json: production must not carry a "key"');
+  if (isProduction && process.env.JAA_SELF_HOSTED !== '1' && 'key' in manifest) {
+    problems.push('manifest.json: production must not carry a "key" (only the self-hosted build does)');
+  }
   if (target.target !== 'production' && manifest.key !== readExtensionKey(target.target).key) {
     problems.push(`manifest.json: "key" must be the committed ${target.target} public key`);
   }

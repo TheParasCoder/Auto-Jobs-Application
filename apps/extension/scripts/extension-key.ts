@@ -13,7 +13,7 @@ export interface ExtensionKey {
   extensionId: string;
 }
 
-export type KeyedTarget = 'staging' | 'local-test';
+export type KeyedTarget = 'staging' | 'local-test' | 'production';
 
 export function extensionIdFromSpki(spkiDer: Uint8Array): string {
   const hex = createHash('sha256').update(spkiDer).digest('hex').slice(0, 32);
@@ -53,7 +53,7 @@ export function readExtensionKey(target: KeyedTarget): ExtensionKey {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const [command, arg] = process.argv.slice(2);
-  if (command === 'generate' && (arg === 'staging' || arg === 'local-test')) {
+  if (command === 'generate' && (arg === 'staging' || arg === 'local-test' || arg === 'production')) {
     const file = fileURLToPath(keyFileUrl(arg));
     if (existsSync(file)) {
       // Regenerating would change the extension id that servers allow-list.
@@ -67,7 +67,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   } else if (command === 'id' && arg !== undefined) {
     console.log(extensionIdFromManifestKey(arg));
   } else {
-    console.error('usage: extension-key.ts generate <staging|local-test> | id <base64-spki>');
+    console.error('usage: extension-key.ts generate <staging|local-test|production> | id <base64-spki>');
     process.exit(2);
   }
 }
