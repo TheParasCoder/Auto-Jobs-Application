@@ -56,10 +56,6 @@
   overflow-wrap: anywhere;
 }
 
-.jaa-rq-badge-note {
-  font-weight: 400;
-}
-
 .jaa-rq-host {
   font-family: var(--jaa-font-mono);
   overflow-wrap: anywhere;
@@ -285,4 +281,10 @@
   display: inline-block;
   margin-inline-end: var(--jaa-space-1);
   vertical-align: -0.1em;
+}
+
+/* The shared input rule sets a 10rem flex-basis for inputs that sit in a row. A select sits directly
+   in the column-direction field, where that basis would become its height. Scoped to these screens. */
+.jaa-rq-screen .jaa-field > select.jaa-input {
+  flex: 0 0 auto;
 }

@@ -27,19 +27,17 @@ export const LEVER_MAX_PAGES = 100;
 
 const PageSchema = z.array(z.unknown());
 
+// The README documents `on-site`; live data sends `onsite`.
+const WORK_MODES: Readonly<Record<string, WorkMode>> = {
+  remote: 'remote',
+  hybrid: 'hybrid',
+  onsite: 'onsite',
+  'on-site': 'onsite',
+};
+
 function workModeOf(posting: LeverPosting, location: string): WorkMode | null {
-  switch (posting.workplaceType?.trim().toLowerCase()) {
-    case 'remote':
-      return 'remote';
-    case 'hybrid':
-      return 'hybrid';
-    case 'onsite':
-    case 'on-site':
-      return 'onsite';
-    default:
-      // `unspecified` or absent: the location line is the only statement left.
-      return detectWorkMode(location);
-  }
+  // `unspecified` or absent: the location line is the only statement left.
+  return WORK_MODES[posting.workplaceType?.trim().toLowerCase() ?? ''] ?? detectWorkMode(location);
 }
 
 /** `per-year-salary`, `per-month-salary`, `per-hour-wage`, ... */
@@ -111,7 +109,13 @@ function createLister(pageSize: number) {
       const items = PageSchema.safeParse(document.value);
       if (!items.success) return discoverError('invalid_response', 'unexpected_shape');
       if (page === 0) firstPageEtag = outcome.etag;
-      collectPostings(items.data, LeverPostingSchema, (posting) => mapLeverPosting(posting, run.board), collected, seen);
+      collectPostings(
+        items.data,
+        LeverPostingSchema,
+        (posting) => mapLeverPosting(posting, run.board),
+        collected,
+        seen,
+      );
       if (items.data.length < pageSize) {
         return {
           status: 'ok',

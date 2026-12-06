@@ -80,7 +80,8 @@ export function htmlToText(html: string, maxLength: number = MAX_DESCRIPTION_TEX
         }
         if (dropDepth > 0) return;
         if (name === 'br') owedBreaks = Math.min(2, owedBreaks + 1);
-        else if (PARAGRAPH.has(name)) owe(2);
+        // A paragraph that opens a list item is the item itself, not a new block ("<li><p>...</p></li>").
+        else if (PARAGRAPH.has(name) && !owedMarker) owe(2);
         else if (LINE.has(name)) owe(1);
         else if (CELL.has(name) && owedBreaks === 0) out.push(' ');
         if (name === 'li') owedMarker = true;
@@ -93,7 +94,10 @@ export function htmlToText(html: string, maxLength: number = MAX_DESCRIPTION_TEX
         if (dropDepth > 0) return;
         if (PARAGRAPH.has(name)) owe(2);
         else if (LINE.has(name) && name !== 'br') owe(1);
-        if (name === 'li') owedMarker = false;
+        if (name === 'li') {
+          owedMarker = false;
+          owedBreaks = 1;
+        }
       },
       ontext(data) {
         if (dropDepth > 0) return;

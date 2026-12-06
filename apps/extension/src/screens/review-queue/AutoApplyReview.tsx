@@ -20,8 +20,7 @@ import { queryKey, useApiMutation, useApiQuery } from '../../state/api';
 import { setQueryData, useQuery } from '../../state/query';
 import { useShell } from '../../state/shell';
 import { refreshApplicationViews } from './cache';
-import { JobFacts } from './JobSummaryBlock';
-import { codeText } from './labels';
+import { codeText, compensationText, jobPlace, ROUTE_LABEL } from './labels';
 
 export const PREVIEW_KEY = 'autoRunPreview:all';
 
@@ -160,7 +159,13 @@ function ReviewForm({
                     );
                     setProblems((current) => ({ ...current, jobs: undefined }));
                   }}
-                  hint={<JobFacts job={item.job} />}
+                  hint={[
+                    jobPlace(item.job),
+                    ROUTE_LABEL[item.job.route.type],
+                    compensationText(item.job.compensation),
+                  ]
+                    .filter((part) => part !== null)
+                    .join(' · ')}
                 />
               </li>
             ))}
@@ -394,7 +399,7 @@ export function AutoApplyReview({
         : null;
 
   return (
-    <div className="jaa-stack">
+    <div className="jaa-stack jaa-rq-screen">
       <div className="jaa-row">
         <Button variant="ghost" size="sm" onClick={onCancel}>
           <span aria-hidden="true">← </span>Back to the queue

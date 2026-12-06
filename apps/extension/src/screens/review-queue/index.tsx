@@ -191,7 +191,7 @@ function QueueHome({
   ];
 
   return (
-    <div className="jaa-stack">
+    <div className="jaa-stack jaa-rq-screen">
       <h2 className="jaa-rq-title" tabIndex={-1} ref={headingRef}>
         Review Queue
       </h2>

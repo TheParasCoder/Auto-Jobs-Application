@@ -38,7 +38,9 @@ export async function runCli(
     return EXIT_USAGE;
   }
   if (args.some((arg) => arg === '--help' || arg === '-h')) {
-    io.out(`${command.summary}\nUsage: cli ${command.name}${command.usage === undefined ? '' : ` ${command.usage}`}`);
+    io.out(
+      `${command.summary}\nUsage: cli ${command.name}${command.usage === undefined ? '' : ` ${command.usage}`}`,
+    );
     return 0;
   }
   try {

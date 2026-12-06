@@ -17,7 +17,14 @@ import type {
   Signal,
   SourceBoard,
 } from '@jaa/contracts';
-import { apiError, installFakeApi, json, tokens, type FakeApi, type RecordedRequest } from '../../../../test/fake-api';
+import {
+  apiError,
+  installFakeApi,
+  json,
+  tokens,
+  type FakeApi,
+  type RecordedRequest,
+} from '../../../../test/fake-api';
 import { LiveRegion } from '../../../components';
 import { ShellContext, type Shell } from '../../../state/shell';
 import { FindJobsScreen } from '..';
@@ -86,7 +93,11 @@ export const portal = (overrides: Partial<Portal> = {}): Portal => ({
   name: 'LinkedIn',
   homeUrl: 'https://www.linkedin.com/jobs/',
   searchUrl: 'https://www.linkedin.com/jobs/search/?keywords=Backend%20Engineer',
-  instructions: ['Sign in on the portal yourself.', 'Search for your title.', 'Copy the link of a job you like.'],
+  instructions: [
+    'Sign in on the portal yourself.',
+    'Search for your title.',
+    'Copy the link of a job you like.',
+  ],
   policyNote: 'Opened for you only. Nothing is read or sent on this site.',
   mode: 'handoff_only',
   ...overrides,
@@ -109,7 +120,10 @@ export const job = (overrides: Partial<JobSummary> = {}): JobSummary => ({
   workMode: 'hybrid',
   employmentType: 'full_time',
   compensation: { min: 25000, max: 32000, currency: 'AED', period: 'month' },
-  route: { type: 'native', evidence: { source: 'source_metadata', detail: 'apply link stays on the board host' } },
+  route: {
+    type: 'native',
+    evidence: { source: 'source_metadata', detail: 'apply link stays on the board host' },
+  },
   status: 'active',
   sourceKind: 'feed',
   publishedAt: '2026-12-01T09:00:00.000Z',
@@ -169,7 +183,9 @@ export const searchRun = (overrides: Partial<SearchRun> = {}): SearchRun => ({
     preferences: preferences(),
   },
   counts: { postingsFound: 14, uniqueMatches: 9, ready: 4, needsReview: 3, excluded: 2 },
-  coverage: [{ boardId: IDS.boardA, state: 'fresh', lastSuccessAt: '2026-12-06T08:00:00.000Z', errorCode: null }],
+  coverage: [
+    { boardId: IDS.boardA, state: 'fresh', lastSuccessAt: '2026-12-06T08:00:00.000Z', errorCode: null },
+  ],
   createdAt: '2026-12-06T09:00:00.000Z',
   startedAt: '2026-12-06T09:00:01.000Z',
   finishedAt: '2026-12-06T09:00:05.000Z',
@@ -287,7 +303,11 @@ export function createServer(): Harness {
         provider: 'lever',
         companyName: 'Blue Harbor',
         postingCount: 7,
-        coverage: { state: 'failed', lastSuccessAt: '2026-12-04T08:00:00.000Z', errorCode: 'provider_unavailable' },
+        coverage: {
+          state: 'failed',
+          lastSuccessAt: '2026-12-04T08:00:00.000Z',
+          errorCode: 'provider_unavailable',
+        },
       }),
     ],
     preferences: preferences(),
@@ -329,7 +349,8 @@ export function createServer(): Harness {
     [
       'GET /v1/searches/([^/]+)',
       (_request, found) => {
-        const run = state.runs.get(found[1] ?? '') ?? (state.latestRun?.id === found[1] ? state.latestRun : null);
+        const run =
+          state.runs.get(found[1] ?? '') ?? (state.latestRun?.id === found[1] ? state.latestRun : null);
         return run === null ? apiError(404, 'not_found', 'No such search.') : json(200, run);
       },
     ],
@@ -353,7 +374,11 @@ export function createServer(): Harness {
       }
       return null;
     };
-    return find(state.overrides) ?? find(builtIn) ?? apiError(404, 'not_found', 'No such route in the test server.');
+    return (
+      find(state.overrides) ??
+      find(builtIn) ??
+      apiError(404, 'not_found', 'No such route in the test server.')
+    );
   });
 
   return {

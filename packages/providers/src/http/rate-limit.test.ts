@@ -92,7 +92,9 @@ describe('TokenBucket', () => {
     const clock = new FakeClock();
     expect(() => new TokenBucket({ perSecond: 0, burst: 1 }, clock, noWaitSleep)).toThrow(RangeError);
     expect(() => new TokenBucket({ perSecond: 1, burst: 0 }, clock, noWaitSleep)).toThrow(RangeError);
-    expect(() => new TokenBucket({ perSecond: Number.NaN, burst: 1 }, clock, noWaitSleep)).toThrow(RangeError);
+    expect(() => new TokenBucket({ perSecond: Number.NaN, burst: 1 }, clock, noWaitSleep)).toThrow(
+      RangeError,
+    );
   });
 });
 

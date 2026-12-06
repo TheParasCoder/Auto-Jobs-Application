@@ -16,7 +16,8 @@ import type { RequestPart } from './errors';
 import { hashRequest, readIdempotencyKey, withIdempotency } from './idempotency';
 import type { RateLimitClass, RouteSecurity, SessionAuth } from './types';
 
-type PartOf<R, P extends RequestPart> = R extends Record<P, infer S extends z.ZodType> ? z.output<S> : undefined;
+type PartOf<R, P extends RequestPart> =
+  R extends Record<P, infer S extends z.ZodType> ? z.output<S> : undefined;
 type AuthOf<R> = R extends { readonly auth: 'session' } ? SessionAuth : null;
 
 /** What a handler returns: anything the route's response schema accepts (`void` for 204 routes). */
@@ -68,9 +69,18 @@ export interface DownloadResult {
   size?: number;
 }
 
+/**
+ * A download whose content is a JSON document described by the route's response schema (the account
+ * export): it is parsed with that schema like any JSON response, then sent as an attached file.
+ */
+export interface JsonDownloadResult<R extends RouteDef> {
+  json: RouteResult<R>;
+  filename: string;
+}
+
 export type DownloadHandler<R extends RouteDef> = (
   input: RouteHandlerInput<R>,
-) => DownloadResult | Promise<DownloadResult>;
+) => DownloadResult | JsonDownloadResult<R> | Promise<DownloadResult | JsonDownloadResult<R>>;
 
 // Extra rate limits by route id (30-api section 3). Everything also counts against the general limit.
 const RATE_LIMIT_CLASS: Readonly<Record<string, RateLimitClass>> = {
@@ -203,7 +213,7 @@ async function readUpload(request: FastifyRequest, maxBytes: number): Promise<Up
   // With request.file() the size limit does not throw: the stream ends after exactly `fileSize`
   // bytes and `truncated` is set. At most `maxBytes` are ever held in memory.
   const part = await request.file({
-    limits: { fileSize: maxBytes, files: 1, fields: 0, parts: 1, headerPairs: 64 },
+    limits: { fileSize: maxBytes, files: 1, fields: 10, fieldSize: 4096, parts: 12 },
     throwFileSizeLimit: false,
   });
   if (part === undefined) {
@@ -275,7 +285,19 @@ export function registerDownload<const R extends RouteDef>(
       const params = parsePart('params', route.params, request.params);
       const query = parsePart('query', route.query, request.query);
       const input = { params, query, body: undefined, auth, request, reply } as RouteHandlerInput<R>;
-      const file = await handler(input);
+      const result = await handler(input);
+      let file: DownloadResult;
+      if ('json' in result) {
+        const text = Buffer.from(JSON.stringify(parseResponse(route, result.json)), 'utf8');
+        file = {
+          body: text,
+          contentType: 'application/json; charset=utf-8',
+          filename: result.filename,
+          size: text.length,
+        };
+      } else {
+        file = result;
+      }
 
       void reply
         .code(route.successStatus)

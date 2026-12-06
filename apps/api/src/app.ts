@@ -100,9 +100,10 @@ export function buildApp(ctx: AppContext, options: BuildAppOptions = {}): Fastif
     requestIdHeader: false,
     genReqId: () => randomUUID(),
     routerOptions: { ignoreTrailingSlash: true, maxParamLength: MAX_PARAM_LENGTH },
-    // Failures before routing (a malformed URL): the generic signature hides the plain reply type.
-    frameworkErrors: (error, request, reply) =>
-      sendFrameworkError(error, request.id, reply as unknown as FastifyReply),
+    // Failures before routing, such as a malformed URL.
+    frameworkErrors: (error, request, reply) => {
+      void sendFrameworkError(error, request.id, reply);
+    },
   });
 
   app.decorateRequest('auth', null);
@@ -156,7 +157,9 @@ export function buildApp(ctx: AppContext, options: BuildAppOptions = {}): Fastif
           route,
           status: reply.statusCode,
           durationMs: Math.round(reply.elapsedTime),
-          ...(request.auth === null ? {} : { userId: request.auth.userId, sessionId: request.auth.sessionId }),
+          ...(request.auth === null
+            ? {}
+            : { userId: request.auth.userId, sessionId: request.auth.sessionId }),
         };
         if (route === HEALTH_PATH || route === READY_PATH) log.debug('request completed', fields);
         else log.info('request completed', fields);
@@ -170,7 +173,8 @@ export function buildApp(ctx: AppContext, options: BuildAppOptions = {}): Fastif
         build,
         ...(options.extraRoutes === undefined ? {} : { extra: options.extraRoutes }),
       });
-      if (missing.length > 0) log.warn('routes without an implementation answer 503', { count: missing.length });
+      if (missing.length > 0)
+        log.warn('routes without an implementation answer 503', { count: missing.length });
     }),
   );
 

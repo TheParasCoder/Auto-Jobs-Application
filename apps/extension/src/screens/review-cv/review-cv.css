@@ -1,0 +1,115 @@
+/* Review CV screen. Uses the shell tokens; everything stacks at 320 px. */
+.jaa-rc-drop {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-2);
+  padding: var(--jaa-space-3);
+  border: 2px dashed var(--jaa-border-strong);
+  border-radius: var(--jaa-radius-lg);
+  background: var(--jaa-surface);
+}
+
+.jaa-rc-drop--active {
+  border-style: solid;
+  border-color: var(--jaa-accent);
+  background: var(--jaa-info-bg);
+}
+
+.jaa-rc-drop__cue {
+  margin: 0;
+  font-weight: 600;
+}
+
+.jaa-rc-file {
+  max-width: 100%;
+  min-height: var(--jaa-target);
+  font: inherit;
+}
+
+.jaa-rc-list,
+.jaa-rc-plain {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jaa-rc-plain {
+  gap: var(--jaa-space-1);
+  padding-left: var(--jaa-space-4);
+  list-style: disc;
+}
+
+.jaa-rc-item,
+.jaa-rc-fact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-1);
+  min-width: 0;
+  padding: var(--jaa-space-2) 0;
+  border-top: 1px solid var(--jaa-border);
+}
+
+.jaa-rc-list > .jaa-rc-item:first-child {
+  border-top: 0;
+}
+
+.jaa-rc-item__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jaa-space-2);
+}
+
+.jaa-rc-item__head > h3 {
+  margin: 0;
+}
+
+.jaa-rc-item p,
+.jaa-rc-fact p {
+  margin: 0;
+}
+
+.jaa-rc-wrap,
+.jaa-rc-value,
+.jaa-rc-line {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.jaa-rc-line {
+  color: var(--jaa-text-muted);
+}
+
+.jaa-rc-provenance {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-1);
+}
+
+.jaa-rc-evidence > summary {
+  min-height: var(--jaa-target);
+  padding: var(--jaa-space-1) 0;
+  color: var(--jaa-accent);
+  cursor: pointer;
+}
+
+.jaa-rc-editor,
+.jaa-rc-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-2);
+  padding: var(--jaa-space-2);
+  border: 1px solid var(--jaa-border-strong);
+  border-radius: var(--jaa-radius);
+  background: var(--jaa-surface);
+}
+
+.jaa-rc-duration {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: var(--jaa-space-2);
+}

@@ -51,7 +51,10 @@ import {
 import './preferences.css';
 
 const TAB_PREFIX = 'jaa-pf';
-const TABS = (['targets', 'answers', 'rights', 'rules'] as const).map((id) => ({ id, label: TAB_LABELS[id] }));
+const TABS = (['targets', 'answers', 'rights', 'rules'] as const).map((id) => ({
+  id,
+  label: TAB_LABELS[id],
+}));
 
 /**
  * Preferences and answers: the questionnaire that must be complete before any search or application
@@ -98,8 +101,8 @@ export function PreferencesScreen(): ReactNode {
     <div className="jaa-stack">
       <h2>Preferences and answers</h2>
       <p className="jaa-hint">
-        Tell us what you are looking for and answer the common application questions once. Nothing is
-        guessed: anything you leave open stays open.
+        Tell us what you are looking for and answer the common application questions once. Nothing is guessed:
+        anything you leave open stays open.
       </p>
       {body}
     </div>
@@ -114,7 +117,13 @@ interface QuestionnaireProps {
   suggestions: SuggestedTitles['titles'] | null;
 }
 
-function Questionnaire({ stored, answers, questionnaire, profile, suggestions }: QuestionnaireProps): ReactNode {
+function Questionnaire({
+  stored,
+  answers,
+  questionnaire,
+  profile,
+  suggestions,
+}: QuestionnaireProps): ReactNode {
   const { me, online, refreshMe, navigate } = useShell();
   const [tab, setTab] = useState<QuestionnaireTab>('targets');
   // null: showing what the server has. Any edit makes a working copy that "Save preferences" sends.
@@ -170,11 +179,21 @@ function Questionnaire({ stored, answers, questionnaire, profile, suggestions }:
         status={questionnaire}
         dirty={dirty}
         done={me.onboarding.questionnaireComplete}
-        onOpenTab={setTab}
+        onOpenTab={(next) => {
+          setTab(next);
+          // Every tab is always in the page, so the focus can follow the jump at once.
+          document.getElementById(`${TAB_PREFIX}-tab-${next}`)?.focus();
+        }}
       />
 
       <div className="jaa-pf-tabs">
-        <Tabs label="Questionnaire sections" tabs={TABS} activeId={tab} onChange={setTab} idPrefix={TAB_PREFIX} />
+        <Tabs
+          label="Questionnaire sections"
+          tabs={TABS}
+          activeId={tab}
+          onChange={setTab}
+          idPrefix={TAB_PREFIX}
+        />
       </div>
       <TabPanel idPrefix={TAB_PREFIX} tabId={tab}>
         <div className="jaa-stack">
@@ -216,7 +235,9 @@ function Questionnaire({ stored, answers, questionnaire, profile, suggestions }:
               <EarliestStartCard record={findRecord(answers, 'earliest_start')} disabled={disabled} />
             </>
           ) : null}
-          {tab === 'rights' ? <WorkRightsSection working={working} answers={answers} disabled={disabled} /> : null}
+          {tab === 'rights' ? (
+            <WorkRightsSection working={working} answers={answers} disabled={disabled} />
+          ) : null}
           {tab === 'rules' ? <RulesSection {...section} /> : null}
         </div>
       </TabPanel>
@@ -224,8 +245,8 @@ function Questionnaire({ stored, answers, questionnaire, profile, suggestions }:
       <section className="jaa-card jaa-stack jaa-stack--tight" aria-labelledby="jaa-pf-save">
         <h3 id="jaa-pf-save">Save preferences</h3>
         <p className="jaa-hint">
-          Job targets, default market and search rules are saved together here. Each answer card has its
-          own Save button.
+          Job targets, default market and search rules are saved together here. Each answer card has its own
+          Save button.
         </p>
         {showProblems && problems.length > 0 ? (
           <ul className="jaa-pf-list jaa-field-error" role="alert">
@@ -265,7 +286,9 @@ function Questionnaire({ stored, answers, questionnaire, profile, suggestions }:
             <p>
               <Badge tone="success">Questionnaire complete</Badge>
             </p>
-            <p className="jaa-hint">You can change any answer at any time; saved changes apply to new work.</p>
+            <p className="jaa-hint">
+              You can change any answer at any time; saved changes apply to new work.
+            </p>
             <div>
               <Button onClick={() => navigate('find-jobs')}>Go to Find Jobs</Button>
             </div>
@@ -420,7 +443,10 @@ function RelocationSection({
   const add = (): void => {
     if (country === '') return;
     const destination = { country, city: city.trim() === '' ? null : city.trim() };
-    setExtra([...extra.filter((other) => destinationKey(other) !== destinationKey(destination)), destination]);
+    setExtra([
+      ...extra.filter((other) => destinationKey(other) !== destinationKey(destination)),
+      destination,
+    ]);
     announce(`Added ${placeName(destination)}. Answer and save it below.`);
     setCity('');
   };
@@ -433,8 +459,8 @@ function RelocationSection({
         <>
           <h4>Destinations</h4>
           <p className="jaa-hint">
-            One answer per destination. A form that asks about a place is only answered when that exact
-            place is approved here.
+            One answer per destination. A form that asks about a place is only answered when that exact place
+            is approved here.
           </p>
           {[...destinations.values()].map((destination) => (
             <RelocationCard
@@ -449,9 +475,7 @@ function RelocationSection({
           ))}
         </>
       ) : (
-        <p className="jaa-hint">
-          Destinations are asked for when you answer “Yes” or “It depends” above.
-        </p>
+        <p className="jaa-hint">Destinations are asked for when you answer “Yes” or “It depends” above.</p>
       )}
       {open ? (
         <div className="jaa-pf-add">
@@ -503,8 +527,8 @@ function WorkRightsSection({
       <div>
         <h3 id="jaa-pf-rights">Work authorization and sponsorship</h3>
         <p className="jaa-hint">
-          One pair of answers per target country. They are used for search and ranking only: any
-          declaration on an application form is confirmed by you for that application.
+          One pair of answers per target country. They are used for search and ranking only: any declaration
+          on an application form is confirmed by you for that application.
         </p>
       </div>
       {countries.length === 0 ? (

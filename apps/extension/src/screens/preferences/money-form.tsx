@@ -74,7 +74,14 @@ export function MoneyForm({ subject, draft, onChange, errors, disabled = false }
       <Field
         label={`${subject}: currency code`}
         value={draft.currency}
-        onValueChange={(value) => set({ currency: value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3) })}
+        onValueChange={(value) =>
+          set({
+            currency: value
+              .toUpperCase()
+              .replace(/[^A-Z]/g, '')
+              .slice(0, 3),
+          })
+        }
         maxLength={3}
         autoComplete="off"
         hint={
@@ -123,9 +130,7 @@ export function MoneyForm({ subject, draft, onChange, errors, disabled = false }
         hint="Only month × 12 and year ÷ 12, in the same currency. Without this, a form that asks for the other period goes to your review instead."
         disabled={disabled}
       />
-      <p className="jaa-pf-units">
-        Units: {units}
-      </p>
+      <p className="jaa-pf-units">Units: {units}</p>
     </div>
   );
 }

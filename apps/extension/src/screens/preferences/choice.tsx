@@ -124,9 +124,7 @@ export function CheckboxGroup<V extends string>({
               onChange(
                 options
                   .map((candidate) => candidate.value)
-                  .filter((candidate) =>
-                    candidate === option.value ? checked : values.includes(candidate),
-                  ),
+                  .filter((candidate) => (candidate === option.value ? checked : values.includes(candidate))),
               )
             }
           />

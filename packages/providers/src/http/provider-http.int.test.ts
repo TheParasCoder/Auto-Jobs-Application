@@ -85,7 +85,10 @@ describe('createProviderHttp', () => {
       etag: 'W/"v1"',
       attempts: 1,
     });
-    expect(await http.get(`${server.url}/x`, { etag: 'W/"old"' })).toMatchObject({ kind: 'ok', etag: 'W/"v2"' });
+    expect(await http.get(`${server.url}/x`, { etag: 'W/"old"' })).toMatchObject({
+      kind: 'ok',
+      etag: 'W/"v2"',
+    });
   });
 
   it('never sends or stores a validator that is not a well-formed entity tag', async () => {
@@ -104,7 +107,10 @@ describe('createProviderHttp', () => {
 
   it('treats a 304 nobody asked for as an error status', async () => {
     const server = await scripted((_hit, res) => res.writeHead(304).end());
-    expect(await client(server).http.get(`${server.url}/x`)).toMatchObject({ kind: 'http_error', status: 304 });
+    expect(await client(server).http.get(`${server.url}/x`)).toMatchObject({
+      kind: 'http_error',
+      status: 304,
+    });
   });
 
   it('retries 5xx with exponential backoff and then succeeds', async () => {
@@ -121,7 +127,11 @@ describe('createProviderHttp', () => {
 
   it('gives up after the configured retries and reports the last status', async () => {
     const server = await scripted((_hit, res) => sendJson(res, 502, {}));
-    const { http, sleeps } = client(server, { retries: 3, random: () => 0, backoff: { baseMs: 100, maxMs: 300 } });
+    const { http, sleeps } = client(server, {
+      retries: 3,
+      random: () => 0,
+      backoff: { baseMs: 100, maxMs: 300 },
+    });
     const outcome = await http.get(`${server.url}/x`);
     expect(outcome).toMatchObject({ kind: 'http_error', status: 502, attempts: 4, retryAfterSeconds: null });
     expect(server.hits).toHaveLength(4);
@@ -194,21 +204,34 @@ describe('createProviderHttp', () => {
       else sendJson(res, 200, { reached: true });
     });
     const { http } = client(server);
-    expect(await http.get(`${server.url}/start`)).toMatchObject({ kind: 'failed', code: 'redirect', attempts: 1 });
+    expect(await http.get(`${server.url}/start`)).toMatchObject({
+      kind: 'failed',
+      code: 'redirect',
+      attempts: 1,
+    });
     expect(server.hits.map((hit) => hit.url)).toEqual(['/start']);
   });
 
   it('refuses a redirect to another host as well', async () => {
     const other = await scripted((_hit, res) => sendJson(res, 200, { secret: true }));
-    const server = await scripted((_hit, res) => res.writeHead(307, { location: `${other.url}/internal` }).end());
-    expect(await client(server).http.get(`${server.url}/start`)).toMatchObject({ kind: 'failed', code: 'redirect' });
+    const server = await scripted((_hit, res) =>
+      res.writeHead(307, { location: `${other.url}/internal` }).end(),
+    );
+    expect(await client(server).http.get(`${server.url}/start`)).toMatchObject({
+      kind: 'failed',
+      code: 'redirect',
+    });
     expect(other.hits).toHaveLength(0);
   });
 
   it('stops reading a response that is larger than the cap', async () => {
     const server = await scripted((_hit, res) => sendJson(res, 200, { blob: 'x'.repeat(50_000) }));
     const { http } = client(server, { maxBytes: 1_000 });
-    expect(await http.get(`${server.url}/x`)).toMatchObject({ kind: 'failed', code: 'too_large', attempts: 1 });
+    expect(await http.get(`${server.url}/x`)).toMatchObject({
+      kind: 'failed',
+      code: 'too_large',
+      attempts: 1,
+    });
     expect(await http.get(`${server.url}/x`, { maxBytes: 80_000 })).toMatchObject({ kind: 'ok' });
   });
 
@@ -239,7 +262,12 @@ describe('createProviderHttp', () => {
       'file:///etc/passwd',
       'not a url',
     ]) {
-      expect(await http.get(url)).toMatchObject({ kind: 'failed', code: 'blocked', sent: false, attempts: 1 });
+      expect(await http.get(url)).toMatchObject({
+        kind: 'failed',
+        code: 'blocked',
+        sent: false,
+        attempts: 1,
+      });
     }
     expect(other.hits).toHaveLength(0);
     expect(server.hits).toHaveLength(0);

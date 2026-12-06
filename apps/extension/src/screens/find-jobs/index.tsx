@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type {
   ApplicationRef,
   JobDetail,
@@ -38,6 +38,18 @@ import { resultTitleId } from './ResultCard';
 import { ResultsPanel } from './ResultsPanel';
 import { RouteFilterControl } from './RouteFilterControl';
 import { LocationsEditor, TitlesEditor } from './SearchTermEditors';
+import {
+  checked,
+  isCounters,
+  isPolicy,
+  isPortalList,
+  isPreferencesAnswer,
+  isSearchLatest,
+  isSearchRun,
+  isSourceList,
+  isSuggestedTitles,
+  malformedAnswer,
+} from './shape';
 import { SourceList } from './SourceList';
 import { useResults } from './use-results';
 
@@ -100,44 +112,51 @@ function RunProgress({ run }: { run: SearchRun }): ReactNode {
 
 export function FindJobsScreen(): ReactNode {
   const { online } = useShell();
-  const portals = useApiQuery('portalsList');
-  const sources = useApiQuery('sourcesList');
-  const prefs = useApiQuery('preferencesGet');
-  const policy = useApiQuery('policyGet', {}, { staleMs: 60_000 });
-  const latest = useApiQuery('searchLatest');
+  const portals = checked(useApiQuery('portalsList'), isPortalList);
+  const sources = checked(useApiQuery('sourcesList'), isSourceList);
+  const prefs = checked(useApiQuery('preferencesGet'), isPreferencesAnswer);
+  const policy = checked(useApiQuery('policyGet', {}, { staleMs: 60_000 }), isPolicy);
+  const latest = checked(useApiQuery('searchLatest'), isSearchLatest);
 
   // --- the search run -------------------------------------------------------------------------
   const [startedRunId, setStartedRunId] = useState<string | null>(null);
   const latestRun = latest.data?.run ?? null;
   const runId = startedRunId ?? latestRun?.id ?? null;
-  const runQuery = useApiQuery('searchGet', runId === null ? null : { params: { runId } }, {
-    pollMs: (data) => (data !== undefined && isActiveRun(data.status) ? SEARCH_POLL_MS : false),
-  });
+  const runQuery = checked(
+    useApiQuery('searchGet', runId === null ? null : { params: { runId } }, {
+      pollMs: (data) =>
+        data !== undefined && isSearchRun(data) && isActiveRun(data.status) ? SEARCH_POLL_MS : false,
+    }),
+    isSearchRun,
+  );
   const run: SearchRun | null =
     runQuery.data ?? (latestRun !== null && latestRun.id === runId ? latestRun : null);
-  const counters = useApiQuery('countersGet', { query: runId === null ? {} : { runId } });
+  const counters = checked(
+    useApiQuery('countersGet', { query: runId === null ? {} : { runId } }),
+    isCounters,
+  );
 
   // --- parameters of the next search (and filters of the list) ---------------------------------
   const saved = prefs.data?.data;
   const wantsSuggestions = saved !== undefined && saved.useSuggestedTitles && saved.targetTitles.length === 0;
-  const suggested = useApiQuery('profileSuggestedTitles', wantsSuggestions ? {} : null);
+  const suggested = checked(
+    useApiQuery('profileSuggestedTitles', wantsSuggestions ? {} : null),
+    isSuggestedTitles,
+  );
   const [chosenFilter, setChosenFilter] = useState<RouteFilter | null>(null);
   const [editedTitles, setEditedTitles] = useState<string[] | null>(null);
   const [editedLocations, setEditedLocations] = useState<TargetLocation[] | null>(null);
   const [classification, setClassification] = useState<MatchClass | null>(null);
 
   const routeFilter: RouteFilter = chosenFilter ?? saved?.routeFilter ?? 'all';
-  const savedTitles = useMemo(
-    (): readonly string[] =>
-      saved === undefined
-        ? []
-        : saved.targetTitles.length > 0
-          ? saved.targetTitles
-          : wantsSuggestions
-            ? (suggested.data?.titles ?? []).map((entry) => entry.title)
-            : [],
-    [saved, wantsSuggestions, suggested.data],
-  );
+  const savedTitles: readonly string[] =
+    saved === undefined
+      ? []
+      : saved.targetTitles.length > 0
+        ? saved.targetTitles
+        : wantsSuggestions
+          ? (suggested.data?.titles ?? []).map((entry) => entry.title)
+          : [];
   const titles = editedTitles ?? savedTitles;
   const locations = editedLocations ?? saved?.locations ?? [];
   const titlesOrigin =
@@ -198,6 +217,11 @@ export function FindJobsScreen(): ReactNode {
     setStartError(undefined);
     api.call('searchStart', { body, idempotencyKey: startAttempt.current.key }).then(
       (started) => {
+        if (!isSearchRun(started)) {
+          setStarting(false);
+          setStartError(malformedAnswer());
+          return;
+        }
         startAttempt.current = null;
         setQueryData(queryKey('searchGet', { params: { runId: started.id } }), started);
         setStartedRunId(started.id);
@@ -218,18 +242,14 @@ export function FindJobsScreen(): ReactNode {
   if (!online) startBlocked = 'You are offline. A search can start when the connection is back.';
   else if (portalOnly) startBlocked = 'No job source is switched on, so there is nothing to search.';
   else if (runActive) startBlocked = 'A search is already running.';
+  else if (editedTitles !== null && editedTitles.length === 0) {
+    startBlocked = 'Add at least one job title, or reset to your preferences.';
+  }
 
   // --- sources that failed --------------------------------------------------------------------
-  const boardNames = useMemo(
-    () => new Map((boards ?? []).map((board) => [board.id, board.companyName])),
-    [boards],
-  );
-  const providerNames = useMemo(
-    () =>
-      new Map(
-        (policy.data?.providers ?? []).map((provider) => [provider.id as string, provider.displayName]),
-      ),
-    [policy.data],
+  const boardNames = new Map((boards ?? []).map((board) => [board.id, board.companyName]));
+  const providerNames = new Map(
+    (policy.data?.providers ?? []).map((provider) => [provider.id as string, provider.displayName]),
   );
   const failedSources: string[] =
     run !== null && !isActiveRun(run.status)

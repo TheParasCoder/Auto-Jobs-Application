@@ -9,12 +9,24 @@ describe('htmlToText', () => {
     ['<p>One</p><p>Two</p>', 'One\n\nTwo'],
     ['<div>One</div><div>Two</div>', 'One\nTwo'],
     ['One<br>Two<br/>Three', 'One\nTwo\nThree'],
-    ['<h2>What you will do</h2><ul><li>Run DNS</li><li>Run DHCP</li></ul>', 'What you will do\n\n- Run DNS\n- Run DHCP'],
-    ['<ul><li><p>Wrapped item</p></li><li><p>Second</p></li></ul>', '- Wrapped item\n\n- Second'],
-    ['<p>Tom &amp; Jerry &lt;3 &quot;quotes&quot; &#39;x&#39; &nbsp;end</p>', 'Tom & Jerry <3 "quotes" \'x\' end'],
+    [
+      '<h2>What you will do</h2><ul><li>Run DNS</li><li>Run DHCP</li></ul>',
+      'What you will do\n\n- Run DNS\n- Run DHCP',
+    ],
+    ['<ul><li><p>Wrapped item</p></li><li><p>Second</p></li></ul>', '- Wrapped item\n- Second'],
+    [
+      '<p>Tom &amp; Jerry &lt;3 &quot;quotes&quot; &#39;x&#39; &nbsp;end</p>',
+      'Tom & Jerry <3 "quotes" \'x\' end',
+    ],
     ['<p>a   lot\n   of\t\tspace</p>', 'a lot of space'],
-    ['<table><tr><th>Skill</th><th>Years</th></tr><tr><td>Cisco</td><td>3</td></tr></table>', 'Skill Years\nCisco 3'],
-    ['<p>Read <a href="https://example.com/x?y=1" onclick="steal()">the guide</a> first</p>', 'Read the guide first'],
+    [
+      '<table><tr><th>Skill</th><th>Years</th></tr><tr><td>Cisco</td><td>3</td></tr></table>',
+      'Skill Years\nCisco 3',
+    ],
+    [
+      '<p>Read <a href="https://example.com/x?y=1" onclick="steal()">the guide</a> first</p>',
+      'Read the guide first',
+    ],
     ['<b>Bold</b> and <i>italic</i> stay <span>inline</span>', 'Bold and italic stay inline'],
     ['<p>Unclosed <b>markup<p>next', 'Unclosed markup\n\nnext'],
     ['<P>UPPER</P><DIV>case</DIV>', 'UPPER\n\ncase'],
@@ -40,7 +52,8 @@ describe('htmlToText', () => {
   });
 
   it('leaves no markup behind for hostile input', () => {
-    const hostile = '<p onmouseover="x()">Hello</p><scr<script>ipt>alert(1)</scr</script>ipt><a href="javascript:alert(1)">link</a>';
+    const hostile =
+      '<p onmouseover="x()">Hello</p><scr<script>ipt>alert(1)</scr</script>ipt><a href="javascript:alert(1)">link</a>';
     const text = htmlToText(hostile);
     expect(text).toContain('Hello');
     expect(text).toContain('link');
@@ -58,7 +71,9 @@ describe('htmlToText', () => {
     const bom = String.fromCharCode(0xfeff);
     const bell = String.fromCharCode(7);
     const overrideRtl = String.fromCharCode(0x202e);
-    expect(htmlToText(`<p>Net${zeroWidth}work${bom} ${bell}Engi${overrideRtl}neer</p>`)).toBe('Network Engineer');
+    expect(htmlToText(`<p>Net${zeroWidth}work${bom} ${bell}Engi${overrideRtl}neer</p>`)).toBe(
+      'Network Engineer',
+    );
   });
 
   it('collapses runs of blank lines', () => {

@@ -270,8 +270,7 @@ export function AnswerEditor({
           <p className="jaa-rq-pre">{suggestion}</p>
           {suggested === null ? null : (
             <Button size="sm" disabled={disabled} onClick={() => update(suggested)}>
-              Use this suggestion
-              <span className="jaa-visually-hidden"> for {question.label}</span>
+              Use this suggestion <span className="jaa-visually-hidden">for {question.label}</span>
             </Button>
           )}
         </div>
@@ -285,8 +284,8 @@ export function AnswerEditor({
           <Checkbox
             label={
               <>
-                Also save this answer for future applications
-                <span className="jaa-visually-hidden"> ({question.label})</span>
+                Also save this answer for future applications{' '}
+                <span className="jaa-visually-hidden">({question.label})</span>
               </>
             }
             checked={reuse}
@@ -319,8 +318,7 @@ export function AnswerEditor({
       )}
       <div className="jaa-row">
         <Button type="submit" variant="primary" size="sm" busy={pending} disabled={disabled}>
-          Save answer
-          <span className="jaa-visually-hidden"> to {question.label}</span>
+          Save answer <span className="jaa-visually-hidden">to {question.label}</span>
         </Button>
         {onCancel === undefined ? null : (
           <Button size="sm" onClick={onCancel} disabled={pending}>

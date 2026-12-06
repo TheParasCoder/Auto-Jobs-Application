@@ -29,7 +29,11 @@ const EMPLOYMENT_TYPES: Readonly<Record<string, EmploymentType>> = {
   temporary: 'temporary',
 };
 
-const WORK_MODES: Readonly<Record<string, WorkMode>> = { onsite: 'onsite', remote: 'remote', hybrid: 'hybrid' };
+const WORK_MODES: Readonly<Record<string, WorkMode>> = {
+  onsite: 'onsite',
+  remote: 'remote',
+  hybrid: 'hybrid',
+};
 
 const PERIODS: Readonly<Record<string, PayPeriod>> = {
   YEAR: 'year',

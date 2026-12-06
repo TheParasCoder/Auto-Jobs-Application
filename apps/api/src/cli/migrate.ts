@@ -19,7 +19,8 @@ export const migrateCommand: CliCommand = {
     } catch (error) {
       // SQLSTATE and constraint identify the problem; the driver's message can quote row data.
       const info = dbErrorInfo(error);
-      const what = info === null ? (error instanceof Error ? error.name : 'unknown error') : `SQLSTATE ${info.code}`;
+      const what =
+        info === null ? (error instanceof Error ? error.name : 'unknown error') : `SQLSTATE ${info.code}`;
       throw new CliError(`Migration failed (${what}).`);
     } finally {
       await handle.close();

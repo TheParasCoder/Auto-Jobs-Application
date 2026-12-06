@@ -9,14 +9,7 @@ export {
   JobsEnvelopeSchema,
   readJsonListing,
 } from './feed';
-export type {
-  Collected,
-  DiscoverError,
-  FeedAdapterOptions,
-  FeedHttpTuning,
-  FeedRun,
-  FeedSpec,
-} from './feed';
+export type { Collected, DiscoverError, FeedAdapterOptions, FeedHttpTuning, FeedRun, FeedSpec } from './feed';
 export { cleanPlainText, htmlToText } from './html-to-text';
 export { buildPosting, joinLocations, normalizeCompensation } from './posting';
 export type { CompensationDraft, PostingDraft } from './posting';

@@ -65,7 +65,8 @@ export async function startFeedHarness(): Promise<FeedHarness> {
     requests: (provider, tenant) =>
       server.control
         .requestLog()
-        .filter((entry) => entry.path.startsWith(`/${provider}/`) && entry.path.includes(`/${tenant}`)).length,
+        .filter((entry) => entry.path.startsWith(`/${provider}/`) && entry.path.includes(`/${tenant}`))
+        .length,
     close: () => server.close(),
   };
 }

@@ -32,8 +32,8 @@ export function ExperienceSummary({ data }: { data: ProfileData }): ReactNode {
         </p>
       )}
       <p className="jaa-hint">
-        Overlapping roles are counted once. This is only a suggestion: the figure you confirm below is the
-        one that is used.
+        Overlapping roles are counted once. This is only a suggestion: the figure you confirm below is the one
+        that is used.
       </p>
       <h4 id="jaa-rc-counted">Counted periods</h4>
       {intervals.length === 0 ? (
@@ -204,9 +204,12 @@ export function ApproveCard({
           {unconfirmed === 0 ? null : (
             <p role="status">
               <Badge tone="warning">
-                {unconfirmed} {unconfirmed === 1 ? 'entry still needs' : 'entries still need'} your confirmation
+                {unconfirmed} {unconfirmed === 1 ? 'entry still needs' : 'entries still need'} your
+                confirmation
               </Badge>{' '}
-              <span className="jaa-hint">Only confirmed details are used to answer application questions.</span>
+              <span className="jaa-hint">
+                Only confirmed details are used to answer application questions.
+              </span>
             </p>
           )}
           {approve.error === undefined ? null : (
@@ -215,7 +218,12 @@ export function ApproveCard({
             </Banner>
           )}
           <div>
-            <Button variant="primary" busy={approve.isPending} disabled={disabled} onClick={() => void submit()}>
+            <Button
+              variant="primary"
+              busy={approve.isPending}
+              disabled={disabled}
+              onClick={() => void submit()}
+            >
               Approve profile
             </Button>
           </div>

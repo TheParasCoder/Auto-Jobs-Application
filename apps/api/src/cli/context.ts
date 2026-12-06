@@ -33,10 +33,10 @@ export function loadCliConfig(io: CliIo): AppConfig {
 
 /** Runs `action` with a full AppContext (database, storage, providers) and closes it afterwards. */
 export async function withAppContext<T>(io: CliIo, action: (ctx: AppContext) => Promise<T>): Promise<T> {
-  const { ctx, close } = await createAppContext(loadCliConfig(io));
+  const created = await createAppContext(loadCliConfig(io));
   try {
-    return await action(ctx);
+    return await action(created.ctx);
   } finally {
-    await close();
+    await created.close();
   }
 }

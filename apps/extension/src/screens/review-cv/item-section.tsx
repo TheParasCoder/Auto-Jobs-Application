@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import type { ItemMeta } from '@jaa/contracts';
 import { Button, Checkbox, Field, Select, type SelectOption } from '../../components';
 import { Provenance } from './fact';
+import { focusById, useFocusOnChange } from './focus';
 import { YEAR_MONTH } from './profile-data';
 import './review-cv.css';
 
@@ -68,6 +69,7 @@ function validate(fields: readonly ItemFieldSpec[], form: ItemForm): Record<stri
 }
 
 function ItemEditor({
+  id,
   singular,
   subject,
   fields,
@@ -76,6 +78,8 @@ function ItemEditor({
   onSubmit,
   onCancel,
 }: {
+  /** Id of the editor element, so the focus can be moved into it. */
+  id: string;
   singular: string;
   /** "role IT Support Engineer" or "new role": completes the field labels for assistive technology. */
   subject: string;
@@ -101,7 +105,7 @@ function ItemEditor({
   };
 
   return (
-    <div className="jaa-rc-editor" role="group" aria-label={`Edit ${subject}`}>
+    <div id={id} className="jaa-rc-editor" role="group" aria-label={`Edit ${subject}`}>
       {fields.map((field) => {
         const value = form[field.key] ?? '';
         const label = `${field.label}${field.required === true ? '' : ' (optional)'}`;
@@ -191,6 +195,22 @@ export function ItemSection<T extends ItemMeta>({
   const [editing, setEditing] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const headingId = `${idPrefix}-heading`;
+  const editorId = `${idPrefix}-editor`;
+  const addId = `${idPrefix}-add`;
+  const keepId = `${idPrefix}-keep`;
+
+  // Opening an editor moves the focus into it; closing it returns the focus to what opened it.
+  useFocusOnChange(editing, (before, now) => {
+    if (now === null) {
+      focusById(before === 'new' ? addId : `${idPrefix}-edit-${before}`, addId);
+    } else {
+      document.getElementById(editorId)?.querySelector<HTMLElement>('input, select, textarea')?.focus();
+    }
+  });
+  useFocusOnChange(removing, (before, now) => {
+    if (now === null) focusById(`${idPrefix}-remove-${before}`, addId);
+    else focusById(keepId);
+  });
   const unconfirmed = items.filter((item) => !item.confirmed);
 
   const replace = (id: string, next: T, announcement: string): Promise<boolean> =>
@@ -230,6 +250,7 @@ export function ItemSection<T extends ItemMeta>({
             return (
               <li key={item.id} className="jaa-rc-item">
                 <ItemEditor
+                  id={editorId}
                   singular={singular}
                   subject={subject}
                   fields={fields}
@@ -274,29 +295,42 @@ export function ItemSection<T extends ItemMeta>({
                         ).then(() => setRemoving(null))
                       }
                     >
-                      Yes, remove<span className="jaa-visually-hidden"> {subject}</span>
+                      Yes, remove <span className="jaa-visually-hidden">{subject}</span>
                     </Button>
-                    <Button size="sm" onClick={() => setRemoving(null)}>
+                    <Button id={keepId} size="sm" onClick={() => setRemoving(null)}>
                       Keep it
                     </Button>
                   </div>
                 </div>
               ) : (
                 <div className="jaa-row">
-                  <Button size="sm" disabled={disabled} onClick={() => setEditing(item.id)}>
-                    Edit<span className="jaa-visually-hidden"> {subject}</span>
+                  <Button
+                    id={`${idPrefix}-edit-${item.id}`}
+                    size="sm"
+                    disabled={disabled}
+                    onClick={() => setEditing(item.id)}
+                  >
+                    Edit <span className="jaa-visually-hidden">{subject}</span>
                   </Button>
                   {item.confirmed ? null : (
                     <Button
                       size="sm"
                       disabled={disabled}
-                      onClick={() => void replace(item.id, { ...item, confirmed: true }, `Confirmed ${subject}`)}
+                      onClick={() =>
+                        void replace(item.id, { ...item, confirmed: true }, `Confirmed ${subject}`)
+                      }
                     >
-                      Confirm<span className="jaa-visually-hidden"> {subject}</span>
+                      Confirm <span className="jaa-visually-hidden">{subject}</span>
                     </Button>
                   )}
-                  <Button size="sm" variant="ghost" disabled={disabled} onClick={() => setRemoving(item.id)}>
-                    Remove<span className="jaa-visually-hidden"> {subject}</span>
+                  <Button
+                    id={`${idPrefix}-remove-${item.id}`}
+                    size="sm"
+                    variant="ghost"
+                    disabled={disabled}
+                    onClick={() => setRemoving(item.id)}
+                  >
+                    Remove <span className="jaa-visually-hidden">{subject}</span>
                   </Button>
                 </div>
               )}
@@ -306,6 +340,7 @@ export function ItemSection<T extends ItemMeta>({
       </ul>
       {editing === 'new' ? (
         <ItemEditor
+          id={editorId}
           singular={singular}
           subject={`new ${singular}`}
           fields={fields}
@@ -316,7 +351,7 @@ export function ItemSection<T extends ItemMeta>({
         />
       ) : (
         <div>
-          <Button size="sm" disabled={disabled} onClick={() => setEditing('new')}>
+          <Button id={addId} size="sm" disabled={disabled} onClick={() => setEditing('new')}>
             Add {singular}
           </Button>
         </div>

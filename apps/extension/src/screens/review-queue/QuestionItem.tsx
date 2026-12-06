@@ -153,8 +153,7 @@ export function QuestionItem({
         {editable && !isFile ? (
           <div className="jaa-row">
             <Button size="sm" onClick={() => setEditing(true)}>
-              Add an answer
-              <span className="jaa-visually-hidden"> to {question.label}</span>
+              Add an answer <span className="jaa-visually-hidden">to {question.label}</span>
             </Button>
           </div>
         ) : null}

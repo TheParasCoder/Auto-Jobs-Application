@@ -1,11 +1,12 @@
 // One scalar fact of the profile (name, email, headline, ...): its value, where it came from, how
 // sure the extraction was, the CV snippets behind it, inline editing and the per-item confirmation.
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import type { Evidence, Field as ProfileField, LocationValue } from '@jaa/contracts';
 import type { FieldOrigin } from '@jaa/contracts/enums';
 import { Badge, Button, EvidenceList, Field, Select } from '../../components';
 import { formatPercent } from '../../lib/format';
 import { countryOptions } from '../preferences/countries';
+import { focusById, useFocusOnChange } from './focus';
 import { confidenceWord, evidenceItems, locationText } from './profile-data';
 import './review-cv.css';
 
@@ -39,7 +40,11 @@ export function Provenance({
   return (
     <div className="jaa-rc-provenance">
       <div className="jaa-row">
-        {confirmed ? <Badge tone="success">Confirmed</Badge> : <Badge tone="warning">Needs your confirmation</Badge>}
+        {confirmed ? (
+          <Badge tone="success">Confirmed</Badge>
+        ) : (
+          <Badge tone="warning">Needs your confirmation</Badge>
+        )}
         <Badge>{ORIGIN_LABELS[origin]}</Badge>
         {confidence === null ? null : (
           <span className="jaa-hint">
@@ -72,18 +77,30 @@ interface FactFrameProps {
   onEdit: () => void;
   onConfirm: () => void;
   editor: ReactNode;
+  /** Id of the Edit button (focused when the editor closes). */
+  editId: string;
+  /** Id of the first control of the editor (focused when it opens). */
+  inputId: string;
 }
 
-function FactFrame({ label, field, text, disabled, editing, onEdit, onConfirm, editor }: FactFrameProps): ReactNode {
+function FactFrame({
+  label,
+  field,
+  text,
+  disabled,
+  editing,
+  onEdit,
+  onConfirm,
+  editor,
+  editId,
+  inputId,
+}: FactFrameProps): ReactNode {
+  useFocusOnChange(editing, (_before, open) => focusById(open ? inputId : editId));
   if (editing) return <div className="jaa-rc-fact">{editor}</div>;
   return (
     <div className="jaa-rc-fact" role="group" aria-label={label}>
       <p className="jaa-label">{label}</p>
-      {text === null ? (
-        <p className="jaa-muted">Not provided</p>
-      ) : (
-        <p className="jaa-rc-value">{text}</p>
-      )}
+      {text === null ? <p className="jaa-muted">Not provided</p> : <p className="jaa-rc-value">{text}</p>}
       <Provenance
         subject={label}
         origin={field.origin}
@@ -93,13 +110,12 @@ function FactFrame({ label, field, text, disabled, editing, onEdit, onConfirm, e
         hasValue={text !== null}
       />
       <div className="jaa-row">
-        <Button size="sm" disabled={disabled} onClick={onEdit}>
-          {text === null ? 'Add' : 'Edit'}
-          <span className="jaa-visually-hidden"> {label}</span>
+        <Button id={editId} size="sm" disabled={disabled} onClick={onEdit}>
+          {text === null ? 'Add' : 'Edit'} <span className="jaa-visually-hidden">{label}</span>
         </Button>
         {text !== null && !field.confirmed ? (
           <Button size="sm" disabled={disabled} onClick={onConfirm}>
-            Confirm<span className="jaa-visually-hidden"> {label}</span>
+            Confirm <span className="jaa-visually-hidden">{label}</span>
           </Button>
         ) : null}
       </div>
@@ -129,6 +145,7 @@ export function ScalarFact({
   onSave,
   onConfirm,
 }: ScalarFactProps): ReactNode {
+  const id = useId();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);
@@ -158,9 +175,12 @@ export function ScalarFact({
         setEditing(true);
       }}
       onConfirm={onConfirm}
+      editId={`${id}-edit`}
+      inputId={`${id}-input`}
       editor={
         <>
           <Field
+            id={`${id}-input`}
             label={label}
             type={type}
             value={text}
@@ -173,7 +193,7 @@ export function ScalarFact({
           />
           <div className="jaa-row">
             <Button size="sm" variant="primary" busy={saving} disabled={disabled} onClick={() => void save()}>
-              Save<span className="jaa-visually-hidden"> {label}</span>
+              Save <span className="jaa-visually-hidden">{label}</span>
             </Button>
             <Button size="sm" disabled={saving} onClick={() => setEditing(false)}>
               Cancel
@@ -193,6 +213,7 @@ export interface LocationFactProps {
 }
 
 export function LocationFact({ field, disabled, onSave, onConfirm }: LocationFactProps): ReactNode {
+  const id = useId();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({ city: '', region: '', country: '' });
   const [saving, setSaving] = useState(false);
@@ -231,9 +252,12 @@ export function LocationFact({ field, disabled, onSave, onConfirm }: LocationFac
         setEditing(true);
       }}
       onConfirm={onConfirm}
+      editId={`${id}-edit`}
+      inputId={`${id}-input`}
       editor={
         <>
           <Field
+            id={`${id}-input`}
             label="Location: city"
             value={draft.city}
             onValueChange={(city) => setDraft({ ...draft, city })}
@@ -257,7 +281,7 @@ export function LocationFact({ field, disabled, onSave, onConfirm }: LocationFac
           />
           <div className="jaa-row">
             <Button size="sm" variant="primary" busy={saving} disabled={disabled} onClick={() => void save()}>
-              Save<span className="jaa-visually-hidden"> Location</span>
+              Save <span className="jaa-visually-hidden">Location</span>
             </Button>
             <Button size="sm" disabled={saving} onClick={() => setEditing(false)}>
               Cancel

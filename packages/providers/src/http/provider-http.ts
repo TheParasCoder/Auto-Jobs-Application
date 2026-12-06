@@ -101,7 +101,10 @@ export type ProviderHttpOutcome =
 export interface ProviderHttp {
   request(request: ProviderHttpRequest): Promise<ProviderHttpOutcome>;
   /** GET with the client defaults. */
-  get(url: string, options?: Omit<ProviderHttpRequest, 'url' | 'method' | 'body'>): Promise<ProviderHttpOutcome>;
+  get(
+    url: string,
+    options?: Omit<ProviderHttpRequest, 'url' | 'method' | 'body'>,
+  ): Promise<ProviderHttpOutcome>;
 }
 
 export const PROVIDER_HTTP_DEFAULT_BACKOFF: BackoffPolicy = { baseMs: 500, maxMs: 8_000 };

@@ -7,6 +7,7 @@ import type { Counters } from '@jaa/contracts';
 import { Badge, Skeleton } from '../../components';
 import { formatNumber } from '../../lib/format';
 import { useApiQuery } from '../../state/api';
+import { checked, isCounters } from './shape';
 
 interface CounterItem {
   label: string;
@@ -88,7 +89,7 @@ export function CountersPanel({ counters, isLoading, failed }: CountersPanelProp
  * Counts of the latest search plus the application buckets; shows nothing until they are loaded.
  */
 export function FindJobsHeaderCounters(): ReactNode {
-  const counters = useApiQuery('countersGet', {}, { staleMs: 5000 });
+  const counters = checked(useApiQuery('countersGet', { query: {} }, { staleMs: 5000 }), isCounters);
   const data = counters.data;
   if (data === undefined) return null;
   const { search, applications } = data;

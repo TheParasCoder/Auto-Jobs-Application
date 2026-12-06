@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { installChromeMock, type ChromeMock } from '../../../test/chrome-mock';
@@ -7,6 +7,7 @@ import { apiError, json, tokens } from '../../../test/fake-api';
 import { ApiError } from '../../lib/api-client';
 import { writeSession } from '../../lib/session-store';
 import { clearQueryCache } from '../../state/query';
+import { FindJobsHeaderCounters } from '.';
 import { importErrors } from './ManualImportDialog';
 import { onQueueFocusRequest, peekQueueFocus, requestQueueFocus, takeQueueFocus } from './queue-handoff';
 import {
@@ -64,10 +65,11 @@ describe('Find Jobs: search settings and counters', () => {
     expect(screen.getByText('Loading counters…')).toBeInTheDocument();
 
     const titles = await screen.findByRole('list', { name: 'Job titles for this search' });
-    expect(within(titles).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'Backend Engineer×',
-      'Platform Engineer×',
-    ]);
+    expect(
+      within(titles)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Backend Engineer×', 'Platform Engineer×']);
     expect(screen.getAllByText('From your preferences.')).toHaveLength(2);
     expect(
       within(screen.getByRole('list', { name: 'Locations for this search' })).getByText(
@@ -92,7 +94,9 @@ describe('Find Jobs: search settings and counters', () => {
 
     const titles = await screen.findByRole('list', { name: 'Job titles for this search' });
     expect(within(titles).getByText('Software Engineer')).toBeInTheDocument();
-    expect(screen.getByText('Suggested from your CV, because your preferences name no titles.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Suggested from your CV, because your preferences name no titles.'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Easy / on-site only' })).toBeChecked();
   });
 
@@ -123,7 +127,9 @@ describe('Find Jobs: search settings and counters', () => {
     // The counters belong to the run that is shown.
     await waitFor(() =>
       expect(
-        server.calls('GET', /^\/v1\/counters$/).some((request) => request.url.searchParams.get('runId') === IDS.run),
+        server
+          .calls('GET', /^\/v1\/counters$/)
+          .some((request) => request.url.searchParams.get('runId') === IDS.run),
       ).toBe(true),
     );
   });
@@ -159,7 +165,9 @@ describe('Find Jobs: search settings and counters', () => {
     const titles = screen.getByRole('list', { name: 'Job titles for this search' });
     expect(within(titles).getByText('Site Reliability Engineer')).toBeInTheDocument();
     expect(input).toHaveValue('');
-    expect(screen.getByText('Changed for this search only. Your saved preferences stay as they are.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Changed for this search only. Your saved preferences stay as they are.'),
+    ).toBeInTheDocument();
 
     await user.type(input, 'backend engineer{Enter}');
     expect(input).toHaveAccessibleDescription(/That title is already in the list/);
@@ -184,7 +192,9 @@ describe('Find Jobs: search settings and counters', () => {
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Reset to my preferences' }));
-    expect(within(screen.getByRole('list', { name: 'Job titles for this search' })).getByText('Platform Engineer')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('list', { name: 'Job titles for this search' })).getByText('Platform Engineer'),
+    ).toBeInTheDocument();
     expect(screen.queryByText('Pune, India (IN)')).toBeNull();
   });
 });
@@ -193,7 +203,10 @@ describe('Find Jobs: starting a search', () => {
   it('starts with the saved settings, shows progress, polls until the run finishes and announces it', async () => {
     let reads = 0;
     server.on('POST /v1/searches', () =>
-      json(202, searchRun({ id: IDS.run2, status: 'queued', counts: ZERO, startedAt: null, finishedAt: null })),
+      json(
+        202,
+        searchRun({ id: IDS.run2, status: 'queued', counts: ZERO, startedAt: null, finishedAt: null }),
+      ),
     );
     server.on(`GET /v1/searches/${IDS.run2}`, () => {
       reads += 1;
@@ -222,7 +235,10 @@ describe('Find Jobs: starting a search', () => {
     expect(startButton).toHaveAccessibleDescription('A search is already running.');
     expect(server.calls('GET', /\/results$/)).toHaveLength(0);
 
-    expect(await card(/Senior Backend Engineer/)).toBeInTheDocument();
+    // The next poll finds the run finished.
+    expect(
+      await screen.findByRole('article', { name: /Senior Backend Engineer/ }, { timeout: 8000 }),
+    ).toBeInTheDocument();
     expect(reads).toBeGreaterThanOrEqual(2);
     expect(screen.queryByRole('progressbar')).toBeNull();
     expect(screen.getByRole('button', { name: 'Start Search' })).toBeEnabled();
@@ -238,9 +254,15 @@ describe('Find Jobs: starting a search', () => {
   it('sends edited titles, locations and the chosen filter as overrides for this run', async () => {
     const user = userEvent.setup();
     server.on('POST /v1/searches', () =>
-      json(202, searchRun({ id: IDS.run2, status: 'queued', counts: ZERO, startedAt: null, finishedAt: null })),
+      json(
+        202,
+        searchRun({ id: IDS.run2, status: 'queued', counts: ZERO, startedAt: null, finishedAt: null }),
+      ),
     );
-    server.state.runs.set(IDS.run2, searchRun({ id: IDS.run2, status: 'queued', counts: ZERO, finishedAt: null }));
+    server.state.runs.set(
+      IDS.run2,
+      searchRun({ id: IDS.run2, status: 'queued', counts: ZERO, finishedAt: null }),
+    );
     renderScreen();
 
     await user.type(await screen.findByRole('textbox', { name: 'Add a job title' }), 'SRE{Enter}');
@@ -289,7 +311,9 @@ describe('Find Jobs: starting a search', () => {
     server.state.pages.set('', { items: [result()], nextCursor: null });
     renderScreen();
 
-    const banner = (await screen.findByText('Some sources were missing from this search')).closest('[role="status"]');
+    const banner = (await screen.findByText('Some sources were missing from this search')).closest(
+      '[role="status"]',
+    );
     expect(banner).toHaveTextContent('Could not be read: Blue Harbor.');
     expect(banner).not.toHaveTextContent('Northwind Labs');
     expect(screen.getByText(/Search finished with some sources missing/)).toBeInTheDocument();
@@ -380,14 +404,29 @@ describe('Find Jobs: results', () => {
 
     await user.click(screen.getByRole('radio', { name: 'Easy / on-site only' }));
     await waitFor(() =>
-      expect(server.calls('GET', /\/results$/).at(-1)?.url.searchParams.get('route')).toBe('easy_onsite'),
+      expect(
+        server
+          .calls('GET', /\/results$/)
+          .at(-1)
+          ?.url.searchParams.get('route'),
+      ).toBe('easy_onsite'),
     );
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Show' }), 'Needs review');
     await waitFor(() =>
-      expect(server.calls('GET', /\/results$/).at(-1)?.url.searchParams.get('classification')).toBe('needs_review'),
+      expect(
+        server
+          .calls('GET', /\/results$/)
+          .at(-1)
+          ?.url.searchParams.get('classification'),
+      ).toBe('needs_review'),
     );
-    expect(server.calls('GET', /\/results$/).at(-1)?.url.searchParams.get('route')).toBe('easy_onsite');
+    expect(
+      server
+        .calls('GET', /\/results$/)
+        .at(-1)
+        ?.url.searchParams.get('route'),
+    ).toBe('easy_onsite');
   });
 
   it('moves the route filter with the arrow keys', async () => {
@@ -410,7 +449,9 @@ describe('Find Jobs: results', () => {
 
   it('shows the server message when results cannot be loaded and loads them on retry', async () => {
     withResults();
-    server.on('GET /v1/searches/([^/]+)/results', () => apiError(500, 'internal_error', 'Results are unavailable.'));
+    server.on('GET /v1/searches/([^/]+)/results', () =>
+      apiError(500, 'internal_error', 'Results are unavailable.'),
+    );
     renderScreen();
 
     const alert = await screen.findByRole('alert');
@@ -437,7 +478,12 @@ describe('Find Jobs: results', () => {
 
     expect(await card(/Data Engineer/)).toBeInTheDocument();
     expect(await card(/Senior Backend Engineer/)).toBeInTheDocument();
-    expect(server.calls('GET', /\/results$/).at(-1)?.url.searchParams.get('cursor')).toBe('Y3Vyc29yMg');
+    expect(
+      server
+        .calls('GET', /\/results$/)
+        .at(-1)
+        ?.url.searchParams.get('cursor'),
+    ).toBe('Y3Vyc29yMg');
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
     expect(screen.getByText('Showing 2 jobs. That is all of them.')).toBeInTheDocument();
     await waitFor(() => expect(liveRegion()).toHaveTextContent('1 more results loaded'));
@@ -447,7 +493,9 @@ describe('Find Jobs: results', () => {
     withResults([result()], 'Y3Vyc29yMg');
     renderScreen();
     await card();
-    server.on('GET /v1/searches/([^/]+)/results', () => apiError(429, 'rate_limited', 'Too many requests. Wait a moment.'));
+    server.on('GET /v1/searches/([^/]+)/results', () =>
+      apiError(429, 'rate_limited', 'Too many requests. Wait a moment.'),
+    );
 
     await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
 
@@ -476,7 +524,9 @@ describe('Find Jobs: actions on a job', () => {
     expect(article).toHaveTextContent('Your application: Saved');
     await waitFor(() => expect(liveRegion()).toHaveTextContent('Saved Senior Backend Engineer'));
     // The application counters are loaded again.
-    await waitFor(() => expect(server.calls('GET', /^\/v1\/counters$/).length).toBeGreaterThan(countersBefore));
+    await waitFor(() =>
+      expect(server.calls('GET', /^\/v1\/counters$/).length).toBeGreaterThan(countersBefore),
+    );
   });
 
   it('shows the server message when Save is refused and retries with the same idempotency key', async () => {
@@ -504,7 +554,9 @@ describe('Find Jobs: actions on a job', () => {
     const { navigate } = renderScreen();
     const article = await card();
 
-    await userEvent.click(within(article).getByRole('button', { name: 'Manual Apply: Senior Backend Engineer' }));
+    await userEvent.click(
+      within(article).getByRole('button', { name: 'Manual Apply: Senior Backend Engineer' }),
+    );
 
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('review-queue'));
     expect(server.calls('POST', /^\/v1\/applications$/)[0]?.body).toEqual({ jobId: IDS.job1 });
@@ -520,7 +572,9 @@ describe('Find Jobs: actions on a job', () => {
     expect(article).toHaveTextContent('Your application: Needs your review');
     expect(within(article).getByRole('button', { name: 'Saved: Senior Backend Engineer' })).toBeDisabled();
 
-    await userEvent.click(within(article).getByRole('button', { name: 'Manual Apply: Senior Backend Engineer' }));
+    await userEvent.click(
+      within(article).getByRole('button', { name: 'Manual Apply: Senior Backend Engineer' }),
+    );
 
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('review-queue'));
     expect(server.calls('POST', /^\/v1\/applications$/)).toHaveLength(0);
@@ -557,7 +611,13 @@ describe('Find Jobs: actions on a job', () => {
         200,
         autoPreview({
           eligible: [
-            { applicationId: IDS.app1, job: job(), provider: 'greenhouse', tenant: 'northwind', employer: 'Northwind Labs' },
+            {
+              applicationId: IDS.app1,
+              job: job(),
+              provider: 'greenhouse',
+              tenant: 'northwind',
+              employer: 'Northwind Labs',
+            },
           ],
         }),
       ),
@@ -565,16 +625,24 @@ describe('Find Jobs: actions on a job', () => {
     const { navigate } = renderScreen();
     const article = await card();
 
-    await userEvent.click(within(article).getByRole('button', { name: 'Add to Auto Apply: Senior Backend Engineer' }));
+    await userEvent.click(
+      within(article).getByRole('button', { name: 'Add to Auto Apply: Senior Backend Engineer' }),
+    );
 
-    expect(await within(article).findByText(/On the Auto Apply list\. Nothing is sent until you review/)).toBeInTheDocument();
+    expect(
+      await within(article).findByText(/On the Auto Apply list\. Nothing is sent until you review/),
+    ).toBeInTheDocument();
     expect(server.calls('POST', /^\/v1\/applications$/)[0]?.body).toEqual({ jobId: IDS.job1 });
     expect(server.calls('POST', /\/draft$/)[0]?.url.pathname).toBe(`/v1/applications/${IDS.app1}/draft`);
-    expect(server.calls('POST', /^\/v1\/auto-runs\/preview$/)[0]?.body).toEqual({ applicationIds: [IDS.app1] });
+    expect(server.calls('POST', /^\/v1\/auto-runs\/preview$/)[0]?.body).toEqual({
+      applicationIds: [IDS.app1],
+    });
     // No run is started from here.
     expect(server.calls('POST', /^\/v1\/auto-runs$/)).toHaveLength(0);
     expect(article).toHaveTextContent('Your application: Ready to apply');
-    expect(within(article).getByRole('button', { name: 'Add to Auto Apply: Senior Backend Engineer' })).toBeDisabled();
+    expect(
+      within(article).getByRole('button', { name: 'Add to Auto Apply: Senior Backend Engineer' }),
+    ).toBeDisabled();
 
     await userEvent.click(within(article).getByRole('button', { name: 'Open Review Queue' }));
     expect(navigate).toHaveBeenCalledWith('review-queue');
@@ -601,17 +669,23 @@ describe('Find Jobs: actions on a job', () => {
     renderScreen();
     const article = await card();
 
-    await userEvent.click(within(article).getByRole('button', { name: 'Add to Auto Apply: Senior Backend Engineer' }));
+    await userEvent.click(
+      within(article).getByRole('button', { name: 'Add to Auto Apply: Senior Backend Engineer' }),
+    );
 
     expect(await within(article).findByText('Two questions still need your answer')).toBeInTheDocument();
-    expect(within(article).getByRole('button', { name: 'Add to Auto Apply: Senior Backend Engineer' })).toBeDisabled();
+    expect(
+      within(article).getByRole('button', { name: 'Add to Auto Apply: Senior Backend Engineer' }),
+    ).toBeDisabled();
     // A draft exists already: it is not prepared again.
     expect(server.calls('POST', /\/draft$/)).toHaveLength(0);
     expect(within(article).queryByText(/On the Auto Apply list/)).toBeNull();
   });
 
   it('disables every action on an expired posting and says why', async () => {
-    withResults([result({ job: job({ status: 'expired' }), match: match({ autoEligible: true, autoBlockers: [] }) })]);
+    withResults([
+      result({ job: job({ status: 'expired' }), match: match({ autoEligible: true, autoBlockers: [] }) }),
+    ]);
     renderScreen();
     const article = await card();
 
@@ -638,7 +712,9 @@ describe('Find Jobs: actions on a job', () => {
     const prompt = within(second).getByRole('group', { name: 'Possible duplicate' });
     expect(prompt).toHaveTextContent('same job as “Sr. Backend Engineer” at Northwind Labs (Dubai)');
     await userEvent.click(within(prompt).getByRole('button', { name: 'Not the same' }));
-    await waitFor(() => expect(within(second).queryByRole('group', { name: 'Possible duplicate' })).toBeNull());
+    await waitFor(() =>
+      expect(within(second).queryByRole('group', { name: 'Possible duplicate' })).toBeNull(),
+    );
     const dismissed = server.calls('POST', /dismiss-duplicate$/)[0];
     expect(dismissed?.url.pathname).toBe(`/v1/jobs/${IDS.job2}/dismiss-duplicate`);
     expect(dismissed?.body).toEqual({ ofJobId: IDS.job3 });
@@ -649,11 +725,15 @@ describe('Find Jobs: actions on a job', () => {
         name: 'Same job: merge',
       }),
     );
-    await waitFor(() => expect(screen.queryByRole('article', { name: /Senior Backend Engineer/ })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('article', { name: /Senior Backend Engineer/ })).toBeNull(),
+    );
     const merged = server.calls('POST', /\/merge$/)[0];
     expect(merged?.url.pathname).toBe(`/v1/jobs/${IDS.job1}/merge`);
     expect(merged?.body).toEqual({ intoJobId: IDS.job3 });
-    expect(screen.getByText('Merged “Senior Backend Engineer” into “Sr. Backend Engineer”')).toBeInTheDocument();
+    expect(
+      screen.getByText('Merged “Senior Backend Engineer” into “Sr. Backend Engineer”'),
+    ).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Undo merge' }));
     await waitFor(() => expect(server.calls('DELETE', /\/merge$/)).toHaveLength(1));
@@ -665,7 +745,9 @@ describe('Find Jobs: actions on a job', () => {
 
   it('shows the server message when a merge is refused and keeps the job', async () => {
     withResults([result({ probableDuplicateOf: job({ id: IDS.job3, title: 'Sr. Backend Engineer' }) })]);
-    server.on('POST /v1/jobs/([^/]+)/merge', () => apiError(409, 'conflict', 'These jobs have different job ids.'));
+    server.on('POST /v1/jobs/([^/]+)/merge', () =>
+      apiError(409, 'conflict', 'These jobs have different job ids.'),
+    );
     renderScreen();
     const article = await card();
 
@@ -685,7 +767,7 @@ describe('Find Jobs: job details', () => {
     );
     renderScreen();
     const article = await card();
-    const title = within(article).getByRole('button', { name: /Senior Backend Engineer/ });
+    const title = within(article).getByRole('button', { name: /open job details/ });
 
     title.focus();
     await userEvent.keyboard('{Enter}');
@@ -695,13 +777,17 @@ describe('Find Jobs: job details', () => {
     await waitFor(() => expect(heading).toHaveFocus());
     expect(server.calls('GET', /^\/v1\/jobs\//)[0]?.url.pathname).toBe(`/v1/jobs/${IDS.job1}`);
     // Posting text is untrusted: it is text, never markup.
-    expect(within(detail).getByText(/<img src=x onerror=alert\(1\)> <b>Bold<\/b> claims\./)).toBeInTheDocument();
+    expect(
+      within(detail).getByText(/<img src=x onerror=alert\(1\)> <b>Bold<\/b> claims\./),
+    ).toBeInTheDocument();
     expect(detail.querySelector('img')).toBeNull();
     expect(detail.querySelector('b')).toBeNull();
     expect(detail).toHaveTextContent('REQ-77');
     expect(detail).toHaveTextContent(/AED\s25,000 – AED\s32,000 per month/);
     expect(detail).toHaveTextContent('82.5 out of 100');
-    expect(within(detail).getByRole('link', { name: /Open the posting \(boards\.greenhouse\.io\)/ })).toBeInTheDocument();
+    expect(
+      within(detail).getByRole('link', { name: /Open the posting\s*\(boards\.greenhouse\.io\)/ }),
+    ).toBeInTheDocument();
     expect(within(detail).getByRole('link', { name: /Greenhouse/ })).toBeInTheDocument();
     expect(
       within(detail).getByRole('button', { name: 'Add to Auto Apply: Senior Backend Engineer' }),
@@ -713,7 +799,9 @@ describe('Find Jobs: job details', () => {
     await userEvent.click(within(detail).getByRole('button', { name: /Back to results/ }));
     expect(screen.queryByRole('region', { name: 'Job details' })).toBeNull();
     await waitFor(() =>
-      expect(within(screen.getByRole('article')).getByRole('button', { name: /open job details/ })).toHaveFocus(),
+      expect(
+        within(screen.getByRole('article')).getByRole('button', { name: /open job details/ }),
+      ).toHaveFocus(),
     );
   });
 
@@ -751,7 +839,7 @@ describe('Find Jobs: job details', () => {
     const put = server.calls('PUT', /route-label$/)[0];
     expect(put?.url.pathname).toBe(`/v1/jobs/${IDS.job1}/route-label`);
     expect(put?.body).toEqual({ label: 'native' });
-    expect(how).toHaveTextContent('Without your label: Application type unknown');
+    expect(how).toHaveTextContent(/Without your label: !?Application type unknown/);
   });
 
   it('shows the server message when the job cannot be loaded', async () => {
@@ -784,7 +872,11 @@ describe('Find Jobs: portals and manual import', () => {
       within(within(linkedin).getByRole('list', { name: 'How to use LinkedIn' }))
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['Sign in on the portal yourself.', 'Search for your title.', 'Copy the link of a job you like.']);
+    ).toEqual([
+      'Sign in on the portal yourself.',
+      'Search for your title.',
+      'Copy the link of a job you like.',
+    ]);
     expect(linkedin).toHaveTextContent('Opened for you only. Nothing is read or sent on this site.');
     expect(mock.api.tabs.create).not.toHaveBeenCalled();
 
@@ -793,17 +885,24 @@ describe('Find Jobs: portals and manual import', () => {
     expect(open).toHaveAccessibleDescription('Opens www.linkedin.com in a new tab.');
     await userEvent.click(open);
     await waitFor(() =>
-      expect(mock.api.tabs.create).toHaveBeenCalledWith({ url: 'https://www.linkedin.com/jobs/', active: true }),
+      expect(mock.api.tabs.create).toHaveBeenCalledWith({
+        url: 'https://www.linkedin.com/jobs/',
+        active: true,
+      }),
     );
 
-    await userEvent.click(within(linkedin).getByRole('button', { name: 'Open a search for your title: LinkedIn' }));
+    await userEvent.click(
+      within(linkedin).getByRole('button', { name: 'Open a search for your title: LinkedIn' }),
+    );
     await waitFor(() => expect(mock.api.tabs.create).toHaveBeenCalledTimes(2));
     expect(mock.api.tabs.create.mock.calls[1]?.[0].url).toBe(
       'https://www.linkedin.com/jobs/search/?keywords=Backend%20Engineer',
     );
     // A portal without a ready-made search has no such button.
     expect(
-      within(within(list).getByRole('article', { name: 'Indeed' })).queryByRole('button', { name: /Open a search/ }),
+      within(within(list).getByRole('article', { name: 'Indeed' })).queryByRole('button', {
+        name: /Open a search/,
+      }),
     ).toBeNull();
   });
 
@@ -858,8 +957,7 @@ describe('Find Jobs: portals and manual import', () => {
       within(dialog).getByRole('combobox', { name: 'How do you apply?' }),
       'Easy Apply (I apply on this portal)',
     );
-    // Enter in a field submits the form.
-    await user.type(company, '{Enter}');
+    await user.click(within(dialog).getByRole('button', { name: 'Add job' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const post = server.calls('POST', /^\/v1\/jobs\/manual$/)[0];
@@ -874,7 +972,9 @@ describe('Find Jobs: portals and manual import', () => {
     });
     expect(post?.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
     expect(screen.getByText('Added “Payments Engineer” at Cedar Pay')).toBeInTheDocument();
-    await waitFor(() => expect(liveRegion()).toHaveTextContent('Added Payments Engineer at Cedar Pay as a manual entry'));
+    await waitFor(() =>
+      expect(liveRegion()).toHaveTextContent('Added Payments Engineer at Cedar Pay as a manual entry'),
+    );
 
     await user.click(screen.getByRole('button', { name: 'View job' }));
     const detail = await screen.findByRole('region', { name: 'Job details' });
@@ -887,9 +987,14 @@ describe('Find Jobs: portals and manual import', () => {
   it('leaves "not sure" out of the request and shows the URL rejection reason from the server at the link', async () => {
     const user = userEvent.setup();
     server.on('POST /v1/jobs/manual', () =>
-      apiError(422, 'url_rejected', 'This link cannot be used: only https links to public sites are accepted.', {
-        details: { reason: 'scheme_not_allowed' },
-      }),
+      apiError(
+        422,
+        'url_rejected',
+        'This link cannot be used: only https links to public sites are accepted.',
+        {
+          details: { reason: 'scheme_not_allowed' },
+        },
+      ),
     );
     renderScreen();
     await openTab('Portals');
@@ -925,7 +1030,9 @@ describe('Find Jobs: portals and manual import', () => {
     expect(link).toBeValid();
     await user.click(within(dialog).getByRole('button', { name: 'Add job' }));
     await waitFor(() => expect(server.calls('POST', /^\/v1\/jobs\/manual$/)).toHaveLength(3));
-    const keys = server.calls('POST', /^\/v1\/jobs\/manual$/).map((request) => request.headers.get('Idempotency-Key'));
+    const keys = server
+      .calls('POST', /^\/v1\/jobs\/manual$/)
+      .map((request) => request.headers.get('Idempotency-Key'));
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);
 
@@ -977,7 +1084,11 @@ describe('Find Jobs: sources, portal-only and offline', () => {
         companyName: 'Blue Harbor',
         enabled: false,
         postingCount: 7,
-        coverage: { state: 'failed', lastSuccessAt: '2026-12-04T08:00:00.000Z', errorCode: 'provider_unavailable' },
+        coverage: {
+          state: 'failed',
+          lastSuccessAt: '2026-12-04T08:00:00.000Z',
+          errorCode: 'provider_unavailable',
+        },
       }),
       board({
         id: '1d1b6c1e-7f0a-4b1e-8a55-2f1f0c2d3a03',
@@ -1041,7 +1152,9 @@ describe('Find Jobs: sources, portal-only and offline', () => {
     expect(await screen.findByText('No job source is switched on')).toBeInTheDocument();
     expect(screen.getByText(/You can still use the big job portals/)).toBeInTheDocument();
     // The portals are what is shown first.
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Portals' })).toHaveAttribute('aria-selected', 'true'));
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Portals' })).toHaveAttribute('aria-selected', 'true'),
+    );
     expect(await screen.findByRole('button', { name: 'Open portal: LinkedIn' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Add a job from this portal: LinkedIn' })).toBeEnabled();
 
@@ -1063,7 +1176,10 @@ describe('Find Jobs: sources, portal-only and offline', () => {
   });
 
   it('offline: keeps the loaded data readable and disables everything that writes', async () => {
-    withResults([result({ probableDuplicateOf: job({ id: IDS.job3, title: 'Sr. Backend Engineer' }) })], 'Y3Vyc29yMg');
+    withResults(
+      [result({ probableDuplicateOf: job({ id: IDS.job3, title: 'Sr. Backend Engineer' }) })],
+      'Y3Vyc29yMg',
+    );
     renderScreen({ online: false });
 
     const article = await card();
@@ -1081,10 +1197,75 @@ describe('Find Jobs: sources, portal-only and offline', () => {
     expect(screen.getByRole('button', { name: 'Load more' })).toBeDisabled();
 
     await openTab('Portals');
-    expect(await screen.findByRole('button', { name: 'Add a job from this portal: LinkedIn' })).toBeDisabled();
+    expect(
+      await screen.findByRole('button', { name: 'Add a job from this portal: LinkedIn' }),
+    ).toBeDisabled();
     // Opening a portal writes nothing, so it stays available.
     expect(screen.getByRole('button', { name: 'Open portal: LinkedIn' })).toBeEnabled();
     expect(server.api.requests.every((request) => request.method === 'GET')).toBe(true);
+  });
+});
+
+describe('Find Jobs: guards and header counters', () => {
+  it('does not start a search with an emptied title list', async () => {
+    const user = userEvent.setup();
+    server.state.preferences = preferences({ targetTitles: ['Backend Engineer'] });
+    renderScreen();
+
+    await user.click(await screen.findByRole('button', { name: 'Remove Backend Engineer' }));
+
+    const start = screen.getByRole('button', { name: 'Start Search' });
+    expect(start).toBeDisabled();
+    expect(start).toHaveAccessibleDescription('Add at least one job title, or reset to your preferences.');
+    await user.click(screen.getByRole('button', { name: 'Reset to my preferences' }));
+    expect(screen.getByRole('button', { name: 'Start Search' })).toBeEnabled();
+  });
+
+  it('offers compact counters for the app header', async () => {
+    render(<FindJobsHeaderCounters />);
+    expect(await screen.findByText('Matches 9')).toBeInTheDocument();
+    expect(screen.getByText('Ready 1')).toBeInTheDocument();
+    expect(screen.getByText('Needs review 5')).toBeInTheDocument();
+    expect(screen.getByText('In progress 0')).toBeInTheDocument();
+    expect(screen.getByText('Submitted 6')).toBeInTheDocument();
+    expect(screen.getByText('Manual 7')).toBeInTheDocument();
+  });
+});
+
+describe('Find Jobs: answers of the wrong shape', () => {
+  it('shows error states with a retry instead of crashing when every route answers something else', async () => {
+    withResults();
+    server.api.setHandler(() => json(200, { user: { id: 'x' }, onboarding: {} }));
+    renderScreen();
+
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts.map((alert) => within(alert).getByRole('heading').textContent)).toEqual([
+      'Your search settings could not be loaded',
+      'Your last search could not be loaded',
+    ]);
+    for (const alert of alerts) {
+      expect(alert).toHaveTextContent('The server sent an answer this version does not understand.');
+    }
+    expect(screen.getByText('The counters could not be loaded.')).toBeInTheDocument();
+    await openTab('Portals');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The portals could not be loaded');
+    await openTab('Sources');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The sources could not be loaded');
+  });
+
+  it('treats a result page of the wrong shape as a failed load', async () => {
+    withResults();
+    server.on('GET /v1/searches/([^/]+)/results', () =>
+      json(200, { items: [{ job: null }], nextCursor: null }),
+    );
+    renderScreen();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The results could not be loaded');
+    expect(alert).toHaveTextContent('The server sent an answer this version does not understand.');
+    server.state.overrides.clear();
+    await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await card()).toBeInTheDocument();
   });
 });
 

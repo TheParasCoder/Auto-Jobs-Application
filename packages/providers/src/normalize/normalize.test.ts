@@ -21,12 +21,17 @@ const environment = (overrides: Partial<ProviderEnvironment> = {}): ProviderEnvi
 const REAL = { origin: 'https://api.lever.co', hosts: ['api.lever.co', 'api.eu.lever.co'] };
 
 describe('isValidBoardToken', () => {
-  it.each(['acmenetworks', 'acme-networks', 'Acme_Networks.2', 'a', 'A1', 'umbrella-offline', 'a'.repeat(100)])(
-    'accepts %j',
-    (token) => {
-      expect(isValidBoardToken(token)).toBe(true);
-    },
-  );
+  it.each([
+    'acmenetworks',
+    'acme-networks',
+    'Acme_Networks.2',
+    'a',
+    'A1',
+    'umbrella-offline',
+    'a'.repeat(100),
+  ])('accepts %j', (token) => {
+    expect(isValidBoardToken(token)).toBe(true);
+  });
 
   it.each([
     '',
@@ -74,7 +79,11 @@ describe('resolveFeedEndpoint', () => {
       fixture: true,
     });
     expect(
-      resolveFeedEndpoint(environment({ env: 'staging', feedsBaseUrl: 'https://fixtures.example.org' }), 'ashby', REAL),
+      resolveFeedEndpoint(
+        environment({ env: 'staging', feedsBaseUrl: 'https://fixtures.example.org' }),
+        'ashby',
+        REAL,
+      ),
     ).toEqual({
       baseUrl: 'https://fixtures.example.org/ashby',
       hosts: ['fixtures.example.org'],
@@ -85,17 +94,23 @@ describe('resolveFeedEndpoint', () => {
 
   it('refuses fixture feeds in production', () => {
     const attempt = () =>
-      resolveFeedEndpoint(environment({ env: 'production', feedsBaseUrl: 'http://127.0.0.1:8790/feeds' }), 'lever', REAL);
+      resolveFeedEndpoint(
+        environment({ env: 'production', feedsBaseUrl: 'http://127.0.0.1:8790/feeds' }),
+        'lever',
+        REAL,
+      );
     expect(attempt).toThrow(AppError);
     expect(attempt).toThrow(/production/);
   });
 
-  it.each(['not a url', 'ftp://127.0.0.1/feeds', 'http://user:pw@127.0.0.1/feeds', 'http://127.0.0.1/feeds?x=1'])(
-    'refuses the malformed fixture address %j',
-    (feedsBaseUrl) => {
-      expect(() => resolveFeedEndpoint(environment({ feedsBaseUrl }), 'lever', REAL)).toThrow(AppError);
-    },
-  );
+  it.each([
+    'not a url',
+    'ftp://127.0.0.1/feeds',
+    'http://user:pw@127.0.0.1/feeds',
+    'http://127.0.0.1/feeds?x=1',
+  ])('refuses the malformed fixture address %j', (feedsBaseUrl) => {
+    expect(() => resolveFeedEndpoint(environment({ feedsBaseUrl }), 'lever', REAL)).toThrow(AppError);
+  });
 });
 
 describe('classifyRoute', () => {
@@ -236,7 +251,11 @@ describe('buildPosting', () => {
   });
 
   it('removes an unusable apply link instead of storing it, and then claims no route', () => {
-    for (const applyUrl of ['http://jobs.lever.co/globexsystems/job-1/apply', 'https://intranet/apply', null]) {
+    for (const applyUrl of [
+      'http://jobs.lever.co/globexsystems/job-1/apply',
+      'https://intranet/apply',
+      null,
+    ]) {
       const posting = buildPosting(draft({ applyUrl }));
       expect(posting?.applyUrl).toBeNull();
       expect(posting?.route).toEqual({
@@ -265,7 +284,9 @@ describe('buildPosting', () => {
 
   it('keeps the revision stable across timestamps and changes it with visible content', () => {
     const base = buildPosting(draft());
-    const later = buildPosting(draft({ publishedAt: new Date('2026-12-01T00:00:00Z'), updatedAt: new Date('2026-12-02T00:00:00Z') }));
+    const later = buildPosting(
+      draft({ publishedAt: new Date('2026-12-01T00:00:00Z'), updatedAt: new Date('2026-12-02T00:00:00Z') }),
+    );
     expect(later?.revision).toBe(base?.revision);
     const changes: Partial<PostingDraft>[] = [
       { title: 'Senior Network Administrator' },

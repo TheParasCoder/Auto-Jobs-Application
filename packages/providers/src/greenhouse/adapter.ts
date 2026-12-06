@@ -29,7 +29,9 @@ function metadataText(job: GreenhouseJob, field: RegExp): string | null {
     if (!field.test(entry.name)) continue;
     if (typeof entry.value === 'string' && entry.value.trim() !== '') return entry.value;
     if (Array.isArray(entry.value)) {
-      const first = entry.value.find((item): item is string => typeof item === 'string' && item.trim() !== '');
+      const first = entry.value.find(
+        (item): item is string => typeof item === 'string' && item.trim() !== '',
+      );
       if (first !== undefined) return first;
     }
   }

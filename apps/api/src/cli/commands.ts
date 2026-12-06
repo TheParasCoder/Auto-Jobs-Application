@@ -26,6 +26,10 @@ export const CLI_COMMANDS: readonly CliCommand[] = [
     'Record a provider grant for one tenant.',
     '--provider <id> --tenant <tenant> --capability <capability> [--expires <iso date>]',
   ),
-  notImplemented('grants:revoke', 'Revoke a provider grant.', '--provider <id> --tenant <tenant> --capability <capability>'),
+  notImplemented(
+    'grants:revoke',
+    'Revoke a provider grant.',
+    '--provider <id> --tenant <tenant> --capability <capability>',
+  ),
   notImplemented('kill-switch:set', 'Engage or release a kill switch.', '<global|provider:<id>> <on|off>'),
 ];

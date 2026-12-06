@@ -195,7 +195,14 @@ function SkillExperienceCard({
   };
 
   return (
-    <AnswerCard title={subject} subject={subject} record={record} optional disabled={disabled} buildInput={buildInput}>
+    <AnswerCard
+      title={subject}
+      subject={subject}
+      record={record}
+      optional
+      disabled={disabled}
+      buildInput={buildInput}
+    >
       <DurationFields subject={subject} draft={draft} onChange={setDraft} error={error} disabled={disabled} />
     </AnswerCard>
   );
@@ -221,8 +228,8 @@ export function SkillExperienceSection({
     <section className="jaa-stack jaa-stack--tight" aria-labelledby="jaa-pf-skill-experience">
       <h3 id="jaa-pf-skill-experience">Experience per skill (optional)</h3>
       <p className="jaa-hint">
-        A form that asks &quot;years of experience with X&quot; is only answered from the figure you save
-        for X here. Your total experience is never used instead.
+        A form that asks &quot;years of experience with X&quot; is only answered from the figure you save for
+        X here. Your total experience is never used instead.
       </p>
       {shownIds.map((skillId) => (
         <SkillExperienceCard
@@ -361,7 +368,7 @@ export function CompensationSection({
         disabled={disabled}
       />
       <CompensationEditor
-        key={`${country}:${record?.id ?? 'new'}`}
+        key={country}
         answerKey={answerKey}
         title={title}
         country={country}
@@ -394,7 +401,9 @@ export function NoticePeriodCard({
   disabled,
 }: EditorBase & { record: AnswerRecordOf<'notice_period'> | null }): ReactNode {
   const [state, setState] = useState<AnswerState>(record?.state ?? 'answered');
-  const [days, setDays] = useState(record?.value === null || record === null ? '' : String(record.value.days));
+  const [days, setDays] = useState(
+    record?.value === null || record === null ? '' : String(record.value.days),
+  );
   const [error, setError] = useState<string | undefined>();
 
   const buildInput = (common: AnswerCommon): AnswerInput | null => {
@@ -409,7 +418,13 @@ export function NoticePeriodCard({
   };
 
   return (
-    <AnswerCard title="Notice period" subject="notice period" record={record} disabled={disabled} buildInput={buildInput}>
+    <AnswerCard
+      title="Notice period"
+      subject="notice period"
+      record={record}
+      disabled={disabled}
+      buildInput={buildInput}
+    >
       <StateChoice subject="Notice period" value={state} onChange={setState} disabled={disabled} />
       {state === 'answered' ? (
         <Field
@@ -470,7 +485,13 @@ export function EarliestStartCard({
   };
 
   return (
-    <AnswerCard title="Earliest start" subject="earliest start" record={record} disabled={disabled} buildInput={buildInput}>
+    <AnswerCard
+      title="Earliest start"
+      subject="earliest start"
+      record={record}
+      disabled={disabled}
+      buildInput={buildInput}
+    >
       <StateChoice subject="Earliest start" value={state} onChange={setState} disabled={disabled} />
       {state === 'answered' ? (
         <>

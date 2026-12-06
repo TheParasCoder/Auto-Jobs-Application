@@ -64,7 +64,11 @@ export function installRequestGuards(app: FastifyInstance, ctx: AppContext, limi
       if (!allowedOrigins.has(origin) && !ownForm) throw new AppError('origin_not_allowed');
       return;
     }
-    if (config.security.requireOriginOnWrites && !SAFE_METHODS.has(request.method) && isApiPath(request.url)) {
+    if (
+      config.security.requireOriginOnWrites &&
+      !SAFE_METHODS.has(request.method) &&
+      isApiPath(request.url)
+    ) {
       throw new AppError('origin_not_allowed', 'This request must come from the extension.');
     }
   }

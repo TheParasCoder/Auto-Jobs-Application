@@ -102,7 +102,7 @@ export function ChipsInput({
           onKeyDown={onKeyDown}
         />
         <Button size="sm" onClick={add} disabled={disabled || text.trim() === ''}>
-          Add<span className="jaa-visually-hidden"> to {label}</span>
+          Add <span className="jaa-visually-hidden">to {label}</span>
         </Button>
       </div>
       {problem === null ? null : (

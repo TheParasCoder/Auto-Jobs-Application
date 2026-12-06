@@ -223,7 +223,9 @@ export function createFeedAdapter(spec: FeedSpec, options: FeedAdapterOptions = 
     displayName: spec.displayName,
     capabilities: ['discover'],
     hosts(environment) {
-      return [...new Set([endpointFor(environment, null).hosts, endpointFor(environment, 'eu').hosts].flat())];
+      return [
+        ...new Set([endpointFor(environment, null).hosts, endpointFor(environment, 'eu').hosts].flat()),
+      ];
     },
     async discover(ctx, board) {
       // Throws in production with fixture feeds configured: that is a deployment error, not a board error.
@@ -247,7 +249,11 @@ export function createFeedAdapter(spec: FeedSpec, options: FeedAdapterOptions = 
       });
       const durationMs = ctx.clock.now().getTime() - startedAt;
       if (result.status === 'ok') {
-        log.info('feed discover ok', { postings: result.postings.length, skipped: result.skipped, durationMs });
+        log.info('feed discover ok', {
+          postings: result.postings.length,
+          skipped: result.skipped,
+          durationMs,
+        });
       } else if (result.status === 'not_modified') {
         log.info('feed discover not modified', { durationMs });
       } else {

@@ -225,7 +225,12 @@ export function startWorker(ctx: AppContext, options: WorkerOptions): WorkerHand
   const looping = loop().catch((error: unknown) => {
     log.error('worker loop ended unexpectedly', { code: failureCode(error) });
   });
-  log.info('worker started', { concurrency, pollMs, leaseMs, kinds: kinds === undefined ? 'all' : kinds.join(',') });
+  log.info('worker started', {
+    concurrency,
+    pollMs,
+    leaseMs,
+    kinds: kinds === undefined ? 'all' : kinds.join(','),
+  });
 
   async function shutdown(): Promise<void> {
     stopping = true;

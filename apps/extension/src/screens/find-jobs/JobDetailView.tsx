@@ -18,6 +18,7 @@ import { setQueryData } from '../../state/query';
 import { useShell } from '../../state/shell';
 import { JobActionBar } from './JobActionBar';
 import { JobStatusBadge, MatchSummary, RouteBadge, SourceBadge } from './JobBadges';
+import { checked, isJobDetail } from './shape';
 import { EMPLOYMENT_TYPE_LABEL, formatCompensation, MATCH_CLASS_LABEL, WORK_MODE_LABEL } from './labels';
 
 export interface JobDetailViewProps {
@@ -86,7 +87,7 @@ export function JobDetailView({
   onJobChanged,
 }: JobDetailViewProps): ReactNode {
   const { online } = useShell();
-  const query = useApiQuery('jobGet', { params: { jobId } });
+  const query = checked(useApiQuery('jobGet', { params: { jobId } }), isJobDetail);
   // An application created from this view, until the job is loaded again.
   const [created, setCreated] = useState<ApplicationRef | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);

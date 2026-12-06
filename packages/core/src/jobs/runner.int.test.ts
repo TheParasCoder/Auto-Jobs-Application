@@ -97,7 +97,13 @@ describe('job runner', () => {
     const { id } = await t.ctx.queue.enqueue(t.ctx.db, { kind: 'cv.process', payload: { cvAssetId } });
     const seen: unknown[] = [];
     const handler: JobHandler = async (ctx, payload, meta) => {
-      seen.push({ sameCtx: ctx === t.ctx, payload, jobId: meta.jobId, attempt: meta.attempt, max: meta.maxAttempts });
+      seen.push({
+        sameCtx: ctx === t.ctx,
+        payload,
+        jobId: meta.jobId,
+        attempt: meta.attempt,
+        max: meta.maxAttempts,
+      });
       expect(meta.signal.aborted).toBe(false);
     };
     expect(await runOneJob(t.ctx, { handlers: { 'cv.process': handler } })).toBe(true);
@@ -119,7 +125,12 @@ describe('job runner', () => {
 
     expect(await runJobsUntilIdle(t.ctx, options)).toBe(1);
     let row = await jobRow(id);
-    expect(row).toMatchObject({ status: 'queued', attempts: 1, lastError: 'source_unavailable', lockedBy: null });
+    expect(row).toMatchObject({
+      status: 'queued',
+      attempts: 1,
+      lastError: 'source_unavailable',
+      lockedBy: null,
+    });
     expect(row.runAt.getTime() - t.clock.now().getTime()).toBe(JOB_BACKOFF.baseMs);
 
     // Not due yet: nothing runs until the clock reaches run_at.
@@ -140,8 +151,12 @@ describe('job runner', () => {
     expect(backoffDelayMs(1, () => 0.5)).toBe(JOB_BACKOFF.baseMs);
     expect(backoffDelayMs(3, () => 0.5)).toBe(JOB_BACKOFF.baseMs * 4);
     expect(backoffDelayMs(1, () => 0)).toBe(JOB_BACKOFF.baseMs * (1 - JOB_BACKOFF.jitter));
-    expect(backoffDelayMs(1, () => 0.999999)).toBeLessThanOrEqual(JOB_BACKOFF.baseMs * (1 + JOB_BACKOFF.jitter));
-    expect(backoffDelayMs(50, () => 0.999999)).toBeLessThanOrEqual(JOB_BACKOFF.maxMs * (1 + JOB_BACKOFF.jitter));
+    expect(backoffDelayMs(1, () => 0.999999)).toBeLessThanOrEqual(
+      JOB_BACKOFF.baseMs * (1 + JOB_BACKOFF.jitter),
+    );
+    expect(backoffDelayMs(50, () => 0.999999)).toBeLessThanOrEqual(
+      JOB_BACKOFF.maxMs * (1 + JOB_BACKOFF.jitter),
+    );
     expect(backoffDelayMs(50, () => 0.5)).toBe(JOB_BACKOFF.maxMs);
   });
 
@@ -166,7 +181,7 @@ describe('job runner', () => {
     // Written behind the queue wrapper's back, as an older release or an operator could.
     await t.ctx.db
       .update(jobs)
-      .set({ kind: 'cv.process', payload: { cvAssetId: 'nope' } as never })
+      .set({ kind: 'cv.process', payload: { cvAssetId: 'nope' } })
       .where(eq(jobs.id, id));
     let called = false;
     const handler: JobHandler = async () => {
@@ -174,7 +189,11 @@ describe('job runner', () => {
     };
     expect(await runOneJob(t.ctx, { handlers: { 'cv.process': handler } })).toBe(true);
     expect(called).toBe(false);
-    expect(await jobRow(id)).toMatchObject({ status: 'dead', attempts: 1, lastError: JOB_ERROR.invalidPayload });
+    expect(await jobRow(id)).toMatchObject({
+      status: 'dead',
+      attempts: 1,
+      lastError: JOB_ERROR.invalidPayload,
+    });
   });
 
   it('does not retry an error that cannot get better', async () => {
@@ -228,7 +247,12 @@ describe('job runner', () => {
 
   it('re-claims a job whose lease expired and ignores the late result of the first worker', async () => {
     const { id } = await enqueueSweep();
-    const [first] = await claim(t.ctx.db, { workerId: 'crashed', now: t.clock.now(), limit: 1, leaseMs: 30_000 });
+    const [first] = await claim(t.ctx.db, {
+      workerId: 'crashed',
+      now: t.clock.now(),
+      limit: 1,
+      leaseMs: 30_000,
+    });
     if (first === undefined) throw new Error('nothing claimed');
 
     // While the lease is valid nobody else gets the job.
@@ -240,7 +264,9 @@ describe('job runner', () => {
     const handler: JobHandler = async (_ctx, _payload, meta) => {
       attempts.push(meta.attempt);
     };
-    expect(await runOneJob(t.ctx, { handlers: { 'maintenance.sweep': handler }, workerId: 'second' })).toBe(true);
+    expect(await runOneJob(t.ctx, { handlers: { 'maintenance.sweep': handler }, workerId: 'second' })).toBe(
+      true,
+    );
     expect(attempts).toEqual([2]);
     expect(await jobRow(id)).toMatchObject({ status: 'succeeded', attempts: 2 });
 
@@ -299,8 +325,8 @@ describe('job runner', () => {
   it('fails loudly instead of looping forever', async () => {
     await enqueueSweep();
     const handler: JobHandler = async (ctx) => ({ retryAt: ctx.clock.now() });
-    await expect(runJobsUntilIdle(t.ctx, { handlers: { 'maintenance.sweep': handler }, max: 5 })).rejects.toThrow(
-      /still busy/,
-    );
+    await expect(
+      runJobsUntilIdle(t.ctx, { handlers: { 'maintenance.sweep': handler }, max: 5 }),
+    ).rejects.toThrow(/still busy/);
   });
 });

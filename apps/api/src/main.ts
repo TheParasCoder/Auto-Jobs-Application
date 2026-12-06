@@ -24,7 +24,9 @@ function loadConfigOrExit(): AppConfig {
 
 async function main(): Promise<void> {
   const config = loadConfigOrExit();
-  const { ctx, close } = await createAppContext(config);
+  const created = await createAppContext(config);
+  const ctx = created.ctx;
+  const close = (): Promise<void> => created.close();
   const log = ctx.logger.child({ service: 'api' });
   const app = buildApp(ctx);
 
@@ -53,7 +55,11 @@ async function main(): Promise<void> {
     await close().catch(() => undefined);
     process.exit(1);
   }
-  log.info('api listening', { port: config.server.port, env: config.env, build: process.env['GIT_SHA'] ?? 'dev' });
+  log.info('api listening', {
+    port: config.server.port,
+    env: config.env,
+    build: process.env['GIT_SHA'] ?? 'dev',
+  });
 }
 
 function errorName(error: unknown): string {

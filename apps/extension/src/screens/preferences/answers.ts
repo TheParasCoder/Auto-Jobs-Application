@@ -208,16 +208,12 @@ export function parseMoneyDraft(
     if (max === null) errors.max = 'Enter the highest amount as a number.';
     if (min !== null && max !== null && min > max) errors.max = 'The highest amount is below the lowest.';
   }
-  if (!CURRENCY_CODE.test(draft.currency)) errors.currency = 'Enter the three-letter currency code, e.g. AED.';
+  if (!CURRENCY_CODE.test(draft.currency))
+    errors.currency = 'Enter the three-letter currency code, e.g. AED.';
   if (draft.period === '') errors.period = 'Choose the pay period.';
   if (draft.basis === '') errors.basis = 'Choose gross or net.';
   if (draft.component === '') errors.component = 'Choose base pay or total package.';
-  if (
-    Object.keys(errors).length > 0 ||
-    draft.period === '' ||
-    draft.basis === '' ||
-    draft.component === ''
-  ) {
+  if (Object.keys(errors).length > 0 || draft.period === '' || draft.basis === '' || draft.component === '') {
     return { ok: false, errors };
   }
   const units = {

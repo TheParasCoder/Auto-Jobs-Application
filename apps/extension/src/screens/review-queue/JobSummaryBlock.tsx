@@ -13,13 +13,12 @@ import {
 /** How the application is made, with where that knowledge comes from. Text, not colour, carries it. */
 export function RouteBadge({ route }: { route: JobSummary['route'] }): ReactNode {
   return (
-    <Badge
-      tone={ROUTE_TONE[route.type]}
-      title={route.evidence.detail === '' ? undefined : route.evidence.detail}
-    >
-      {ROUTE_LABEL[route.type]}
-      <span className="jaa-rq-badge-note"> ({ROUTE_EVIDENCE_LABEL[route.evidence.source]})</span>
-    </Badge>
+    <>
+      <Badge tone={ROUTE_TONE[route.type]}>{ROUTE_LABEL[route.type]}</Badge>
+      <span className="jaa-muted" title={route.evidence.detail === '' ? undefined : route.evidence.detail}>
+        Evidence: {ROUTE_EVIDENCE_LABEL[route.evidence.source]}
+      </span>
+    </>
   );
 }
 

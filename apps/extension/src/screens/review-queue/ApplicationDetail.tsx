@@ -474,7 +474,7 @@ export function ApplicationDetailView({
   );
 
   return (
-    <div className="jaa-stack">
+    <div className="jaa-stack jaa-rq-screen">
       <div className="jaa-row">
         <Button variant="ghost" size="sm" onClick={onBack}>
           <span aria-hidden="true">← </span>Back to the queue

@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MatchClass, RouteFilter, SearchResult } from '@jaa/contracts';
 import { api } from '../../lib/api-client';
+import { isResultsPage, malformedAnswer } from './shape';
 
 export const RESULTS_PAGE_SIZE = 20;
 
@@ -47,6 +48,12 @@ const pageQuery = (input: ResultsInput, cursor: string | null) => ({
   ...(cursor === null ? {} : { cursor }),
 });
 
+/** An answer of the wrong shape is a failed load, not something to render. */
+function validPage<T>(page: T): T {
+  if (!isResultsPage(page)) throw malformedAnswer();
+  return page;
+}
+
 export function useResults(input: ResultsInput | null): Results {
   const key = input === null ? null : `${input.runId}|${input.route}|${input.classification ?? 'any'}`;
   const [state, setState] = useState<Loaded>(EMPTY);
@@ -71,6 +78,7 @@ export function useResults(input: ResultsInput | null): Results {
         query: pageQuery(current, null),
         signal: controller.signal,
       })
+      .then(validPage)
       .then(
         (page) => {
           if (controller.signal.aborted) return;
@@ -100,6 +108,7 @@ export function useResults(input: ResultsInput | null): Results {
     setMore({ key, pending: true, error: undefined });
     return api
       .call('searchResults', { params: { runId: request.runId }, query: pageQuery(request, nextCursor) })
+      .then(validPage)
       .then(
         (page) => {
           setState((previous) => {

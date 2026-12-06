@@ -5,7 +5,8 @@ export class Semaphore {
   readonly #waiting: { grant: (acquired: boolean) => void }[] = [];
 
   constructor(max: number) {
-    if (!Number.isInteger(max) || max < 1) throw new RangeError('maxConcurrent must be an integer of at least 1');
+    if (!Number.isInteger(max) || max < 1)
+      throw new RangeError('maxConcurrent must be an integer of at least 1');
     this.#max = max;
   }
 

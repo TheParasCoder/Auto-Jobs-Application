@@ -20,7 +20,8 @@ export interface ItemSpec<T> {
 }
 
 const text = (form: ItemForm, key: string): string => (form[key] ?? '').trim();
-const optional = (form: ItemForm, key: string): string | null => (text(form, key) === '' ? null : text(form, key));
+const optional = (form: ItemForm, key: string): string | null =>
+  text(form, key) === '' ? null : text(form, key);
 const present = (parts: readonly (string | null)[]): string[] =>
   parts.filter((part): part is string => part !== null && part !== '');
 
@@ -129,7 +130,9 @@ export const CERTIFICATION_SPEC: ItemSpec<ProfileCertification> = {
   }),
   summarize: (item) => ({
     title: item.name,
-    lines: present([present([item.issuer, item.date === null ? null : formatYearMonth(item.date)]).join(' · ')]),
+    lines: present([
+      present([item.issuer, item.date === null ? null : formatYearMonth(item.date)]).join(' · '),
+    ]),
   }),
 };
 
@@ -168,7 +171,9 @@ export const LINK_SPEC: ItemSpec<ProfileLink> = {
   toForm: (item) => ({ kind: item?.kind ?? 'other', url: item?.url ?? '' }),
   fromForm: (form, base) => ({
     ...(base === null ? userMeta('link') : editedMeta(base)),
-    kind: (LINK_KINDS as readonly string[]).includes(text(form, 'kind')) ? (text(form, 'kind') as LinkKind) : 'other',
+    kind: (LINK_KINDS as readonly string[]).includes(text(form, 'kind'))
+      ? (text(form, 'kind') as LinkKind)
+      : 'other',
     url: text(form, 'url'),
   }),
   // Shown as text: the panel never turns profile content into a clickable link.

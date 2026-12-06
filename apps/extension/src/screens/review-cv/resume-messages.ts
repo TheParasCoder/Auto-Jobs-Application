@@ -71,7 +71,10 @@ export function resumeMessage(resume: Pick<Resume, 'status' | 'statusReason' | '
 }
 
 /** Checks a chosen file before any byte is sent. Returns a message, or null when it may be uploaded. */
-export function checkFileBeforeUpload(file: { name: string; size: number }, maxBytes = MAX_CV_BYTES): string | null {
+export function checkFileBeforeUpload(
+  file: { name: string; size: number },
+  maxBytes = MAX_CV_BYTES,
+): string | null {
   const name = file.name.toLowerCase();
   if (!ACCEPTED_EXTENSIONS.some((extension) => name.endsWith(extension))) {
     return 'Only PDF and DOCX files can be uploaded. Save your CV as a PDF or DOCX file and choose that.';

@@ -1,0 +1,333 @@
+// @vitest-environment jsdom
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Application } from '@jaa/contracts';
+import { apiError, json } from '../../../test/fake-api';
+import { clearQueryCache } from '../../state/query';
+import { peekQueueFocus, takeQueueFocus } from '../find-jobs/queue-handoff';
+import {
+  createBackend,
+  IDS,
+  makeAppEvent,
+  makeApplication,
+  makeJob,
+  makeMe,
+  makeReceipt,
+  page,
+  renderInShell,
+  signIn,
+  type Backend,
+} from '../review-queue/testing/harness';
+import { filterFromValue, HistoryScreen } from '.';
+
+let backend: Backend;
+
+const confirmed = (): Application =>
+  makeApplication({
+    status: 'submitted',
+    bucket: 'confirmed_submitted',
+    mode: 'auto',
+    submittedAt: '2026-12-02T10:00:00.000Z',
+  });
+const manual = (): Application =>
+  makeApplication({
+    id: IDS.app2,
+    jobId: IDS.job2,
+    job: makeJob({ id: IDS.job2, title: 'Platform Engineer', company: 'Fabrikam' }),
+    status: 'submitted_manual',
+    bucket: 'manually_reported',
+    manualReportedAt: '2026-12-03T08:00:00.000Z',
+  });
+const skipped = (): Application =>
+  makeApplication({
+    id: IDS.app3,
+    jobId: IDS.job3,
+    job: makeJob({ id: IDS.job3, title: 'Data Engineer', company: 'Tailspin' }),
+    status: 'skipped',
+    bucket: null,
+  });
+
+beforeEach(async () => {
+  await signIn();
+  backend = createBackend();
+  backend.on('GET', '/v1/applications', page([confirmed(), manual(), skipped()]));
+});
+afterEach(() => {
+  clearQueryCache();
+  takeQueueFocus();
+});
+
+const item = (title: string): HTMLElement => {
+  const element = screen.getByRole('heading', { level: 3, name: title }).closest('li');
+  if (element === null) throw new Error(`No history item for ${title}`);
+  return element;
+};
+
+describe('History screen', () => {
+  it('shows a loading state, then every application with exactly one current status', async () => {
+    renderInShell(<HistoryScreen />, { screen: 'history' });
+
+    expect(screen.getByRole('status', { busy: true })).toHaveTextContent('Loading your applications');
+    const list = await screen.findByRole('list', { name: 'Applications' });
+    expect(within(list).getAllByRole('heading', { level: 3 })).toHaveLength(3);
+
+    for (const [title, status] of [
+      ['Backend Engineer', 'Confirmed submitted'],
+      ['Platform Engineer', 'Submitted manually (your report)'],
+      ['Data Engineer', 'Skipped'],
+    ] as const) {
+      const badges = item(title).querySelectorAll('.jaa-badge');
+      const statusBadges = [...badges].filter((badge) =>
+        badge.closest('p')?.textContent?.startsWith('Status:'),
+      );
+      expect(statusBadges).toHaveLength(1);
+      expect(statusBadges[0]).toHaveTextContent(status);
+    }
+    expect(backend.calls('GET', '/v1/applications')[0]!.url.searchParams.get('bucket')).toBeNull();
+  });
+
+  it('keeps a confirmed submission and a manual report apart in words and in appearance', async () => {
+    renderInShell(<HistoryScreen />, { screen: 'history' });
+    await screen.findByRole('list', { name: 'Applications' });
+
+    const sent = item('Backend Engineer');
+    const reported = item('Platform Engineer');
+
+    expect(sent).toHaveTextContent('Confirmed by the employer’s system');
+    expect(sent).toHaveTextContent('A receipt is stored.');
+    expect(sent).not.toHaveTextContent('your report');
+    expect(reported).toHaveTextContent('Submitted manually (your report)');
+    expect(reported).toHaveTextContent('Not confirmed by the employer.');
+    expect(reported).not.toHaveTextContent('Confirmed submitted');
+
+    expect(sent).toHaveClass('jaa-hist-item--confirmed');
+    expect(sent).not.toHaveClass('jaa-hist-item--manual');
+    expect(reported).toHaveClass('jaa-hist-item--manual');
+    expect(reported).not.toHaveClass('jaa-hist-item--confirmed');
+    // Different badge tone and glyph as well, so the difference does not rest on one cue.
+    expect(sent.querySelectorAll('.jaa-badge--success')).toHaveLength(1);
+    expect(sent.querySelector('.jaa-badge--success')).toHaveTextContent('Confirmed submitted');
+    expect(reported.querySelector('.jaa-badge--success')).toBeNull();
+
+    expect(
+      within(sent).getByRole('button', { name: 'Receipt and timeline: Backend Engineer' }),
+    ).toBeInTheDocument();
+    expect(within(reported).getByRole('button', { name: 'Timeline: Platform Engineer' })).toBeInTheDocument();
+    expect(item('Data Engineer')).not.toHaveClass('jaa-hist-item--confirmed', 'jaa-hist-item--manual');
+  });
+
+  it('filters by bucket through the list route', async () => {
+    const user = userEvent.setup();
+    renderInShell(<HistoryScreen />, { screen: 'history' });
+    await screen.findByRole('list', { name: 'Applications' });
+    backend.on('GET', '/v1/applications', (request) =>
+      json(200, page(request.url.searchParams.get('bucket') === 'confirmed_submitted' ? [confirmed()] : [])),
+    );
+
+    const filter = screen.getByRole('combobox', { name: 'Show' });
+    expect(
+      within(filter)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual([
+      'All applications',
+      'Needs review',
+      'Ready',
+      'In progress',
+      'Confirmed submitted',
+      'Submitted manually (your report)',
+      'Saved, not prepared yet',
+      'Skipped',
+      'Failed',
+    ]);
+    await user.selectOptions(filter, 'Confirmed submitted');
+
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1));
+    expect(
+      backend
+        .calls('GET', '/v1/applications')
+        .some((call) => call.url.searchParams.get('bucket') === 'confirmed_submitted'),
+    ).toBe(true);
+
+    await user.selectOptions(filter, 'Skipped');
+    expect(
+      await screen.findByRole('heading', { name: 'No applications with this status' }),
+    ).toBeInTheDocument();
+    expect(
+      backend
+        .calls('GET', '/v1/applications')
+        .some((call) => call.url.searchParams.get('status') === 'skipped'),
+    ).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Show all applications' }));
+    expect(filter).toHaveValue('all');
+  });
+
+  it('maps filter values to list queries', () => {
+    expect(filterFromValue('all')).toEqual({});
+    expect(filterFromValue('bucket:manually_reported')).toEqual({ bucket: 'manually_reported' });
+    expect(filterFromValue('status:failed_final')).toEqual({ status: 'failed_final' });
+    expect(filterFromValue('bucket:nonsense')).toEqual({});
+  });
+
+  it('opens the receipt and the event timeline of one application from the keyboard', async () => {
+    const user = userEvent.setup();
+    const events = `/v1/applications/${IDS.app1}/events`;
+    backend.on('GET', events, {
+      items: [
+        makeAppEvent(1, { type: 'draft_prepared', toStatus: 'draft_ready' }),
+        makeAppEvent(2, { type: 'attempt_accepted', fromStatus: 'submitting', toStatus: 'submitted' }),
+        makeAppEvent(3, { type: 'receipt_stored' }),
+      ],
+      nextAfter: 3,
+    });
+    backend.on('GET', `/v1/applications/${IDS.app1}/receipt`, makeReceipt({ reconciled: true }));
+    backend.on('GET', '/v1/policy', {
+      env: 'test',
+      submissionsEnabled: true,
+      killSwitch: { global: false, providers: [] },
+      providers: [{ id: 'greenhouse', displayName: 'Greenhouse', tenants: [] }],
+    });
+    renderInShell(<HistoryScreen />, { screen: 'history' });
+    await screen.findByRole('list', { name: 'Applications' });
+    expect(backend.calls('GET', events)).toHaveLength(0);
+
+    const toggle = screen.getByRole('button', { name: 'Receipt and timeline: Backend Engineer' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    toggle.focus();
+    await user.keyboard(' ');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    const timeline = await screen.findByRole('list', { name: 'Timeline, oldest first' });
+    expect(
+      within(timeline)
+        .getAllByRole('listitem')
+        .map((entry) => entry.firstChild?.textContent),
+    ).toEqual(['Application prepared', 'Accepted by the employer', 'Receipt stored']);
+    expect(
+      within(timeline).getByText('Sending, awaiting confirmation → Confirmed submitted'),
+    ).toBeInTheDocument();
+    expect(backend.calls('GET', events)[0]!.url.searchParams.get('after')).toBe('0');
+
+    const receipt = await screen.findByLabelText('Receipt details');
+    expect(receipt).toHaveTextContent('RCPT-2026-000123');
+    expect(receipt).toHaveTextContent('Found by a later check');
+    expect(receipt).toHaveTextContent('northwind');
+    expect(await within(receipt).findByText('Greenhouse')).toBeInTheDocument();
+
+    await user.keyboard('{Enter}');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('list', { name: 'Timeline, oldest first' })).toBeNull();
+  });
+
+  it('shows the server message when a timeline cannot be loaded', async () => {
+    const user = userEvent.setup();
+    backend.on('GET', `/v1/applications/${IDS.app2}/events`, () =>
+      apiError(404, 'not_found', 'This application no longer exists.'),
+    );
+    renderInShell(<HistoryScreen />, { screen: 'history' });
+    await screen.findByRole('list', { name: 'Applications' });
+
+    await user.click(screen.getByRole('button', { name: 'Timeline: Platform Engineer' }));
+
+    expect(await within(item('Platform Engineer')).findByRole('alert')).toHaveTextContent(
+      'This application no longer exists.',
+    );
+    // A manual report has no receipt to ask for.
+    expect(backend.calls('GET', /\/receipt$/)).toHaveLength(0);
+  });
+
+  it('pages with the cursor', async () => {
+    const user = userEvent.setup();
+    backend.on('GET', '/v1/applications', (request) =>
+      request.url.searchParams.get('cursor') === 'cGFnZTI'
+        ? json(200, page([skipped()]))
+        : json(200, page([confirmed(), manual()], 'cGFnZTI')),
+    );
+    renderInShell(<HistoryScreen />, { screen: 'history' });
+    await screen.findByRole('list', { name: 'Applications' });
+    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(2);
+
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(3));
+    const calls = backend.calls('GET', '/v1/applications');
+    expect(calls.at(-1)!.url.searchParams.get('cursor')).toBe('cGFnZTI');
+    expect(calls.at(-1)!.url.searchParams.get('limit')).toBe('25');
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    expect(screen.getByText('End of the list.')).toBeInTheDocument();
+  });
+
+  it('shows the empty and the error state', async () => {
+    const user = userEvent.setup();
+    backend.on('GET', '/v1/applications', page([]));
+    const first = renderInShell(<HistoryScreen />, { screen: 'history' });
+    expect(await screen.findByRole('heading', { name: 'No applications yet' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Go to Find Jobs' }));
+    expect(first.navigate).toHaveBeenCalledWith('find-jobs');
+    first.unmount();
+    clearQueryCache();
+
+    backend.on('GET', '/v1/applications', () => apiError(500, 'internal_error', 'History is unavailable.'));
+    renderInShell(<HistoryScreen />, { screen: 'history' });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('History is unavailable.');
+    backend.on('GET', '/v1/applications', page([confirmed()]));
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('list', { name: 'Applications' })).toBeInTheDocument();
+  });
+
+  it('restores a skipped job, and not while offline', async () => {
+    const user = userEvent.setup();
+    const path = `/v1/applications/${IDS.app3}/restore`;
+    backend.on('POST', path, makeApplication({ id: IDS.app3, status: 'shortlisted', bucket: null }));
+    const view = renderInShell(<HistoryScreen />, { screen: 'history' });
+    await screen.findByRole('list', { name: 'Applications' });
+
+    view.setOnline(false);
+    expect(screen.getByRole('button', { name: 'Restore: Data Engineer' })).toBeDisabled();
+    // Reading stays possible offline.
+    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(3);
+    view.setOnline(true);
+
+    backend.on('GET', '/v1/applications', page([confirmed(), manual()]));
+    await user.click(screen.getByRole('button', { name: 'Restore: Data Engineer' }));
+
+    await waitFor(() => expect(backend.calls('POST', path)).toHaveLength(1));
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(2));
+  });
+
+  it('shows the refusal of a restore with the server message', async () => {
+    const user = userEvent.setup();
+    backend.on('POST', `/v1/applications/${IDS.app3}/restore`, () =>
+      apiError(409, 'invalid_transition', 'This job can no longer be restored.'),
+    );
+    renderInShell(<HistoryScreen />, { screen: 'history' });
+    await screen.findByRole('list', { name: 'Applications' });
+
+    await user.click(screen.getByRole('button', { name: 'Restore: Data Engineer' }));
+    expect(await screen.findByText('This job can no longer be restored.')).toBeInTheDocument();
+  });
+
+  it('hands an unfinished application over to the Review Queue', async () => {
+    const user = userEvent.setup();
+    backend.on('GET', '/v1/applications', page([makeApplication(), confirmed()].slice(0, 1)));
+    const view = renderInShell(<HistoryScreen />, { screen: 'history' });
+    await screen.findByRole('list', { name: 'Applications' });
+
+    await user.click(screen.getByRole('button', { name: 'Open in Review Queue: Backend Engineer' }));
+
+    expect(peekQueueFocus()).toBe(IDS.app1);
+    expect(view.navigate).toHaveBeenCalledWith('review-queue');
+  });
+
+  it('does not offer the Review Queue for finished applications or before onboarding is complete', async () => {
+    backend.on('GET', '/v1/applications', page([makeApplication(), confirmed(), manual()]));
+    const me = makeMe();
+    me.onboarding = { ...me.onboarding, questionnaireComplete: false, complete: false };
+    renderInShell(<HistoryScreen />, { screen: 'history', me });
+    await screen.findByRole('list', { name: 'Applications' });
+
+    expect(screen.queryByRole('button', { name: /Open in Review Queue/ })).toBeNull();
+  });
+});

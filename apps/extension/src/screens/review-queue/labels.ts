@@ -64,9 +64,10 @@ export const ROUTE_EVIDENCE_LABEL: Readonly<Record<RouteEvidenceSource, string>>
   none: 'no evidence',
 };
 
+/** The green tick is kept for things an employer's system confirmed; a route never gets it. */
 export const ROUTE_TONE: Readonly<Record<RouteType, Tone>> = {
-  native: 'success',
-  external: 'info',
+  native: 'info',
+  external: 'neutral',
   unknown: 'neutral',
 };
 

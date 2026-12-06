@@ -43,7 +43,9 @@ export function UploadCard({ inputId, disabled, onUploaded }: UploadCardProps): 
   const busy = attempts.some((attempt) => attempt.state === 'uploading');
 
   const update = (id: number, patch: Partial<Attempt>): void =>
-    setAttempts((current) => current.map((attempt) => (attempt.id === id ? { ...attempt, ...patch } : attempt)));
+    setAttempts((current) =>
+      current.map((attempt) => (attempt.id === id ? { ...attempt, ...patch } : attempt)),
+    );
 
   const uploadAll = async (files: readonly File[]): Promise<void> => {
     if (disabled || files.length === 0) return;
@@ -60,7 +62,10 @@ export function UploadCard({ inputId, disabled, onUploaded }: UploadCardProps): 
     });
     setAttempts((current) => [...batch.map((entry) => entry.attempt), ...current].slice(0, 8));
     const refused = batch.filter((entry) => entry.attempt.state === 'refused');
-    if (refused.length > 0) announce(`${refused.length === 1 ? 'A file was' : 'Some files were'} not uploaded. See the upload list.`);
+    if (refused.length > 0)
+      announce(
+        `${refused.length === 1 ? 'A file was' : 'Some files were'} not uploaded. See the upload list.`,
+      );
 
     for (const { file, attempt } of batch) {
       if (attempt.state !== 'uploading') continue;
@@ -113,7 +118,8 @@ export function UploadCard({ inputId, disabled, onUploaded }: UploadCardProps): 
           className="jaa-rc-file"
           type="file"
           accept={ACCEPT_ATTRIBUTE}
-          disabled={disabled || busy}
+          disabled={disabled}
+          aria-busy={busy || undefined}
           aria-describedby={`${inputId}-hint`}
           onChange={(event) => {
             const files = [...(event.target.files ?? [])];
@@ -128,7 +134,9 @@ export function UploadCard({ inputId, disabled, onUploaded }: UploadCardProps): 
           </p>
         ) : null}
       </div>
-      {disabled ? <p className="jaa-hint">You are offline. Uploading works again when you reconnect.</p> : null}
+      {disabled ? (
+        <p className="jaa-hint">You are offline. Uploading works again when you reconnect.</p>
+      ) : null}
       <p className="jaa-hint">Uploading does not change which CV is used: you choose that below.</p>
       {attempts.length === 0 ? null : (
         <ul className="jaa-rc-list" aria-label="Uploads from this visit">

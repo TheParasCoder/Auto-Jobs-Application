@@ -2,8 +2,6 @@
 // policy that would refuse them anyway. Every dynamic value goes through escapeHtml.
 import { createHash } from 'node:crypto';
 
-import type { AppConfig } from '@jaa/platform';
-
 const PAGE_CSS = [
   'body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;padding:2rem;background:#f6f7f9;color:#1c2330}',
   'main{max-width:28rem;margin:10vh auto;padding:1.5rem 1.75rem;background:#fff;border:1px solid #d9dee7;border-radius:8px}',
@@ -27,28 +25,19 @@ export const ERROR_PAGE_CSP = [
 export const API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 /**
- * Policy of the sign-in form page rendered by the auth service. Still no scripts. Inline styles are
- * allowed (the page is ours and every value in it is escaped). The form posts to this origin and is
- * then redirected to the extension: Chrome applies `form-action` to that redirect as well, so the
- * configured extension redirect origins are listed.
+ * Policy of the sign-in form page rendered by the auth service. Still no scripts and nothing loaded;
+ * inline styles are allowed (the page is ours and every value in it is escaped).
+ *
+ * There is deliberately NO `form-action` here: the form posts to this origin and the answer is a
+ * redirect to the extension (`https://<id>.chromiumapp.org/...`), and Chrome applies `form-action`
+ * to that redirect as well. A directive that is even slightly off would silently break sign-in.
  */
-export function signInPageCsp(config: AppConfig): string {
-  const redirectOrigins = new Set<string>();
-  for (const redirect of config.auth.allowedExtensionRedirects) {
-    try {
-      redirectOrigins.add(new URL(redirect).origin);
-    } catch {
-      // Config validation already rejects malformed redirects; a bad entry simply grants nothing.
-    }
-  }
-  return [
-    "default-src 'none'",
-    "style-src 'unsafe-inline'",
-    ["form-action 'self'", ...redirectOrigins].join(' '),
-    "frame-ancestors 'none'",
-    "base-uri 'none'",
-  ].join('; ');
-}
+export const SIGN_IN_PAGE_CSP = [
+  "default-src 'none'",
+  "style-src 'unsafe-inline'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+].join('; ');
 
 const HTML_ESCAPES: Readonly<Record<string, string>> = {
   '&': '&amp;',

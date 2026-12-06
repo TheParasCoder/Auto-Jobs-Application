@@ -114,12 +114,23 @@ export function AnswerCard({
         </p>
       )}
       <div className="jaa-row">
-        <Button variant="primary" size="sm" busy={put.isPending} disabled={disabled || busy} onClick={() => void save()}>
-          Save<span className="jaa-visually-hidden"> {subject}</span>
+        <Button
+          variant="primary"
+          size="sm"
+          busy={put.isPending}
+          disabled={disabled || busy}
+          onClick={() => void save()}
+        >
+          Save <span className="jaa-visually-hidden">{subject}</span>
         </Button>
         {record === null ? null : (
-          <Button size="sm" busy={remove.isPending} disabled={disabled || busy} onClick={() => void removeRecord()}>
-            Remove<span className="jaa-visually-hidden"> saved {subject}</span>
+          <Button
+            size="sm"
+            busy={remove.isPending}
+            disabled={disabled || busy}
+            onClick={() => void removeRecord()}
+          >
+            Remove <span className="jaa-visually-hidden">saved {subject}</span>
           </Button>
         )}
       </div>

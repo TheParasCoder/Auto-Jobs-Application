@@ -92,7 +92,7 @@ export function TitlesSection({
                       announce(`Added ${suggestion.title}`);
                     }}
                   >
-                    Add<span className="jaa-visually-hidden"> {suggestion.title} to my titles</span>
+                    Add <span className="jaa-visually-hidden">{suggestion.title} to my titles</span>
                   </Button>
                 )}
               </li>
@@ -105,6 +105,8 @@ export function TitlesSection({
 }
 
 // --- locations, work modes, employment types -------------------------------------------------
+
+const COUNTRY_SELECT_ID = 'jaa-pf-location-country';
 
 export function LocationsSection({ value, onChange, disabled }: SectionProps): ReactNode {
   const [country, setCountry] = useState('');
@@ -119,7 +121,8 @@ export function LocationsSection({ value, onChange, disabled }: SectionProps): R
     const cityName = city.trim() === '' ? null : city.trim();
     const exists = value.locations.some(
       (location) =>
-        location.country === country && (location.city ?? '').toLowerCase() === (cityName ?? '').toLowerCase(),
+        location.country === country &&
+        (location.city ?? '').toLowerCase() === (cityName ?? '').toLowerCase(),
     );
     if (exists) {
       setProblem('That location is already in your list.');
@@ -154,6 +157,8 @@ export function LocationsSection({ value, onChange, disabled }: SectionProps): R
                   onClick={() => {
                     onChange({ locations: value.locations.filter((other) => other !== location) });
                     announce(`Removed ${name}`);
+                    // The removed chip took the focus with it: continue at the add form.
+                    document.getElementById(COUNTRY_SELECT_ID)?.focus();
                   }}
                 >
                   <span aria-hidden="true">×</span>
@@ -165,6 +170,7 @@ export function LocationsSection({ value, onChange, disabled }: SectionProps): R
         </ul>
       )}
       <Select
+        id={COUNTRY_SELECT_ID}
         label="Country to add"
         value={country}
         onValueChange={(next) => {
@@ -221,9 +227,9 @@ export function RelocationWillingness({ value, onChange, disabled }: SectionProp
   return (
     <FiveStateChoice
       legend="Would you relocate for a job?"
-      value={value.relocation.willing === 'unknown' ? null : value.relocation.willing}
+      value={value.relocation.willing}
       onChange={(willing) => onChange({ relocation: { willing } })}
-      hint="Your general position. Each destination below is approved (or not) on its own."
+      hint="Your general position. Each destination below is approved (or not) on its own. “Not sure yet” keeps this open in the list of what is still required."
       disabled={disabled}
     />
   );
@@ -254,7 +260,10 @@ export function MarketSection({ value, onChange, disabled }: SectionProps): Reac
         label="Default market currency code"
         value={currency}
         onValueChange={(text) => {
-          const code = text.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
+          const code = text
+            .toUpperCase()
+            .replace(/[^A-Z]/g, '')
+            .slice(0, 3);
           onChange({ market: { ...value.market, currency: code === '' ? null : code } });
         }}
         maxLength={3}
@@ -332,7 +341,9 @@ export function RulesSection({ value, onChange, disabled }: SectionProps): React
 
       <section className="jaa-card jaa-stack jaa-stack--tight" aria-labelledby="jaa-pf-weights">
         <h3 id="jaa-pf-weights">Ranking weights</h3>
-        <p className="jaa-hint">How much each signal counts towards a job&apos;s score. Whole numbers that add up to 100.</p>
+        <p className="jaa-hint">
+          How much each signal counts towards a job&apos;s score. Whole numbers that add up to 100.
+        </p>
         <div className="jaa-pf-grid">
           {RANKING_SIGNALS.map((signal) => (
             <Field
@@ -358,8 +369,8 @@ export function RulesSection({ value, onChange, disabled }: SectionProps): React
           ) : (
             <>
               <span aria-hidden="true">! </span>
-              Total: {Number.isFinite(total) ? total : 'not a number'} of 100. Adjust the weights so they add up
-              to 100.
+              Total: {Number.isFinite(total) ? total : 'not a number'} of 100. Adjust the weights so they add
+              up to 100.
             </>
           )}
         </p>
@@ -431,7 +442,9 @@ export function RulesSection({ value, onChange, disabled }: SectionProps): React
             max={MAX_PER_RUN_CAP}
             step={1}
             value={numberText(value.autoApply.perRunCap)}
-            onValueChange={(text) => onChange({ autoApply: { ...value.autoApply, perRunCap: toWhole(text) } })}
+            onValueChange={(text) =>
+              onChange({ autoApply: { ...value.autoApply, perRunCap: toWhole(text) } })
+            }
             suffix={`1 to ${MAX_PER_RUN_CAP}`}
             disabled={disabled}
           />
@@ -443,7 +456,9 @@ export function RulesSection({ value, onChange, disabled }: SectionProps): React
             max={MAX_PER_DAY_CAP}
             step={1}
             value={numberText(value.autoApply.perDayCap)}
-            onValueChange={(text) => onChange({ autoApply: { ...value.autoApply, perDayCap: toWhole(text) } })}
+            onValueChange={(text) =>
+              onChange({ autoApply: { ...value.autoApply, perDayCap: toWhole(text) } })
+            }
             suffix={`1 to ${MAX_PER_DAY_CAP}`}
             disabled={disabled}
           />

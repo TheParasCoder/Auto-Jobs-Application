@@ -131,8 +131,8 @@ export function AccountScreen(): ReactNode {
       <section className="jaa-card jaa-stack jaa-stack--tight" aria-labelledby="jaa-account-data">
         <h3 id="jaa-account-data">Your data</h3>
         <p>
-          Download one JSON file with everything stored for your account: profile, preferences, answers,
-          CV records, searches and applications.
+          Download one JSON file with everything stored for your account: profile, preferences, answers, CV
+          records, searches and applications.
         </p>
         <div>
           <Button
@@ -154,8 +154,8 @@ export function AccountScreen(): ReactNode {
       <section className="jaa-card jaa-stack jaa-stack--tight" aria-labelledby="jaa-account-delete">
         <h3 id="jaa-account-delete">Delete account</h3>
         <p>
-          Deleting your account removes your profile, CV files, answers and application history for good.
-          This cannot be undone. Export your data first if you want to keep a copy.
+          Deleting your account removes your profile, CV files, answers and application history for good. This
+          cannot be undone. Export your data first if you want to keep a copy.
         </p>
         <div>
           <Button

@@ -6,6 +6,7 @@ export { registerDownload, registerRoute, registerUpload } from './http/route';
 export type {
   DownloadHandler,
   DownloadResult,
+  JsonDownloadResult,
   RouteHandler,
   RouteHandlerInput,
   RouteResult,

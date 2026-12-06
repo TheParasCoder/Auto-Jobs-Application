@@ -127,9 +127,12 @@ export const isActiveRun = (status: SearchRunStatus): boolean => status === 'que
 export const hasResults = (status: SearchRunStatus): boolean =>
   status === 'completed' || status === 'partial';
 
-/** The English name of an ISO 3166-1 alpha-2 code, or null when the code is not a known region. */
+// Two-letter codes the display-name data knows that are not countries (unknown region, unions, test regions).
+const NOT_A_COUNTRY: readonly string[] = ['ZZ', 'EU', 'EZ', 'UN', 'QO', 'XA', 'XB'];
+
+/** The name of an ISO 3166-1 alpha-2 code in the browser language, or null when it is not a country. */
 export function countryName(code: string): string | null {
-  if (!/^[A-Z]{2}$/.test(code)) return null;
+  if (!/^[A-Z]{2}$/.test(code) || NOT_A_COUNTRY.includes(code)) return null;
   try {
     const name = new Intl.DisplayNames(undefined, { type: 'region', fallback: 'none' }).of(code);
     return name === undefined || name === code ? null : name;

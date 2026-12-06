@@ -37,7 +37,11 @@ function registerPlaceholder(app: FastifyInstance, route: RouteDef): void {
 }
 
 /** Route ids of the contract table that no slice has mounted (they answer 503). */
-export function registerRoutes(app: FastifyInstance, ctx: AppContext, options: RegisterRoutesOptions): string[] {
+export function registerRoutes(
+  app: FastifyInstance,
+  ctx: AppContext,
+  options: RegisterRoutesOptions,
+): string[] {
   registerHealthRoutes(app, ctx, options.build);
   registerAuthRoutes(app, ctx);
   registerResumesRoutes(app, ctx);

@@ -218,7 +218,7 @@ export function HistoryScreen(): ReactNode {
   }
 
   return (
-    <div className="jaa-stack">
+    <div className="jaa-stack jaa-rq-screen">
       <h2 className="jaa-rq-title">History</h2>
       <p className="jaa-muted">
         Every application has one current status. “Confirmed submitted” means the employer’s system returned a

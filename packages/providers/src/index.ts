@@ -24,3 +24,6 @@ export * from './normalize/index';
 export * from './greenhouse/index';
 export * from './lever/index';
 export * from './ashby/index';
+export * from './sample-employer/index';
+export * from './portals/index';
+export * from './registry/index';

@@ -114,8 +114,15 @@ describe('checkCapability', () => {
     });
     expect(decision).toEqual({ capability: 'submit', allowed: false, reason: 'grant_missing' });
     await expect(
-      assertCapability(t.ctx, t.ctx.db, { provider: 'sample_employer', tenant: 'other-tenant', capability: 'submit' }),
-    ).rejects.toMatchObject({ code: 'grant_missing', details: { capability: 'submit', reason: 'grant_missing' } });
+      assertCapability(t.ctx, t.ctx.db, {
+        provider: 'sample_employer',
+        tenant: 'other-tenant',
+        capability: 'submit',
+      }),
+    ).rejects.toMatchObject({
+      code: 'grant_missing',
+      details: { capability: 'submit', reason: 'grant_missing' },
+    });
   });
 
   it('refuses a capability the grant does not name', async () => {
@@ -132,14 +139,18 @@ describe('checkCapability', () => {
   it('refuses an expired grant, by the injected clock', async () => {
     const expiresAt = new Date(t.clock.now().getTime() + 60_000);
     await t.ctx.db.update(providerGrants).set({ expiresAt }).where(submitGrant());
-    expect(await checkCapability(t.ctx, t.ctx.db, { ...SAMPLE, capability: 'submit' })).toMatchObject({ allowed: true });
+    expect(await checkCapability(t.ctx, t.ctx.db, { ...SAMPLE, capability: 'submit' })).toMatchObject({
+      allowed: true,
+    });
     t.clock.advance(60_000);
     expect(await checkCapability(t.ctx, t.ctx.db, { ...SAMPLE, capability: 'submit' })).toEqual({
       capability: 'submit',
       allowed: false,
       reason: 'grant_expired',
     });
-    await expect(assertCapability(t.ctx, t.ctx.db, { ...SAMPLE, capability: 'submit' })).rejects.toMatchObject({
+    await expect(
+      assertCapability(t.ctx, t.ctx.db, { ...SAMPLE, capability: 'submit' }),
+    ).rejects.toMatchObject({
       code: 'grant_expired',
     });
   });
@@ -150,7 +161,9 @@ describe('checkCapability', () => {
       allowed: false,
       reason: 'grant_revoked',
     });
-    await expect(assertCapability(t.ctx, t.ctx.db, { ...SAMPLE, capability: 'submit' })).rejects.toMatchObject({
+    await expect(
+      assertCapability(t.ctx, t.ctx.db, { ...SAMPLE, capability: 'submit' }),
+    ).rejects.toMatchObject({
       code: 'grant_revoked',
     });
   });
@@ -172,9 +185,15 @@ describe('checkCapability', () => {
       });
     }
     expect(
-      await checkCapability(t.ctx, t.ctx.db, { provider: 'greenhouse', tenant: 'acmenetworks', capability: 'discover' }),
+      await checkCapability(t.ctx, t.ctx.db, {
+        provider: 'greenhouse',
+        tenant: 'acmenetworks',
+        capability: 'discover',
+      }),
     ).toMatchObject({ allowed: false, reason: 'kill_switch_engaged' });
-    await expect(assertCapability(t.ctx, t.ctx.db, { ...SAMPLE, capability: 'submit' })).rejects.toMatchObject({
+    await expect(
+      assertCapability(t.ctx, t.ctx.db, { ...SAMPLE, capability: 'submit' }),
+    ).rejects.toMatchObject({
       code: 'kill_switch_engaged',
       httpStatus: 503,
     });
@@ -187,7 +206,11 @@ describe('checkCapability', () => {
       reason: 'kill_switch_engaged',
     });
     expect(
-      await checkCapability(t.ctx, t.ctx.db, { provider: 'greenhouse', tenant: 'acmenetworks', capability: 'discover' }),
+      await checkCapability(t.ctx, t.ctx.db, {
+        provider: 'greenhouse',
+        tenant: 'acmenetworks',
+        capability: 'discover',
+      }),
     ).toMatchObject({ allowed: true });
   });
 
@@ -202,7 +225,9 @@ describe('checkCapability', () => {
       allowed: false,
       reason: 'kill_switch_engaged',
     });
-    expect(await checkCapability(killed, killed.db, { ...SAMPLE, capability: 'readQuestions' })).toMatchObject({
+    expect(
+      await checkCapability(killed, killed.db, { ...SAMPLE, capability: 'readQuestions' }),
+    ).toMatchObject({
       allowed: true,
     });
 
@@ -211,10 +236,14 @@ describe('checkCapability', () => {
       allowed: false,
       reason: 'submissions_disabled',
     });
-    expect(await checkCapability(disabled, disabled.db, { ...SAMPLE, capability: 'reconcile' })).toMatchObject({
+    expect(
+      await checkCapability(disabled, disabled.db, { ...SAMPLE, capability: 'reconcile' }),
+    ).toMatchObject({
       allowed: true,
     });
-    await expect(assertCapability(disabled, disabled.db, { ...SAMPLE, capability: 'submit' })).rejects.toMatchObject({
+    await expect(
+      assertCapability(disabled, disabled.db, { ...SAMPLE, capability: 'submit' }),
+    ).rejects.toMatchObject({
       code: 'feature_disabled',
     });
   });
@@ -229,9 +258,19 @@ describe('checkCapability', () => {
       reason: 'fixture_in_production',
     });
     // A fixture grant for a real provider is refused too.
-    await addGrant({ provider: 'lever', tenant: 'realco', capability: 'submit', environment: 'production', isFixture: true });
+    await addGrant({
+      provider: 'lever',
+      tenant: 'realco',
+      capability: 'submit',
+      environment: 'production',
+      isFixture: true,
+    });
     expect(
-      await checkCapability(production, production.db, { provider: 'lever', tenant: 'realco', capability: 'submit' }),
+      await checkCapability(production, production.db, {
+        provider: 'lever',
+        tenant: 'realco',
+        capability: 'submit',
+      }),
     ).toMatchObject({ allowed: false, reason: 'fixture_in_production' });
     // And so is discovery on a seeded fixture board.
     expect(
@@ -246,12 +285,25 @@ describe('checkCapability', () => {
   it('limits staging writes to fixture grants', async () => {
     const staging = withConfig({ env: 'staging', features: { submissionsFixtureOnly: true } });
     await addGrant({ provider: 'lever', tenant: 'realco', capability: 'submit', environment: 'staging' });
-    await addGrant({ provider: 'lever', tenant: 'realco', capability: 'readQuestions', environment: 'staging' });
+    await addGrant({
+      provider: 'lever',
+      tenant: 'realco',
+      capability: 'readQuestions',
+      environment: 'staging',
+    });
     expect(
-      await checkCapability(staging, staging.db, { provider: 'lever', tenant: 'realco', capability: 'submit' }),
+      await checkCapability(staging, staging.db, {
+        provider: 'lever',
+        tenant: 'realco',
+        capability: 'submit',
+      }),
     ).toEqual({ capability: 'submit', allowed: false, reason: 'submissions_disabled' });
     expect(
-      await checkCapability(staging, staging.db, { provider: 'lever', tenant: 'realco', capability: 'readQuestions' }),
+      await checkCapability(staging, staging.db, {
+        provider: 'lever',
+        tenant: 'realco',
+        capability: 'readQuestions',
+      }),
     ).toMatchObject({ allowed: true });
 
     await t.ctx.db.update(providerGrants).set({ environment: 'staging' }).where(submitGrant());
@@ -263,10 +315,18 @@ describe('checkCapability', () => {
   it('refuses what the bundled adapter cannot do, grant or not', async () => {
     await addGrant({ provider: 'greenhouse', tenant: 'acmenetworks', capability: 'submit' });
     expect(
-      await checkCapability(t.ctx, t.ctx.db, { provider: 'greenhouse', tenant: 'acmenetworks', capability: 'submit' }),
+      await checkCapability(t.ctx, t.ctx.db, {
+        provider: 'greenhouse',
+        tenant: 'acmenetworks',
+        capability: 'submit',
+      }),
     ).toMatchObject({ allowed: false, reason: 'capability_not_supported' });
     expect(
-      await checkCapability(t.ctx, t.ctx.db, { provider: 'manual', tenant: 'anything', capability: 'discover' }),
+      await checkCapability(t.ctx, t.ctx.db, {
+        provider: 'manual',
+        tenant: 'anything',
+        capability: 'discover',
+      }),
     ).toMatchObject({ allowed: false, reason: 'capability_not_supported' });
   });
 
@@ -280,10 +340,20 @@ describe('checkCapability', () => {
       allowed: false,
       reason: 'allowed_use_not_confirmed',
     });
-    await t.ctx.db.update(sourceBoards).set({ enabled: false, allowedUseConfirmedAt: t.clock.now() }).where(where);
-    expect(await checkCapability(t.ctx, t.ctx.db, board)).toMatchObject({ allowed: false, reason: 'board_not_enabled' });
+    await t.ctx.db
+      .update(sourceBoards)
+      .set({ enabled: false, allowedUseConfirmedAt: t.clock.now() })
+      .where(where);
+    expect(await checkCapability(t.ctx, t.ctx.db, board)).toMatchObject({
+      allowed: false,
+      reason: 'board_not_enabled',
+    });
     expect(
-      await checkCapability(t.ctx, t.ctx.db, { provider: 'greenhouse', tenant: 'not-configured', capability: 'discover' }),
+      await checkCapability(t.ctx, t.ctx.db, {
+        provider: 'greenhouse',
+        tenant: 'not-configured',
+        capability: 'discover',
+      }),
     ).toMatchObject({ allowed: false, reason: 'board_not_enabled' });
     // A board the caller already holds is used as given.
     expect(
@@ -309,7 +379,12 @@ describe('getPolicy', () => {
     expect(policy.env).toBe('test');
     expect(policy.submissionsEnabled).toBe(true);
     expect(policy.killSwitch).toEqual({ global: false, providers: [] });
-    expect(policy.providers.map((provider) => provider.id)).toEqual(['greenhouse', 'lever', 'sample_employer', 'manual']);
+    expect(policy.providers.map((provider) => provider.id)).toEqual([
+      'greenhouse',
+      'lever',
+      'sample_employer',
+      'manual',
+    ]);
 
     const sample = policy.providers.find((provider) => provider.id === 'sample_employer');
     expect(sample?.tenants).toEqual([

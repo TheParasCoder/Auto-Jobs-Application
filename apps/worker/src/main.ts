@@ -38,7 +38,9 @@ function intFromEnv(name: string, fallback: number, min: number, max: number): n
 
 async function main(): Promise<void> {
   const config = loadConfigOrExit();
-  const { ctx, close } = await createAppContext(config);
+  const created = await createAppContext(config);
+  const ctx = created.ctx;
+  const close = (): Promise<void> => created.close();
   const log = ctx.logger.child({ service: 'worker' });
 
   const worker = startWorker(ctx, {
@@ -69,6 +71,8 @@ async function main(): Promise<void> {
 
 main().catch((error: unknown) => {
   const code = (error as { code?: unknown } | null)?.code;
-  console.error(`Worker failed to start: ${typeof code === 'string' ? code : error instanceof Error ? error.name : 'unknown'}`);
+  console.error(
+    `Worker failed to start: ${typeof code === 'string' ? code : error instanceof Error ? error.name : 'unknown'}`,
+  );
   process.exit(1);
 });

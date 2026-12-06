@@ -33,7 +33,12 @@ describe('greenhouse adapter', () => {
     expect(greenhouse.submit).toBeUndefined();
     expect(greenhouse.reconcile).toBeUndefined();
     expect(
-      greenhouse.hosts({ env: 'production', feedsBaseUrl: null, sampleEmployerBaseUrl: null, sampleEmployerApiKey: null }),
+      greenhouse.hosts({
+        env: 'production',
+        feedsBaseUrl: null,
+        sampleEmployerBaseUrl: null,
+        sampleEmployerApiKey: null,
+      }),
     ).toEqual(['boards-api.greenhouse.io']);
     expect(greenhouse.hosts(h.environment)).toEqual([`127.0.0.1:${h.server.port}`]);
   });
@@ -51,7 +56,11 @@ describe('greenhouse adapter', () => {
     ]);
     for (const posting of result.postings) {
       expect(PostingSchema.safeParse(posting).success).toBe(true);
-      expect(posting).toMatchObject({ provider: 'greenhouse', tenant: 'acmenetworks', company: 'Acme Networks' });
+      expect(posting).toMatchObject({
+        provider: 'greenhouse',
+        tenant: 'acmenetworks',
+        company: 'Acme Networks',
+      });
       expect(posting.applyUrl).toBe(posting.originalUrl);
       expect(posting.revision).toMatch(/^[0-9a-f]{64}$/);
       expect(posting.descriptionText).not.toMatch(/<\/?[a-z][^>]*>|&lt;|&amp;/i);
@@ -103,7 +112,10 @@ describe('greenhouse adapter', () => {
       employmentType: null,
       route: { type: 'external' },
     });
-    expect(byId(result.postings, '4012345105')).toMatchObject({ title: 'Accountant', route: { type: 'native' } });
+    expect(byId(result.postings, '4012345105')).toMatchObject({
+      title: 'Accountant',
+      route: { type: 'native' },
+    });
   });
 
   it('asks for the whole board in one GET with content', async () => {
@@ -115,13 +127,24 @@ describe('greenhouse adapter', () => {
 
   it('reports an unknown board as not_found without retrying', async () => {
     const result = await adapter().discover!(h.ctx, h.board('greenhouse', 'no-such-board'));
-    expect(result).toEqual({ status: 'error', code: 'not_found', retryAfterSeconds: null, detail: 'http_404' });
+    expect(result).toEqual({
+      status: 'error',
+      code: 'not_found',
+      retryAfterSeconds: null,
+      detail: 'http_404',
+    });
     expect(h.requests('greenhouse', 'no-such-board')).toBe(1);
     expect(h.sleeps).toEqual([]);
   });
 
   it('refuses a board token that is not a plain identifier, before any request', async () => {
-    for (const tenant of ['../../lever/v0/postings/globexsystems', 'acme/networks', 'acme..networks', 'acme?x', '']) {
+    for (const tenant of [
+      '../../lever/v0/postings/globexsystems',
+      'acme/networks',
+      'acme..networks',
+      'acme?x',
+      '',
+    ]) {
       const result = await adapter().discover!(h.ctx, h.board('greenhouse', tenant));
       expect(result).toMatchObject({ status: 'error', code: 'blocked', detail: 'invalid_board_token' });
     }
@@ -136,7 +159,12 @@ describe('greenhouse adapter', () => {
   it('retries a 5xx a bounded number of times and reports upstream_error', async () => {
     h.server.control.failBoard('greenhouse', 'acmenetworks', 503);
     const result = await adapter().discover!(h.ctx, h.board('greenhouse', 'acmenetworks'));
-    expect(result).toEqual({ status: 'error', code: 'upstream_error', retryAfterSeconds: null, detail: 'http_503' });
+    expect(result).toEqual({
+      status: 'error',
+      code: 'upstream_error',
+      retryAfterSeconds: null,
+      detail: 'http_503',
+    });
     expect(h.requests('greenhouse', 'acmenetworks')).toBe(3);
     expect(h.sleeps).toEqual([500, 1000]);
   });
@@ -157,7 +185,12 @@ describe('greenhouse adapter', () => {
   it('reports 429 as rate_limited with the Retry-After it was given', async () => {
     h.server.control.failBoard('greenhouse', 'acmenetworks', 429, { retryAfterSeconds: 900 });
     const result = await adapter().discover!(h.ctx, h.board('greenhouse', 'acmenetworks'));
-    expect(result).toEqual({ status: 'error', code: 'rate_limited', retryAfterSeconds: 900, detail: 'http_429' });
+    expect(result).toEqual({
+      status: 'error',
+      code: 'rate_limited',
+      retryAfterSeconds: 900,
+      detail: 'http_429',
+    });
     // Longer than the retry bound: one request, no waiting.
     expect(h.requests('greenhouse', 'acmenetworks')).toBe(1);
     expect(h.sleeps).toEqual([]);
@@ -185,11 +218,15 @@ describe('greenhouse adapter', () => {
     const board = h.board('greenhouse', 'acmenetworks', { etag: first.etag });
     expect(await greenhouse.discover!(h.ctx, board)).toEqual({ status: 'not_modified' });
 
-    h.server.control.updatePosting('greenhouse', 'acmenetworks', '4012345102', { title: 'IT Support Engineer II' });
+    h.server.control.updatePosting('greenhouse', 'acmenetworks', '4012345102', {
+      title: 'IT Support Engineer II',
+    });
     const second = expectOk(await greenhouse.discover!(h.ctx, board));
     expect(second.etag).not.toBe(first.etag);
     expect(byId(second.postings, '4012345102').title).toBe('IT Support Engineer II');
-    expect(byId(second.postings, '4012345102').revision).not.toBe(byId(first.postings, '4012345102').revision);
+    expect(byId(second.postings, '4012345102').revision).not.toBe(
+      byId(first.postings, '4012345102').revision,
+    );
     expect(byId(second.postings, '4012345101').revision).toBe(byId(first.postings, '4012345101').revision);
   });
 
@@ -198,9 +235,17 @@ describe('greenhouse adapter', () => {
     const good = control.postings('greenhouse', 'acmenetworks')?.[0] ?? {};
     control.addPosting('greenhouse', 'acmenetworks', { id: 'not-a-number', title: 'Broken id' });
     control.addPosting('greenhouse', 'acmenetworks', { ...good, id: 4012345901, title: '' });
-    control.addPosting('greenhouse', 'acmenetworks', { ...good, id: 4012345902, absolute_url: 'javascript:alert(1)' });
+    control.addPosting('greenhouse', 'acmenetworks', {
+      ...good,
+      id: 4012345902,
+      absolute_url: 'javascript:alert(1)',
+    });
     control.addPosting('greenhouse', 'acmenetworks', { ...good, id: 4012345903, updated_at: 'last week' });
-    control.addPosting('greenhouse', 'acmenetworks', { ...good, id: 4012345904, absolute_url: 'https://10.0.0.8/jobs/1' });
+    control.addPosting('greenhouse', 'acmenetworks', {
+      ...good,
+      id: 4012345904,
+      absolute_url: 'https://10.0.0.8/jobs/1',
+    });
     control.addPosting('greenhouse', 'acmenetworks', 'just a string' as never);
     control.addPosting('greenhouse', 'acmenetworks', { ...good, id: 4012345905, title: 'Valid extra' });
     const result = expectOk(await adapter().discover!(h.ctx, h.board('greenhouse', 'acmenetworks')));
@@ -245,7 +290,10 @@ describe('greenhouse adapter', () => {
   });
 
   it('rejects a response that is larger than the cap', async () => {
-    const result = await adapter({ http: { maxBytes: 2_000 } }).discover!(h.ctx, h.board('greenhouse', 'acmenetworks'));
+    const result = await adapter({ http: { maxBytes: 2_000 } }).discover!(
+      h.ctx,
+      h.board('greenhouse', 'acmenetworks'),
+    );
     expect(result).toEqual({
       status: 'error',
       code: 'invalid_response',
@@ -257,7 +305,10 @@ describe('greenhouse adapter', () => {
 
   it('reports a timeout without retrying', async () => {
     h.server.control.setDelay(400);
-    const result = await adapter({ http: { timeoutMs: 60 } }).discover!(h.ctx, h.board('greenhouse', 'acmenetworks'));
+    const result = await adapter({ http: { timeoutMs: 60 } }).discover!(
+      h.ctx,
+      h.board('greenhouse', 'acmenetworks'),
+    );
     expect(result).toEqual({ status: 'error', code: 'timeout', retryAfterSeconds: null, detail: 'timeout' });
     expect(h.requests('greenhouse', 'acmenetworks')).toBe(1);
   });
@@ -265,15 +316,20 @@ describe('greenhouse adapter', () => {
   it('stops when the caller aborts', async () => {
     h.server.control.setDelay(400);
     const controller = new AbortController();
-    const pending = adapter().discover!({ ...h.ctx, signal: controller.signal }, h.board('greenhouse', 'acmenetworks'));
+    const pending = adapter().discover!(
+      { ...h.ctx, signal: controller.signal },
+      h.board('greenhouse', 'acmenetworks'),
+    );
     setTimeout(() => controller.abort(), 30);
     expect(await pending).toMatchObject({ status: 'error', code: 'timeout', detail: 'aborted' });
   });
 
   it('never follows a redirect and never parses an answer that is not the documented JSON', async () => {
     const answers: Record<string, (res: Parameters<Parameters<typeof startScriptedServer>[0]>[1]) => void> = {
-      redirect: (res) => res.writeHead(302, { location: '/greenhouse/v1/boards/other/jobs?content=true' }).end(),
-      offsite: (res) => res.writeHead(301, { location: 'https://boards-api.greenhouse.io/v1/boards/x/jobs' }).end(),
+      redirect: (res) =>
+        res.writeHead(302, { location: '/greenhouse/v1/boards/other/jobs?content=true' }).end(),
+      offsite: (res) =>
+        res.writeHead(301, { location: 'https://boards-api.greenhouse.io/v1/boards/x/jobs' }).end(),
       html: (res) => res.writeHead(200, { 'content-type': 'text/html' }).end('<html>Sign in</html>'),
       broken: (res) => res.writeHead(200, { 'content-type': 'application/json' }).end('{"jobs": [1, 2'),
       shape: (res) => sendJson(res, 200, { postings: [] }),
@@ -291,13 +347,41 @@ describe('greenhouse adapter', () => {
       const ctx = { ...h.ctx, environment: { ...h.environment, feedsBaseUrl: `${server.url}/feeds` } };
       const greenhouse = adapter();
       const run = (tenant: string) => greenhouse.discover!(ctx, h.board('greenhouse', tenant));
-      expect(await run('redirect')).toMatchObject({ status: 'error', code: 'blocked', detail: 'redirect_refused' });
-      expect(await run('offsite')).toMatchObject({ status: 'error', code: 'blocked', detail: 'redirect_refused' });
-      expect(await run('html')).toMatchObject({ status: 'error', code: 'invalid_response', detail: 'not_json' });
-      expect(await run('broken')).toMatchObject({ status: 'error', code: 'invalid_response', detail: 'invalid_json' });
-      expect(await run('shape')).toMatchObject({ status: 'error', code: 'invalid_response', detail: 'unexpected_shape' });
-      expect(await run('list')).toMatchObject({ status: 'error', code: 'invalid_response', detail: 'unexpected_shape' });
-      expect(await run('created')).toMatchObject({ status: 'error', code: 'invalid_response', detail: 'http_201' });
+      expect(await run('redirect')).toMatchObject({
+        status: 'error',
+        code: 'blocked',
+        detail: 'redirect_refused',
+      });
+      expect(await run('offsite')).toMatchObject({
+        status: 'error',
+        code: 'blocked',
+        detail: 'redirect_refused',
+      });
+      expect(await run('html')).toMatchObject({
+        status: 'error',
+        code: 'invalid_response',
+        detail: 'not_json',
+      });
+      expect(await run('broken')).toMatchObject({
+        status: 'error',
+        code: 'invalid_response',
+        detail: 'invalid_json',
+      });
+      expect(await run('shape')).toMatchObject({
+        status: 'error',
+        code: 'invalid_response',
+        detail: 'unexpected_shape',
+      });
+      expect(await run('list')).toMatchObject({
+        status: 'error',
+        code: 'invalid_response',
+        detail: 'unexpected_shape',
+      });
+      expect(await run('created')).toMatchObject({
+        status: 'error',
+        code: 'invalid_response',
+        detail: 'http_201',
+      });
       expect(await run('empty')).toEqual({ status: 'ok', postings: [], etag: null, skipped: 0 });
       expect(server.hits.map((hit) => hit.url)).toEqual(
         ['redirect', 'offsite', 'html', 'broken', 'shape', 'list', 'created', 'empty'].map(

@@ -21,7 +21,7 @@ import { AppError } from '@jaa/platform';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import { clearBindingCookie, readBindingCookie, setBindingCookie } from '../http/cookies';
-import { signInPageCsp } from '../http/html';
+import { SIGN_IN_PAGE_CSP } from '../http/html';
 import { registerRoute } from '../http/route';
 import type { RouteSecurity } from '../http/types';
 
@@ -52,7 +52,10 @@ function record(value: unknown): Record<string, unknown> {
 
 function redirect(reply: FastifyReply, location: string): FastifyReply {
   // 303 after the form post, so the browser follows with a GET; 302 for the GET legs.
-  return reply.code(reply.request.method === 'POST' ? 303 : 302).header('Location', location).send();
+  return reply
+    .code(reply.request.method === 'POST' ? 303 : 302)
+    .header('Location', location)
+    .send();
 }
 
 function registerStart(app: FastifyInstance, ctx: AppContext, route: AuthBrowserRoute): void {
@@ -75,7 +78,7 @@ function registerStart(app: FastifyInstance, ctx: AppContext, route: AuthBrowser
         reply
           .code(200)
           .type(HTML_TYPE)
-          .header('Content-Security-Policy', signInPageCsp(ctx.config))
+          .header('Content-Security-Policy', SIGN_IN_PAGE_CSP)
           // Not `no-referrer`: with that policy the browser would send `Origin: null` with the form
           // post, and the Origin rule could not recognise our own page.
           .header('Referrer-Policy', 'same-origin')
@@ -154,7 +157,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
 
   registerRoute(app, ctx, routes.authProviders, () => listAuthProviders(ctx));
   registerRoute(app, ctx, routes.authRedeem, ({ body, request }) =>
-    redeemHandoff(ctx, body, { origin: request.headers.origin ?? null }),
+    redeemHandoff(ctx, body, { origin: request.headers.origin ?? null, requestId: request.id }),
   );
   registerRoute(app, ctx, routes.authRefresh, ({ body, request }) =>
     refreshSession(ctx, body.refreshToken, { requestId: request.id }),

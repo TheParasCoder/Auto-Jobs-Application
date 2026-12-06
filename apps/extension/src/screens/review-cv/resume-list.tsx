@@ -100,7 +100,9 @@ function ResumeRow({
       </div>
       <p className="jaa-hint">
         Version {resume.versionNo} · {resume.type.toUpperCase()} · {formatBytes(resume.sizeBytes)}
-        {resume.pageCount === null ? '' : ` · ${resume.pageCount} ${resume.pageCount === 1 ? 'page' : 'pages'}`}
+        {resume.pageCount === null
+          ? ''
+          : ` · ${resume.pageCount} ${resume.pageCount === 1 ? 'page' : 'pages'}`}
         {' · uploaded '}
         {formatDateTime(resume.createdAt)}
       </p>
@@ -120,7 +122,7 @@ function ResumeRow({
             disabled={disabled || busy}
             onClick={() => void select.run({ params })}
           >
-            Use this CV<span className="jaa-visually-hidden"> ({version})</span>
+            Use this CV <span className="jaa-visually-hidden">({version})</span>
           </Button>
         ) : null}
         {resume.actionable.canFinishManually ? (
@@ -140,17 +142,22 @@ function ResumeRow({
             disabled={disabled || busy}
             onClick={() => void reparse.run({ params })}
           >
-            Try reading again<span className="jaa-visually-hidden"> ({version})</span>
+            Try reading again <span className="jaa-visually-hidden">({version})</span>
           </Button>
         ) : null}
         {processing || resume.status === 'rejected' ? null : (
           <Button size="sm" busy={downloading} disabled={disabled || busy} onClick={() => void download()}>
-            Download<span className="jaa-visually-hidden"> {version}</span>
+            Download <span className="jaa-visually-hidden">{version}</span>
           </Button>
         )}
         {processing || confirmingDelete ? null : (
-          <Button size="sm" variant="ghost" disabled={disabled || busy} onClick={() => setConfirmingDelete(true)}>
-            Delete<span className="jaa-visually-hidden"> {version}</span>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={disabled || busy}
+            onClick={() => setConfirmingDelete(true)}
+          >
+            Delete <span className="jaa-visually-hidden">{version}</span>
           </Button>
         )}
       </div>
@@ -165,7 +172,7 @@ function ResumeRow({
               disabled={disabled || busy}
               onClick={() => void remove.run({ params }).then(() => setConfirmingDelete(false))}
             >
-              Yes, delete<span className="jaa-visually-hidden"> {version}</span>
+              Yes, delete <span className="jaa-visually-hidden">{version}</span>
             </Button>
             <Button size="sm" onClick={() => setConfirmingDelete(false)} disabled={remove.isPending}>
               Keep it

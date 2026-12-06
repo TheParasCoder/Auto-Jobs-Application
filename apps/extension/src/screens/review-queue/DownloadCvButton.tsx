@@ -31,8 +31,7 @@ export function DownloadCvButton({
   return (
     <>
       <Button size="sm" busy={state.busy} disabled={disabled} onClick={download}>
-        Download CV
-        <span className="jaa-visually-hidden"> ({filename})</span>
+        Download CV <span className="jaa-visually-hidden">({filename})</span>
       </Button>
       {state.error === undefined ? null : (
         <p className="jaa-field-error" role="alert">

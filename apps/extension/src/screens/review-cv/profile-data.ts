@@ -159,7 +159,8 @@ export function scalarText(data: ProfileData, path: ProfileScalarPath): string |
 
 // --- proposals: which list items are new (the same keys the server merges by) ----------------
 
-const norm = (value: string | null | undefined): string => (value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+const norm = (value: string | null | undefined): string =>
+  (value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 
 function countNew<T>(current: readonly T[], proposed: readonly T[], key: (item: T) => string): number {
   const known = new Set(current.map(key));
@@ -178,7 +179,11 @@ export interface NewItemCounts {
 
 export function countNewItems(current: ProfileData, proposal: ProfileData): NewItemCounts {
   const counts = {
-    roles: countNew(current.roles, proposal.roles, (r) => `${norm(r.title)}|${norm(r.employer)}|${r.start ?? ''}`),
+    roles: countNew(
+      current.roles,
+      proposal.roles,
+      (r) => `${norm(r.title)}|${norm(r.employer)}|${r.start ?? ''}`,
+    ),
     skills: countNew(current.skills, proposal.skills, (s) => s.skillId),
     education: countNew(
       current.education,
@@ -190,4 +195,52 @@ export function countNewItems(current: ProfileData, proposal: ProfileData): NewI
     links: countNew(current.contact.links, proposal.contact.links, (l) => norm(l.url)),
   };
   return { ...counts, total: Object.values(counts).reduce((sum, value) => sum + value, 0) };
+}
+
+// --- changing scalar facts -------------------------------------------------------------------
+
+export type TextScalarPath = Exclude<ProfileScalarPath, 'contact.location'>;
+
+/** The profile with one text fact replaced by what the candidate typed (null clears it). */
+export function withText(data: ProfileData, path: TextScalarPath, value: string | null): ProfileData {
+  const field = userField(value);
+  switch (path) {
+    case 'contact.fullName':
+      return { ...data, contact: { ...data.contact, fullName: field } };
+    case 'contact.email':
+      return { ...data, contact: { ...data.contact, email: field } };
+    case 'contact.phone':
+      return { ...data, contact: { ...data.contact, phone: field } };
+    case 'headline':
+      return { ...data, headline: field };
+    case 'summary':
+      return { ...data, summary: field };
+    default:
+      return data;
+  }
+}
+
+export function withLocation(data: ProfileData, value: LocationValue | null): ProfileData {
+  return { ...data, contact: { ...data.contact, location: userField(value) } };
+}
+
+/** The profile with one scalar fact marked as confirmed; its value and provenance stay as they are. */
+export function withConfirmed(data: ProfileData, path: ProfileScalarPath): ProfileData {
+  const confirm = <T>(field: Field<T>): Field<T> => ({ ...field, confirmed: true });
+  switch (path) {
+    case 'contact.fullName':
+      return { ...data, contact: { ...data.contact, fullName: confirm(data.contact.fullName) } };
+    case 'contact.email':
+      return { ...data, contact: { ...data.contact, email: confirm(data.contact.email) } };
+    case 'contact.phone':
+      return { ...data, contact: { ...data.contact, phone: confirm(data.contact.phone) } };
+    case 'contact.location':
+      return { ...data, contact: { ...data.contact, location: confirm(data.contact.location) } };
+    case 'headline':
+      return { ...data, headline: confirm(data.headline) };
+    case 'summary':
+      return { ...data, summary: confirm(data.summary) };
+    default:
+      return data;
+  }
 }

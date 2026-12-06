@@ -169,6 +169,7 @@ export function describeError(error: unknown, depth = 0): Record<string, unknown
       .slice(0, MAX_STACK_FRAMES)
       .map((line) => line.trim());
   }
-  if (error.cause !== undefined && depth < MAX_CAUSE_DEPTH) out['cause'] = describeError(error.cause, depth + 1);
+  if (error.cause !== undefined && depth < MAX_CAUSE_DEPTH)
+    out['cause'] = describeError(error.cause, depth + 1);
   return out;
 }
