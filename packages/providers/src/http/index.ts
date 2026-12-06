@@ -6,6 +6,7 @@ export {
   normalizeEtag,
   PROVIDER_HTTP_DEFAULT_BACKOFF,
   PROVIDER_HTTP_FAILURE_CODES,
+  PROVIDER_HTTP_MAX_TIMEOUT_MS,
 } from './provider-http';
 export type {
   ProviderHttp,

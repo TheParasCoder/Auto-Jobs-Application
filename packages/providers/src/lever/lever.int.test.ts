@@ -21,7 +21,7 @@ beforeEach(() => {
 });
 
 const adapter = (options: Parameters<typeof createLeverAdapter>[0] = {}) =>
-  createLeverAdapter({ sleep: h.sleep, random: () => 1, ...options });
+  createLeverAdapter({ clock: h.clock, sleep: h.sleep, random: () => 1, ...options });
 
 const ID = '7a1c2e54-3b6d-4f80-9a21-5c0e8d7f1a0';
 
@@ -140,9 +140,15 @@ describe('lever adapter', () => {
     });
     try {
       const ctx = { ...h.ctx, environment: { ...h.environment, feedsBaseUrl: server.url } };
-      const result = expectOk(await adapter({ pageSize: 2 }).discover!(ctx, h.board('lever', 'acme')));
-      // Items without the required fields are skipped one by one; the paging still completes.
-      expect(result).toMatchObject({ postings: [], skipped: 4 });
+      const result = await adapter({ pageSize: 2 }).discover!(ctx, h.board('lever', 'acme'));
+      // Items without the required fields are skipped one by one and the paging still completes.
+      // Nothing usable came out of it, so this is a failed read and not an empty board.
+      expect(result).toEqual({
+        status: 'error',
+        code: 'invalid_response',
+        retryAfterSeconds: null,
+        detail: 'all_items_rejected',
+      });
       expect(server.hits.map((hit) => hit.url)).toEqual([
         '/lever/v0/postings/acme?mode=json&skip=0&limit=2',
         '/lever/v0/postings/acme?mode=json&skip=2&limit=2',
@@ -225,18 +231,70 @@ describe('lever adapter', () => {
     expect(h.sleeps).toEqual([1000, 1000, 1000]);
   });
 
-  it('does not wait in real time on a test clock when no sleep is injected', async () => {
-    // One token per 10 s: waiting for real would take 20 s for the two retries alone.
-    const lever = createLeverAdapter({ http: { rateLimit: { perSecond: 0.1, burst: 1 } } });
+  it('waits in real time when no sleep is injected, also on a test clock', async () => {
+    // No `sleep`, no `clock`: nothing a caller passes in a context can make the pauses virtual.
+    const lever = createLeverAdapter({
+      http: { rateLimit: { perSecond: 20, burst: 1 }, backoff: { baseMs: 20, maxMs: 20 } },
+    });
     const { provider, tenant } = FEED_SCENARIOS.offlineBoard;
     const clockBefore = h.clock.now().getTime();
     const startedAt = performance.now();
     const result = await lever.discover!(h.ctx, h.board(provider, tenant));
     expect(result).toMatchObject({ status: 'error', code: 'upstream_error' });
     expect(h.requests(provider, tenant)).toBe(3);
-    expect(performance.now() - startedAt).toBeLessThan(10_000);
-    // The pauses are virtual: the shared test clock is not moved behind the caller's back.
+    // Two retries, each at least 50 ms after the request before it (one token per 50 ms).
+    expect(performance.now() - startedAt).toBeGreaterThanOrEqual(80);
+    // The shared test clock is read, never moved behind the caller's back.
     expect(h.clock.now().getTime()).toBe(clockBefore);
+  });
+
+  it('refuses a listing beyond the bounds for one whole board instead of returning part of it', async () => {
+    const board = h.board('lever', 'globexsystems');
+    const tooLarge = {
+      status: 'error',
+      code: 'invalid_response',
+      retryAfterSeconds: null,
+      detail: 'listing_too_large',
+    };
+    // Four postings in pages of two: the second page takes the count past three.
+    expect(await adapter({ pageSize: 2, listing: { maxPostings: 3 } }).discover!(h.ctx, board)).toEqual(
+      tooLarge,
+    );
+    expect(h.requests('lever', 'globexsystems')).toBe(2);
+    h.server.control.clearRequestLog();
+    // The bytes of all pages are counted, on top of the cap for one response.
+    expect(await adapter({ listing: { maxBytes: 500 } }).discover!(h.ctx, board)).toEqual(tooLarge);
+    expect(h.requests('lever', 'globexsystems')).toBe(1);
+    // The same board fits the defaults.
+    expect(expectOk(await adapter().discover!(h.ctx, board)).postings).toHaveLength(4);
+  });
+
+  it('stops a listing that takes longer than the overall deadline', async () => {
+    const postings = h.server.control.postings('lever', 'globexsystems') ?? [];
+    const server = await startScriptedServer((hit, res) => {
+      // Every page costs 70 s on the clock of the call.
+      h.clock.advance(70_000);
+      const skip = Number(new URL(hit.url, 'http://x.invalid').searchParams.get('skip'));
+      sendJson(res, 200, postings.slice(skip, skip + 1));
+    });
+    try {
+      const ctx = { ...h.ctx, environment: { ...h.environment, feedsBaseUrl: server.url } };
+      const result = await adapter({ pageSize: 1 }).discover!(ctx, h.board('lever', 'globexsystems'));
+      expect(result).toEqual({
+        status: 'error',
+        code: 'timeout',
+        retryAfterSeconds: null,
+        detail: 'listing_deadline_exceeded',
+      });
+      // 120 s are over after the second page; the third is never requested.
+      expect(server.hits).toHaveLength(2);
+      const patient = adapter({ pageSize: 1, listing: { maxDurationMs: 600_000 } });
+      expect(expectOk(await patient.discover!(ctx, h.board('lever', 'globexsystems'))).postings).toHaveLength(
+        4,
+      );
+    } finally {
+      await server.close();
+    }
   });
 
   it('skips malformed postings and gives no route to a posting without a usable apply link', async () => {
@@ -273,6 +331,9 @@ describe('lever adapter', () => {
     const result = expectOk(await adapter().discover!(h.ctx, h.board('lever', 'globexsystems')));
     expect(result.skipped).toBe(3);
     expect(result.postings).toHaveLength(8);
+    // Named where the raw item has an id (one has none), and the validator is withheld.
+    expect(result.skippedIds).toEqual(['bad-url', 'no-title']);
+    expect(result.etag).toBeNull();
     expect(byId(result.postings, 'no-apply')).toMatchObject({
       applyUrl: null,
       route: { type: 'unknown', evidence: { source: 'none' } },
@@ -303,5 +364,7 @@ describe('lever adapter', () => {
   it('rejects an unusable page size', () => {
     expect(() => createLeverAdapter({ pageSize: 0 })).toThrow(RangeError);
     expect(() => createLeverAdapter({ pageSize: 101 })).toThrow(RangeError);
+    expect(() => createLeverAdapter({ listing: { maxPostings: 0 } })).toThrow(RangeError);
+    expect(() => createLeverAdapter({ listing: { maxDurationMs: Number.NaN } })).toThrow(RangeError);
   });
 });

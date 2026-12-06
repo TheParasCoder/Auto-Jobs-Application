@@ -7,10 +7,11 @@ import {
   startSampleEmployer,
 } from '@jaa/fixtures/sample-employer';
 import type { SampleEmployer } from '@jaa/fixtures/sample-employer';
-import { AppError, createTestLogger, FakeClock, sha256Hex } from '@jaa/platform';
+import { AppError, assertSafeUrl, createTestLogger, FakeClock, sha256Hex } from '@jaa/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createGreenhouseAdapter } from '../greenhouse/adapter';
+import { noWaitSleep } from '../http/sleep';
 import { sendJson, startScriptedServer } from '../http/testing/scripted-server';
 import type { ScriptedServer } from '../http/testing/scripted-server';
 import { startFeedHarness } from '../normalize/testing/feed-harness';
@@ -24,6 +25,7 @@ import type {
   SubmitResult,
 } from '../types';
 import { createSampleEmployerAdapter } from './adapter';
+import { resolveSampleEmployerEndpoint } from './endpoint';
 
 const TENANT = 'acme-demo';
 const NOW = '2026-12-06T08:00:00.000Z';
@@ -77,7 +79,8 @@ function newKey(): string {
   return `jaa-${sha256Hex(`sample-employer-test-${keyCounter}`).slice(0, 40)}`;
 }
 
-const adapter = () => createSampleEmployerAdapter();
+// Time and waiting are stated: the test clock, and pauses that return at once.
+const adapter = () => createSampleEmployerAdapter({ clock, sleep: noWaitSleep });
 
 async function currentRevision(sourceJobId: string): Promise<string> {
   const result = await adapter().readQuestions!(ctx(), jobRef(sourceJobId));
@@ -140,6 +143,64 @@ describe('sample employer adapter: description', () => {
   });
 });
 
+describe('sample employer endpoint', () => {
+  const access = (endpoint: ReturnType<typeof resolveSampleEmployerEndpoint>) => ({
+    allowedHosts: endpoint.hosts,
+    allowLoopbackHttp: endpoint.allowLoopbackHttp,
+    trustedInternalOrigins: endpoint.trustedInternalOrigins,
+  });
+
+  it('makes the staging address reachable: http://fixtures:8790 passes the hardened fetch', () => {
+    const endpoint = resolveSampleEmployerEndpoint(
+      environmentFor('http://fixtures:8790/sample-employer/', { env: 'staging' }),
+    );
+    expect(endpoint).toEqual({
+      baseUrl: 'http://fixtures:8790/sample-employer',
+      hosts: ['fixtures:8790'],
+      allowLoopbackHttp: true,
+      trustedInternalOrigins: ['http://fixtures:8790'],
+      apiKey: SAMPLE_EMPLOYER_DEV_API_KEY,
+    });
+    const url = `${endpoint.baseUrl}/api/v1/tenants/acme-demo/jobs/se-1002/applications`;
+    // The rules of the hardened fetch itself, with exactly what the endpoint hands to the client.
+    expect(assertSafeUrl(url, access(endpoint)).host).toBe('fixtures:8790');
+    // Without the trusted origin (what the adapter used to pass) the submit was `not_sent` for ever.
+    expect(() => assertSafeUrl(url, access({ ...endpoint, trustedInternalOrigins: [] }))).toThrow(
+      expect.objectContaining({ code: 'scheme_not_allowed' }),
+    );
+    expect(() => assertSafeUrl('http://db:8790/x', access(endpoint))).toThrow();
+  });
+
+  it('states the origin of whatever address is configured, and never exists in production', () => {
+    expect(resolveSampleEmployerEndpoint(environmentFor(employer.url)).trustedInternalOrigins).toEqual([
+      `http://127.0.0.1:${employer.port}`,
+    ]);
+    expect(
+      resolveSampleEmployerEndpoint(environmentFor('https://jobs.example.org/fixtures/sample-employer')),
+    ).toMatchObject({ allowLoopbackHttp: false, trustedInternalOrigins: ['https://jobs.example.org'] });
+    for (const address of [employer.url, 'http://fixtures:8790/sample-employer', null]) {
+      expect(() => resolveSampleEmployerEndpoint(environmentFor(address, { env: 'production' }))).toThrow(
+        expect.objectContaining({ code: 'feature_disabled' }),
+      );
+    }
+  });
+
+  it.each([
+    'https://www.linkedin.com/sample-employer',
+    'https://ae.indeed.com',
+    'https://www.naukri.com/x',
+    'https://www.naukrigulf.com/x',
+    'https://boards-api.greenhouse.io/sample-employer',
+    'https://jobs.lever.co/x',
+    'https://api.ashbyhq.com/x',
+  ])('refuses %j as its address: a job portal or a real provider', (address) => {
+    expect(() => resolveSampleEmployerEndpoint(environmentFor(address))).toThrow(
+      expect.objectContaining({ name: 'AppError', code: 'internal_error' }),
+    );
+    expect(() => adapter().hosts(environmentFor(address, { env: 'staging' }))).toThrow(AppError);
+  });
+});
+
 describe('sample employer adapter: discover', () => {
   it('lists the open jobs of the tenant as verified-route postings', async () => {
     const result = await adapter().discover!(ctx(), board);
@@ -186,7 +247,7 @@ describe('sample employer adapter: discover', () => {
 
     const feeds = await startFeedHarness();
     try {
-      const listing = await createGreenhouseAdapter({ sleep: feeds.sleep }).discover!(
+      const listing = await createGreenhouseAdapter({ clock: feeds.clock, sleep: feeds.sleep }).discover!(
         feeds.ctx,
         feeds.board('greenhouse', 'acmenetworks'),
       );
@@ -201,6 +262,23 @@ describe('sample employer adapter: discover', () => {
     } finally {
       await feeds.close();
     }
+  });
+
+  it('does not call a job verified by the integration when no tenant key is configured', async () => {
+    const result = await adapter().discover!(ctx({ sampleEmployerApiKey: null }), board);
+    if (result.status !== 'ok') throw new Error(JSON.stringify(result));
+    expect(result.postings.length).toBeGreaterThan(0);
+    for (const posting of result.postings) {
+      // Nothing can be submitted without a key, so nothing is verified.
+      expect(posting.route).toEqual({
+        type: 'native',
+        evidence: { source: 'source_metadata', detail: expect.any(String) },
+      });
+      expect(PostingSchema.safeParse(posting).success).toBe(true);
+    }
+    const blank = await adapter().discover!(ctx({ sampleEmployerApiKey: '   ' }), board);
+    if (blank.status !== 'ok') throw new Error(JSON.stringify(blank));
+    expect(blank.postings.every((posting) => posting.route.evidence.source === 'source_metadata')).toBe(true);
   });
 
   it('gives the same revision for an unchanged job and drops a job once it is closed', async () => {
@@ -520,6 +598,73 @@ describe('sample employer adapter: submit against the service', () => {
     expect(employer.control.stats().totalPosts).toBe(0);
   });
 
+  it('not_sent, never an exception: a request that cannot be built or an address that cannot be used', async () => {
+    const valid = await submitRequest();
+    const sample = adapter();
+    const unbuildable: [string, SubmitRequest][] = [
+      // JSON would turn these into null, or cannot carry them at all.
+      ['invalid_answer_value', { ...valid, answers: [{ questionId: 'expected_salary', value: Number.NaN }] }],
+      [
+        'invalid_answer_value',
+        { ...valid, answers: [{ questionId: 'expected_salary', value: Number.POSITIVE_INFINITY }] },
+      ],
+      [
+        'invalid_answer_value',
+        { ...valid, answers: [{ questionId: 'expected_salary', value: 10n as never }] },
+      ],
+      [
+        'invalid_answer_value',
+        { ...valid, answers: [{ questionId: 'relocation', value: undefined as never }] },
+      ],
+      [
+        'invalid_answer_value',
+        { ...valid, answers: [{ questionId: 'relocation', value: { a: 1 } as never }] },
+      ],
+      ['invalid_answer_value', { ...valid, answers: [{ questionId: 'relocation', value: [1] as never }] }],
+      // Anything else that makes serialising fail is caught as well.
+      ['request_not_buildable', { ...valid, candidate: { ...valid.candidate, fullName: 10n as never } }],
+      ['request_not_buildable', { ...valid, answers: null as never }],
+    ];
+    for (const [detail, request] of unbuildable) {
+      // The worker has already recorded "sending": a rejection here would look like "may have been sent".
+      expect(await sample.submit!(ctx(), request), detail).toEqual({ outcome: 'not_sent', detail });
+    }
+    for (const address of ['not a url', 'ftp://127.0.0.1/x', 'https://www.linkedin.com/x']) {
+      const context = contextFor(environmentFor(address));
+      expect(await sample.submit!(context, valid)).toEqual({
+        outcome: 'not_sent',
+        detail: 'endpoint_not_usable',
+      });
+      // A lookup that cannot be made is never "not found".
+      expect(await sample.reconcile!(context, reconcileRequest(valid))).toEqual({
+        status: 'unavailable',
+        detail: 'endpoint_not_usable',
+      });
+    }
+    expect(employer.control.stats()).toMatchObject({ totalPosts: 0, lookups: 0 });
+  });
+
+  it('a timeout outside the range of the transport is brought into it instead of failing every attempt', async () => {
+    const sample = adapter();
+    for (const timeoutMs of [600_000, 120_001, 2_500.7, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const request = await submitRequest({ timeoutMs });
+      // Used to be `not_sent / invalid_options` every time: a retry that could never succeed.
+      expectAccepted(await sample.submit!(ctx(), request));
+      expect(await sample.reconcile!(ctx(), { ...reconcileRequest(request), timeoutMs })).toMatchObject({
+        status: 'accepted',
+      });
+    }
+  });
+
+  it('refuses unusable tuning when the adapter is built, not when the first application is sent', () => {
+    expect(() => createSampleEmployerAdapter({ http: { maxConcurrent: 0 } })).toThrow(RangeError);
+    expect(() => createSampleEmployerAdapter({ http: { timeoutMs: 600_000 } })).toThrow(RangeError);
+    expect(() => createSampleEmployerAdapter({ http: { readRetries: 99 } })).toThrow(RangeError);
+    expect(() => createSampleEmployerAdapter({ http: { rateLimit: { perSecond: 1, burst: 0 } } })).toThrow(
+      RangeError,
+    );
+  });
+
   it('not_sent: aborted before the attempt, and a connection that is refused', async () => {
     const valid = await submitRequest();
     const aborted = AbortSignal.abort();
@@ -797,6 +942,63 @@ describe('sample employer adapter: what is sent, and answers the service never g
     expect(server.hits).toHaveLength(2);
   });
 
+  it.each([
+    [502, 'bad_gateway'],
+    [504, 'gateway_timeout'],
+    [503, 'upstream_connect_error'],
+    [500, 'timeout'],
+    [504, 'internal_error'],
+    [502, 'unavailable'],
+    [503, 'internal_error'],
+    [500, 'unavailable'],
+    [501, 'internal_error'],
+    [599, 'unavailable'],
+  ])(
+    'ambiguous for %i {"error":"%s"}: a JSON error body does not make a 5xx the service\'s own refusal',
+    async (status, error) => {
+      // A gateway answers in exactly this shape after the application has already arrived.
+      respond = (_hit, res) => sendJson(res, status, { error });
+      expect(await adapter().submit!(scriptedCtx(), fixedRequest())).toEqual({
+        outcome: 'ambiguous',
+        reason: 'no_acceptance_signal',
+        detail: `http_${status}:${error}`,
+      });
+      // One POST, not repeated: what happens next is decided after reconciliation.
+      expect(server.hits).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    [500, 'internal_error'],
+    [503, 'unavailable'],
+  ])('rejected and retryable only for the documented pair %i {"error":"%s"}', async (status, error) => {
+    respond = (_hit, res) => sendJson(res, status, { error, message: 'Nothing was processed.' });
+    expect(await adapter().submit!(scriptedCtx(), fixedRequest())).toEqual({
+      outcome: 'rejected',
+      code: 'other',
+      retryable: true,
+      detail: `http_${status}:${error}`,
+    });
+    expect(server.hits).toHaveLength(1);
+  });
+
+  it('ambiguous for a 5xx whose body is no error envelope at all', async () => {
+    const bodies = ['', 'internal_error', '{"error":42}', '{"error":"Internal Error"}', '["internal_error"]'];
+    for (const body of bodies) {
+      server.hits.length = 0;
+      respond = (_hit, res) => {
+        res.writeHead(500, { 'content-type': 'application/json' });
+        res.end(body);
+      };
+      expect(await adapter().submit!(scriptedCtx(), fixedRequest()), body).toEqual({
+        outcome: 'ambiguous',
+        reason: 'no_acceptance_signal',
+        detail: 'http_500',
+      });
+      expect(server.hits).toHaveLength(1);
+    }
+  });
+
   it('maps the remaining refusals without retrying', async () => {
     const table: [number, unknown, Partial<Extract<SubmitResult, { outcome: 'rejected' }>>][] = [
       [400, { error: 'invalid_json' }, { code: 'other', retryable: false, detail: 'http_400:invalid_json' }],
@@ -919,31 +1121,71 @@ describe('sample employer adapter: what is sent, and answers the service never g
       ...extra,
     });
     respond = (_hit, res) =>
-      sendJson(res, 200, {
-        jobs: [
-          job('a-1'),
-          job('a-2', { status: 'closed' }),
-          job('a-3', { status: 'paused' }),
-          job('a-4', { jobUrl: 'javascript:alert(1)' }),
-          job('a-5', {
-            applyUrl: 'http://203.0.113.9/apply',
-            workMode: 'on the moon',
-            compensation: { min: 9, max: 5, currency: 'AED', period: 'month' },
-          }),
-          job('a-6', { title: '   ' }),
-          { id: 'a-7' },
-          job('a-1', { title: 'A repeated id' }),
-        ],
-        generatedAt: NOW,
-      });
+      sendJson(
+        res,
+        200,
+        {
+          jobs: [
+            job('a-1'),
+            job('a-2', { status: 'closed' }),
+            job('a-3', { status: 'paused' }),
+            job('a-4', { jobUrl: 'javascript:alert(1)' }),
+            job('a-5', {
+              applyUrl: 'http://203.0.113.9/apply',
+              workMode: 'on the moon',
+              compensation: { min: 9, max: 5, currency: 'AED', period: 'month' },
+            }),
+            job('a-6', { title: '   ' }),
+            { id: 'a-7' },
+            job('a-1', { title: 'A repeated id' }),
+            job('a-8', { postedAt: 'last Tuesday', updatedAt: 20261120, city: 7, compensation: 'good' }),
+          ],
+          generatedAt: NOW,
+        },
+        { etag: 'W/"listing-1"' },
+      );
     const result = await adapter().discover!(scriptedCtx(), board);
     if (result.status !== 'ok') throw new Error(JSON.stringify(result));
-    expect(result.postings.map((posting) => posting.sourceJobId)).toEqual(['a-1', 'a-5']);
+    expect(result.postings.map((posting) => posting.sourceJobId)).toEqual(['a-1', 'a-5', 'a-8']);
     expect(result.skipped).toBe(4);
+    // The rejected entries are named, so they are not taken for removed jobs, and the validator of a
+    // listing that was not read completely is withheld.
+    expect(result.skippedIds).toEqual(['a-3', 'a-4', 'a-6', 'a-7']);
+    expect(result.etag).toBeNull();
+    // Optional detail of the wrong type costs that detail, not the posting.
+    expect(result.postings.find((posting) => posting.sourceJobId === 'a-8')).toMatchObject({
+      publishedAt: null,
+      compensation: null,
+    });
     const odd = result.postings.find((posting) => posting.sourceJobId === 'a-5');
     expect(odd).toMatchObject({ applyUrl: null, workMode: null, compensation: null });
     // The route says how an application is made (through the integration), not where the human page is.
     expect(odd?.route.evidence.source).toBe('integration_verified');
+  });
+
+  it('discover: a listing whose entries were all rejected is an error, and a complete one keeps its validator', async () => {
+    respond = (_hit, res) =>
+      sendJson(
+        res,
+        200,
+        { jobs: [{ id: 'b-1' }, { id: 'b-2', title: 'No link', status: 'open' }, 'b-3'], generatedAt: NOW },
+        { etag: 'W/"listing-2"' },
+      );
+    // `ok` with no postings would make every job of the tenant look removed.
+    expect(await adapter().discover!(scriptedCtx(), board)).toEqual({
+      status: 'error',
+      code: 'invalid_response',
+      retryAfterSeconds: null,
+      detail: 'all_items_rejected',
+    });
+    respond = (_hit, res) => sendJson(res, 200, { jobs: [], generatedAt: NOW }, { etag: 'W/"listing-3"' });
+    expect(await adapter().discover!(scriptedCtx(), board)).toEqual({
+      status: 'ok',
+      postings: [],
+      etag: 'W/"listing-3"',
+      skipped: 0,
+      skippedIds: [],
+    });
   });
 });
 

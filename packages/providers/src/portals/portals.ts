@@ -4,7 +4,7 @@
 // folder performs I/O or imports code that could (a test reads these sources to prove it). A link
 // is opened by the candidate, in their own browser tab, after their own click.
 import type { Portal, PortalId } from '@jaa/contracts';
-import { assessUrl } from '@jaa/domain';
+import { assessUrl, parseLocation } from '@jaa/domain';
 
 export interface PortalSearchQuery {
   /** What to search for, usually the candidate's first target title. */
@@ -116,6 +116,26 @@ function definePortal(
   });
 }
 
+// Indeed runs one site per country, and a search on the wrong one finds nothing useful ("Dubai" on
+// the India site). The site is picked from the country the location text names, using the domain's
+// own location parser (pure, no I/O). Only the two markets of the product are mapped; any other
+// recognised country goes to the worldwide site, and a location that names no country we know (or
+// no location at all) stays on the default site, which is also the landing page.
+const INDEED_DEFAULT_HOST = 'in.indeed.com';
+const INDEED_WORLDWIDE_HOST = 'www.indeed.com';
+const INDEED_COUNTRY_HOSTS: Readonly<Record<string, string>> = Object.freeze({
+  AE: 'ae.indeed.com',
+  IN: 'in.indeed.com',
+});
+
+function indeedHost(location: string): string {
+  const country = location === '' ? null : parseLocation(location).country;
+  if (country === null) return INDEED_DEFAULT_HOST;
+  return Object.hasOwn(INDEED_COUNTRY_HOSTS, country)
+    ? (INDEED_COUNTRY_HOSTS[country] ?? INDEED_DEFAULT_HOST)
+    : INDEED_WORLDWIDE_HOST;
+}
+
 // None of these link formats is documented by its portal, and none was ever requested by this
 // project (see research/providers.md): each one falls back to the landing page when in doubt.
 export const PORTALS: readonly PortalDefinition[] = Object.freeze([
@@ -142,7 +162,7 @@ export const PORTALS: readonly PortalDefinition[] = Object.freeze([
         'Indeed forbids automated access and automated applications, including automating Indeed Apply. The assistant only opens a link when you select it; nothing on indeed.com is read, filled in or submitted for you.',
     },
     (keywords, location) =>
-      `https://in.indeed.com/jobs${queryString([
+      `https://${indeedHost(location)}/jobs${queryString([
         ['q', keywords],
         ['l', location],
       ])}`,

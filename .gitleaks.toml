@@ -1,0 +1,30 @@
+# Secret scanning configuration (gitleaks).
+# Everything in this repository is synthetic: fixture API keys, test key pairs generated for the mock OpenID
+# provider, development defaults for the local Docker Compose services and the documented example values.
+# Those locations are allow-listed here so the scan stays meaningful for real code and configuration.
+# Real secrets live only in the server's /opt/jaa/.env and are never committed.
+title = "job-application-assistant"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic fixtures, tests, examples and development defaults"
+paths = [
+  '''^fixtures/''',
+  '''(^|/)test/''',
+  '''(^|/)testing/''',
+  '''\.test\.tsx?$''',
+  '''(^|/)testing\.ts$''',
+  '''^e2e/''',
+  '''^apps/extension/keys/''',
+  '''^\.env\.example$''',
+  '''^deploy/env\.example$''',
+  '''^deploy/deploy\.env\.example$''',
+  '''^deploy/server/test/''',
+  '''^docker-compose\.yml$''',
+  '''^\.github/workflows/''',
+  '''^README\.md$''',
+  '''^docs/''',
+  '''^pnpm-lock\.yaml$''',
+]

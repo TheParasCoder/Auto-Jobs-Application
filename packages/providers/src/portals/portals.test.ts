@@ -21,11 +21,12 @@ import {
   PORTALS,
 } from './index';
 
-const HOSTS: Record<PortalId, string> = {
-  linkedin: 'www.linkedin.com',
-  indeed: 'in.indeed.com',
-  naukri: 'www.naukri.com',
-  naukrigulf: 'www.naukrigulf.com',
+/** Every host a built link may point at. Indeed has one site per country; three of them are used. */
+const HOSTS: Record<PortalId, readonly string[]> = {
+  linkedin: ['www.linkedin.com'],
+  indeed: ['in.indeed.com', 'ae.indeed.com', 'www.indeed.com'],
+  naukri: ['www.naukri.com'],
+  naukrigulf: ['www.naukrigulf.com'],
 };
 
 /** What a built link may look like: fixed paths, a slug path, and only the documented parameter names. */
@@ -98,7 +99,8 @@ function checkLink(id: PortalId, link: string): void {
   expect(assessed.url).toBe(link);
   const url = new URL(link);
   expect(url.protocol).toBe('https:');
-  expect(url.hostname).toBe(HOSTS[id]);
+  expect(HOSTS[id]).toContain(url.hostname);
+  expect(portalForHost(url.hostname)).toBe(id);
   expect(url.port).toBe('');
   expect(url.username).toBe('');
   expect(url.password).toBe('');
@@ -141,7 +143,8 @@ describe('PORTALS', () => {
     const links = Object.fromEntries(PORTALS.map((portal) => [portal.id, portal.searchUrl(query)]));
     expect(links).toEqual({
       linkedin: 'https://www.linkedin.com/jobs/search/?keywords=Network+Engineer&location=Dubai',
-      indeed: 'https://in.indeed.com/jobs?q=Network+Engineer&l=Dubai',
+      // Dubai is searched on Indeed's site for the Emirates, not on the India site.
+      indeed: 'https://ae.indeed.com/jobs?q=Network+Engineer&l=Dubai',
       naukri: 'https://www.naukri.com/network-engineer-jobs-in-dubai?k=Network+Engineer&l=Dubai',
       naukrigulf: 'https://www.naukrigulf.com/network-engineer-jobs-in-dubai',
     });
@@ -162,7 +165,7 @@ describe('PORTALS', () => {
     );
     expect(locationOnly).toEqual({
       linkedin: 'https://www.linkedin.com/jobs/search/?location=Abu+Dhabi',
-      indeed: 'https://in.indeed.com/jobs?l=Abu+Dhabi',
+      indeed: 'https://ae.indeed.com/jobs?l=Abu+Dhabi',
       // The slug formats need a keyword: without one only the landing page is certain to exist.
       naukri: 'https://www.naukri.com/',
       naukrigulf: 'https://www.naukrigulf.com/',
@@ -177,6 +180,24 @@ describe('PORTALS', () => {
         expect(portal.searchUrl(empty)).toBe(portal.homeUrl);
       }
     }
+  });
+
+  it.each([
+    ['Dubai', 'ae.indeed.com'],
+    ['Abu Dhabi', 'ae.indeed.com'],
+    ['Dubai, United Arab Emirates', 'ae.indeed.com'],
+    ['Pune', 'in.indeed.com'],
+    ['Bengaluru, India', 'in.indeed.com'],
+    ['London, United Kingdom', 'www.indeed.com'],
+    // No country we can name: the default site, which is also the landing page.
+    ['Springfield', 'in.indeed.com'],
+    ['', 'in.indeed.com'],
+  ])('searches Indeed on the site of the country that %j names', (location, host) => {
+    const link = new URL(getPortal('indeed')!.searchUrl({ keywords: 'Network Engineer', location }));
+    expect(link.hostname).toBe(host);
+    expect(link.pathname).toBe('/jobs');
+    expect(link.searchParams.get('q')).toBe('Network Engineer');
+    expect(link.searchParams.get('l')).toBe(location === '' ? null : location);
   });
 
   it('keeps punctuation as data and derives slugs from letters and digits only', () => {
@@ -302,7 +323,7 @@ describe('portal helpers', () => {
     expect(empty.map((card) => card.searchUrl)).toEqual([null, null, null, null]);
     expect(portalCards({ location: 'Dubai' }).map((card) => card.searchUrl)).toEqual([
       'https://www.linkedin.com/jobs/search/?location=Dubai',
-      'https://in.indeed.com/jobs?l=Dubai',
+      'https://ae.indeed.com/jobs?l=Dubai',
       null,
       null,
     ]);

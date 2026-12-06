@@ -1,10 +1,10 @@
-import { systemClock } from '@jaa/platform';
+import { FakeClock } from '@jaa/platform';
 import type { Clock } from '@jaa/platform';
 
 /** Waits `ms` milliseconds; resolves early (never rejects) when `signal` aborts. */
 export type Sleep = (ms: number, signal?: AbortSignal) => Promise<void>;
 
-/** A real timer. */
+/** A real timer. The default of every client: politeness towards a provider never depends on the clock. */
 export const timerSleep: Sleep = (ms, signal) =>
   new Promise<void>((resolve) => {
     if (signal?.aborted === true || ms <= 0) {
@@ -20,14 +20,18 @@ export const timerSleep: Sleep = (ms, signal) =>
     signal?.addEventListener('abort', done, { once: true });
   });
 
-/** Resolves at once. The pause is still accounted for by the rate limiter (see TokenBucket). */
+/**
+ * Resolves at once. For tests only: pass it (or a sleep that advances a test clock) as the `sleep`
+ * option. The pause is still accounted for by the rate limiter (see TokenBucket).
+ */
 export const noWaitSleep: Sleep = () => Promise.resolve();
 
 /**
- * The sleep that agrees with a clock. The system clock waits in real time. Any other clock is a
- * test clock that is not tied to real time: waiting on the wall clock there would only slow the test
- * (testing rule: never sleep on wall-clock time), so pauses are virtual.
+ * A helper for tests: virtual pauses for the platform's `FakeClock`, a real timer for every other
+ * clock. Nothing in this package calls it. The clients wait in real time unless a `sleep` is passed
+ * explicitly, so a wrapped, decorated or per-request clock can never switch the rate limit and the
+ * retry pauses off (they used to depend on the clock being the `systemClock` object itself).
  */
 export function sleepFor(clock: Clock): Sleep {
-  return clock === systemClock ? timerSleep : noWaitSleep;
+  return clock instanceof FakeClock ? noWaitSleep : timerSleep;
 }

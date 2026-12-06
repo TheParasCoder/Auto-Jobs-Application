@@ -36,6 +36,16 @@ const SAFE_ID_PATTERN = /^[\x21-\x7e]+$/;
 const FIELD_PATH_PATTERN = /^[A-Za-z0-9_.[\]-]{1,120}$/;
 const MAX_FIELD_ERRORS_IN_DETAIL = 8;
 
+/**
+ * The 5xx answers the service itself documents (README, status table): exactly these pairs of
+ * status and `error` code state that the request was not processed. Any other 5xx, also one with a
+ * JSON `error` field, may come from a gateway that had already passed the request on.
+ */
+const SERVICE_5XX: ReadonlyMap<number, string> = new Map([
+  [500, 'internal_error'],
+  [503, 'unavailable'],
+]);
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -145,14 +155,17 @@ function submitFromHttpError(outcome: HttpErrorOutcome): SubmitResult {
     );
   }
   if (status >= 400 && status < 500) return rejected('other', false);
-  // The service's own 5xx states that nothing was processed. A 5xx without its error envelope came
-  // from something in between (a proxy): the application may have arrived, so it is not a refusal.
-  if (status >= 500 && code !== null) return rejected('other', true);
+  // The service's own 5xx states that nothing was processed. Every other 5xx came from something
+  // in between (a proxy, a gateway), whatever its body looks like: `502 {"error":"bad_gateway"}` is
+  // what a gateway answers after the application has already arrived. That is not a refusal, and
+  // must be reconciled before anything is sent again.
+  if (code !== null && SERVICE_5XX.get(status) === code) return rejected('other', true);
   return { outcome: 'ambiguous', reason: 'no_acceptance_signal', detail };
 }
 
 function submitFromFailure(outcome: FailedOutcome): SubmitResult {
-  // Certainly nothing left this process: refused URL or header, refused connection, abort before the attempt.
+  // Certainly nothing left this process: no connection was ever established (refused URL or header,
+  // refused connection, unfinished TLS handshake, abort or timeout before the connection).
   if (!outcome.sent) return { outcome: 'not_sent', detail: detailText(outcome.detail) };
   const ambiguous = (reason: Extract<SubmitResult, { outcome: 'ambiguous' }>['reason']): SubmitResult => ({
     outcome: 'ambiguous',

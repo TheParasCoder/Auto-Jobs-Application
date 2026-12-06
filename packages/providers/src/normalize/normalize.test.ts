@@ -1,9 +1,13 @@
-import { PostingSchema } from '@jaa/contracts';
-import { AppError } from '@jaa/platform';
+import { APP_ENVS, PostingSchema } from '@jaa/contracts';
+import type { Posting } from '@jaa/contracts';
+import { AppError, assertSafeUrl, isSafeFetchError } from '@jaa/platform';
 import { describe, expect, it } from 'vitest';
+import * as z from 'zod';
 
 import type { ProviderEnvironment } from '../types';
-import { isValidBoardToken, resolveFeedEndpoint } from './board';
+import { isValidBoardToken, parseFixtureAddress, resolveFeedEndpoint } from './board';
+import type { FeedEndpoint } from './board';
+import { collectPostings, listingResult, rawItemId } from './feed';
 import { buildPosting, joinLocations, normalizeCompensation } from './posting';
 import type { PostingDraft } from './posting';
 import { postingRevision } from './revision';
@@ -66,7 +70,52 @@ describe('resolveFeedEndpoint', () => {
       hosts: ['api.lever.co', 'api.eu.lever.co'],
       allowLoopbackHttp: false,
       fixture: false,
+      trustedInternalOrigins: [],
     });
+  });
+
+  it('never trusts an internal origin for a real provider, in any environment', () => {
+    for (const env of APP_ENVS) {
+      const endpoint = resolveFeedEndpoint(environment({ env }), 'greenhouse', REAL);
+      expect(endpoint.trustedInternalOrigins).toEqual([]);
+      expect(endpoint.allowLoopbackHttp).toBe(false);
+    }
+  });
+
+  it('makes the staging fixture service reachable: http://fixtures:8790 passes the hardened fetch', () => {
+    const endpoint = resolveFeedEndpoint(
+      environment({ env: 'staging', feedsBaseUrl: 'http://fixtures:8790/feeds' }),
+      'greenhouse',
+      REAL,
+    );
+    expect(endpoint).toEqual({
+      baseUrl: 'http://fixtures:8790/feeds/greenhouse',
+      hosts: ['fixtures:8790'],
+      allowLoopbackHttp: true,
+      fixture: true,
+      trustedInternalOrigins: ['http://fixtures:8790'],
+    });
+    const url = `${endpoint.baseUrl}/v1/boards/acmenetworks/jobs?content=true`;
+    const access = (from: FeedEndpoint) => ({
+      allowedHosts: from.hosts,
+      allowLoopbackHttp: from.allowLoopbackHttp,
+      trustedInternalOrigins: from.trustedInternalOrigins,
+    });
+    // The rules of the hardened fetch itself, with exactly what the endpoint hands to the client.
+    expect(assertSafeUrl(url, access(endpoint)).host).toBe('fixtures:8790');
+    // Without the trusted origin (what this package used to pass) every request was refused.
+    const refusal = (() => {
+      try {
+        assertSafeUrl(url, access({ ...endpoint, trustedInternalOrigins: [] }));
+        return 'accepted';
+      } catch (error) {
+        return isSafeFetchError(error) ? error.code : 'other';
+      }
+    })();
+    expect(refusal).toBe('scheme_not_allowed');
+    // The allowance is the fixture's own origin and nothing else.
+    expect(() => assertSafeUrl('http://fixtures:8791/feeds/greenhouse', access(endpoint))).toThrow();
+    expect(() => assertSafeUrl('http://db:8790/feeds/greenhouse', access(endpoint))).toThrow();
   });
 
   it('points at <feedsBaseUrl>/<provider> and allows only that host', () => {
@@ -77,6 +126,8 @@ describe('resolveFeedEndpoint', () => {
       hosts: ['127.0.0.1:8790'],
       allowLoopbackHttp: true,
       fixture: true,
+      // Harmless for an address literal: the hardened fetch honours it for a private name only.
+      trustedInternalOrigins: ['http://127.0.0.1:8790'],
     });
     expect(
       resolveFeedEndpoint(
@@ -89,6 +140,7 @@ describe('resolveFeedEndpoint', () => {
       hosts: ['fixtures.example.org'],
       allowLoopbackHttp: false,
       fixture: true,
+      trustedInternalOrigins: ['https://fixtures.example.org'],
     });
   });
 
@@ -101,6 +153,38 @@ describe('resolveFeedEndpoint', () => {
       );
     expect(attempt).toThrow(AppError);
     expect(attempt).toThrow(/production/);
+    // Also for the staging address: no configuration reaches a trusted internal origin in production.
+    expect(() =>
+      resolveFeedEndpoint(
+        environment({ env: 'production', feedsBaseUrl: 'http://fixtures:8790/feeds' }),
+        'lever',
+        REAL,
+      ),
+    ).toThrow(expect.objectContaining({ code: 'feature_disabled' }));
+  });
+
+  it.each([
+    'https://www.linkedin.com/x',
+    'https://linkedin.com',
+    'https://in.indeed.com/feeds',
+    'https://www.naukri.com/feeds',
+    'https://www.naukrigulf.com./feeds',
+    'https://boards-api.greenhouse.io',
+    'https://api.eu.lever.co/feeds',
+    'https://API.ashbyhq.com/feeds',
+  ])('refuses %j as a fixture address: a job portal or a real provider', (feedsBaseUrl) => {
+    for (const env of ['development', 'test', 'staging'] as const) {
+      expect(() => resolveFeedEndpoint(environment({ env, feedsBaseUrl }), 'lever', REAL)).toThrow(
+        expect.objectContaining({ name: 'AppError', code: 'internal_error' }),
+      );
+    }
+    expect(() => parseFixtureAddress(feedsBaseUrl, 'The address')).toThrow(AppError);
+  });
+
+  it('accepts a fixture address whose name merely resembles a portal or a provider', () => {
+    for (const address of ['https://notlinkedin.example.org/feeds', 'https://greenhouse.io.example.org']) {
+      expect(parseFixtureAddress(address, 'The address').href).toContain('example.org');
+    }
   });
 
   it.each([
@@ -194,6 +278,169 @@ describe('parseTimestamp', () => {
     expect(parseTimestamp('yesterday')).toBeNull();
     expect(parseTimestamp(null)).toBeNull();
     expect(parseTimestamp(undefined)).toBeNull();
+  });
+
+  it.each([
+    ['2026-11-12T03:30:44-0500', '2026-11-12T08:30:44.000Z'],
+    ['2026-11-12T03:30:44-05', '2026-11-12T08:30:44.000Z'],
+    ['2026-11-12T03:30:44+05:30', '2026-11-11T22:00:44.000Z'],
+    ['2026-11-12T03:30:44Z', '2026-11-12T03:30:44.000Z'],
+    ['2026-11-12t03:30:44z', '2026-11-12T03:30:44.000Z'],
+    ['2026-11-12T03:30:44.123456Z', '2026-11-12T03:30:44.123Z'],
+    ['2026-11-12 03:30:44 +0000', '2026-11-12T03:30:44.000Z'],
+    ['2026-11-12T03:30', '2026-11-12T03:30:00.000Z'],
+    // No offset and a date alone are read as UTC, so the result does not depend on the machine.
+    ['2026-11-12T03:30:44', '2026-11-12T03:30:44.000Z'],
+    ['2026-11-12', '2026-11-12T00:00:00.000Z'],
+    ['  2026-11-12T03:30:44Z ', '2026-11-12T03:30:44.000Z'],
+  ])('reads %j whatever way the offset is spelled', (value, expected) => {
+    expect(parseTimestamp(value)?.toISOString()).toBe(expected);
+  });
+
+  it.each([
+    'last week',
+    '19 November',
+    '1794808800000',
+    '2026-13-45T00:00:00Z',
+    '2026-11-12T25:00:00Z',
+    '',
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    -1,
+    8.64e15,
+    true,
+    {},
+    ['2026-11-12'],
+  ])('answers null for %j instead of throwing or guessing', (value) => {
+    expect(parseTimestamp(value)).toBeNull();
+  });
+});
+
+describe('collectPostings and listingResult', () => {
+  const ItemSchema = z.object({
+    id: z.string().min(1),
+    title: z.string().min(1),
+    hidden: z.boolean().optional(),
+  });
+  const posting = (id: string): Posting => {
+    const built = buildPosting({
+      provider: 'lever',
+      tenant: 'globexsystems',
+      sourceJobId: id,
+      title: `Job ${id}`,
+      company: 'Globex Systems',
+      locations: ['Dubai'],
+      workMode: null,
+      employmentType: null,
+      descriptionText: 'Run the network.',
+      originalUrl: `https://jobs.lever.co/globexsystems/${id}`,
+      applyUrl: null,
+      requisitionId: null,
+      publishedAt: null,
+      updatedAt: null,
+      compensation: null,
+    });
+    if (built === null) throw new Error('the test posting cannot be built');
+    return built;
+  };
+  const map = (item: z.infer<typeof ItemSchema>): Posting | 'excluded' | null => {
+    if (item.hidden === true) return 'excluded';
+    return item.title === 'unusable' ? null : posting(item.id);
+  };
+
+  it('reads the id of a raw item without trusting its shape', () => {
+    expect(rawItemId({ id: 'abc' })).toBe('abc');
+    expect(rawItemId({ id: ' abc ' })).toBe('abc');
+    expect(rawItemId({ id: 4012345101 })).toBe('4012345101');
+    for (const raw of [
+      null,
+      undefined,
+      'abc',
+      7,
+      [],
+      {},
+      { id: '' },
+      { id: '   ' },
+      { id: 0 },
+      { id: -4 },
+      { id: 1.5 },
+      { id: Number.NaN },
+      { id: { toString: () => 'x' } },
+      { id: 'line\nbreak' },
+      { id: 'x'.repeat(500) },
+    ]) {
+      expect(rawItemId(raw)).toBeNull();
+    }
+  });
+
+  it('names skipped items, leaves excluded ones uncounted and keeps the first of a repeated id', () => {
+    const collected = collectPostings(
+      [
+        { id: 'a', title: 'A' },
+        { id: 'b', title: '' },
+        { id: 'c', title: 'unusable' },
+        { id: 'd', title: 'D', hidden: true },
+        { title: 'no id' },
+        'not an object',
+        { id: 'a', title: 'A again' },
+      ],
+      ItemSchema,
+      map,
+    );
+    expect(collected.postings.map((entry) => entry.sourceJobId)).toEqual(['a']);
+    expect(collected.skipped).toBe(4);
+    expect(collected.skippedIds).toEqual(['b', 'c']);
+  });
+
+  it('a complete listing keeps its validator; one with rejected items never does', () => {
+    const complete = collectPostings([{ id: 'a', title: 'A' }], ItemSchema, map);
+    expect(listingResult(complete, 'W/"v1"')).toEqual({
+      status: 'ok',
+      postings: [posting('a')],
+      etag: 'W/"v1"',
+      skipped: 0,
+      skippedIds: [],
+    });
+    const partial = collectPostings(
+      [
+        { id: 'a', title: 'A' },
+        { id: 'b', title: '' },
+        { id: 'b', title: '' },
+        // The same id as a posting that was kept: it is listed, so it is not named as skipped.
+        { id: 'a', title: '' },
+      ],
+      ItemSchema,
+      map,
+    );
+    expect(listingResult(partial, 'W/"v1"')).toMatchObject({
+      status: 'ok',
+      etag: null,
+      skipped: 3,
+      skippedIds: ['b'],
+    });
+  });
+
+  it('an empty board is ok; a board whose items were all rejected is an error', () => {
+    expect(listingResult(collectPostings([], ItemSchema, map), '"e"')).toMatchObject({
+      status: 'ok',
+      postings: [],
+      etag: '"e"',
+    });
+    // Only excluded items: nothing is wrong with the answer, there is simply no public vacancy.
+    expect(
+      listingResult(collectPostings([{ id: 'd', title: 'D', hidden: true }], ItemSchema, map), '"e"'),
+    ).toMatchObject({ status: 'ok', postings: [], etag: '"e"', skipped: 0 });
+    const rejected = collectPostings(
+      [{ id: 'b', title: '' }, { id: 'c', title: 'unusable' }, 17],
+      ItemSchema,
+      map,
+    );
+    expect(listingResult(rejected, '"e"')).toEqual({
+      status: 'error',
+      code: 'invalid_response',
+      retryAfterSeconds: null,
+      detail: 'all_items_rejected',
+    });
   });
 });
 

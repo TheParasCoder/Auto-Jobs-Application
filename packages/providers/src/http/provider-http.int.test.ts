@@ -1,3 +1,6 @@
+import { createServer as createTcpServer } from 'node:net';
+import type { AddressInfo, Server as TcpServer } from 'node:net';
+
 import { FakeClock } from '@jaa/platform';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -289,6 +292,167 @@ describe('createProviderHttp', () => {
     expect(sleeps).toHaveLength(2);
   });
 
+  it('reports nothing sent when the TLS handshake never completes', async () => {
+    // A plain-http server addressed over https: a connection opens, the handshake fails, and no
+    // byte of the request can have been written. An error name alone used to make this "sent".
+    const server = await scripted((_hit, res) => sendJson(res, 200, {}));
+    const { http } = client(server, { retries: 0 });
+    const outcome = await http.request({
+      url: `https://${server.host}/applications`,
+      method: 'POST',
+      body: '{"a":1}',
+    });
+    expect(outcome).toMatchObject({ kind: 'failed', code: 'network', sent: false, attempts: 1 });
+    expect(server.hits).toHaveLength(0);
+  });
+
+  it('reports that the request may have arrived when the connection is cut after it was written', async () => {
+    const received: string[] = [];
+    const raw: TcpServer = createTcpServer((socket) => {
+      socket.on('error', () => undefined);
+      socket.once('data', (chunk: Buffer) => {
+        received.push(chunk.toString('utf8'));
+        socket.destroy();
+      });
+    });
+    const port = await new Promise<number>((resolve) => {
+      raw.listen(0, '127.0.0.1', () => resolve((raw.address() as AddressInfo).port));
+    });
+    try {
+      const http = createProviderHttp({
+        allowHosts: [`127.0.0.1:${port}`],
+        allowLoopbackHttp: true,
+        timeoutMs: 5_000,
+        maxBytes: 1_000,
+        rateLimit: { perSecond: 100, burst: 100 },
+        maxConcurrent: 1,
+        retries: 0,
+        sleep: () => Promise.resolve(),
+      });
+      const outcome = await http.request({
+        url: `http://127.0.0.1:${port}/applications`,
+        method: 'POST',
+        body: '{"a":1}',
+      });
+      expect(outcome).toMatchObject({ kind: 'failed', code: 'network', sent: true, attempts: 1 });
+      expect(received.join('')).toContain('POST /applications');
+    } finally {
+      await new Promise<void>((resolve) => raw.close(() => resolve()));
+    }
+  });
+
+  it('stays "may have been sent" once any attempt had a connection, even if a later one is refused', async () => {
+    // First attempt: the server answers 503. Then it goes away, so the retry is refused.
+    let closing: Promise<void> | undefined;
+    const server = await scripted((_hit, res) => {
+      res.once('finish', () => {
+        closing = server.close();
+      });
+      sendJson(res, 503, {});
+    });
+    const { http } = client(server, { retries: 1 });
+    const outcome = await http.get(`${server.url}/x`);
+    await closing;
+    expect(outcome).toMatchObject({ kind: 'failed', code: 'network', sent: true, attempts: 2 });
+  });
+
+  it('reaches a private-network name over http only through a trusted internal origin', async () => {
+    const server = await scripted((_hit, res) => sendJson(res, 200, { reached: true }));
+    const port = server.host.split(':')[1] ?? '';
+    const url = `http://localhost:${port}/feeds/greenhouse`;
+    const options = { allowHosts: [`localhost:${port}`], allowLoopbackHttp: false };
+    // What the staging stack got for http://fixtures:8790 before the option existed.
+    expect(await client(server, options).http.get(url)).toMatchObject({
+      kind: 'failed',
+      code: 'blocked',
+      sent: false,
+      detail: 'scheme_not_allowed',
+    });
+    expect(server.hits).toHaveLength(0);
+    const trusted = client(server, { ...options, trustedInternalOrigins: [`http://localhost:${port}`] });
+    expect(await trusted.http.get(url)).toMatchObject({ kind: 'ok', status: 200 });
+    expect(server.hits).toHaveLength(1);
+    // The allowance is for that exact origin: another port stays refused, and so does a public name.
+    const elsewhere = client(server, { ...options, trustedInternalOrigins: ['http://localhost:1'] });
+    expect(await elsewhere.http.get(url)).toMatchObject({ kind: 'failed', code: 'blocked', sent: false });
+    const publicName = client(server, {
+      allowHosts: ['fixtures.example.org'],
+      allowLoopbackHttp: false,
+      trustedInternalOrigins: ['http://fixtures.example.org'],
+    });
+    expect(await publicName.http.get('http://fixtures.example.org/feeds')).toMatchObject({
+      kind: 'failed',
+      code: 'blocked',
+      sent: false,
+    });
+    expect(server.hits).toHaveLength(1);
+  });
+
+  it('waits for the rate limit in real time by default, whatever object the clock is', async () => {
+    const server = await scripted((_hit, res) => sendJson(res, 200, {}));
+    // A clock that reads the wall clock but is not the `systemClock` object, and no `sleep`: this
+    // combination used to switch every pause off without a word.
+    const http = createProviderHttp({
+      allowHosts: [server.host],
+      allowLoopbackHttp: true,
+      timeoutMs: 5_000,
+      maxBytes: 100_000,
+      rateLimit: { perSecond: 20, burst: 1 },
+      maxConcurrent: 4,
+      retries: 0,
+      clock: { now: () => new Date() },
+    });
+    const startedAt = performance.now();
+    for (let i = 0; i < 4; i += 1) await http.get(`${server.url}/x`);
+    // Three waits of 50 ms.
+    expect(performance.now() - startedAt).toBeGreaterThanOrEqual(120);
+    expect(server.hits).toHaveLength(4);
+  });
+
+  it('pauses between retries in real time by default, also on a clock that stands still', async () => {
+    const server = await scripted((_hit, res, index) => sendJson(res, index < 2 ? 503 : 200, {}));
+    const http = createProviderHttp({
+      allowHosts: [server.host],
+      allowLoopbackHttp: true,
+      timeoutMs: 5_000,
+      maxBytes: 100_000,
+      rateLimit: { perSecond: 1000, burst: 1000 },
+      maxConcurrent: 1,
+      retries: 2,
+      backoff: { baseMs: 60, maxMs: 60 },
+      random: () => 1,
+      clock: new FakeClock('2026-12-06T10:00:00.000Z'),
+    });
+    const startedAt = performance.now();
+    expect(await http.get(`${server.url}/x`)).toMatchObject({ kind: 'ok', attempts: 3 });
+    // Two pauses of 60 ms.
+    expect(performance.now() - startedAt).toBeGreaterThanOrEqual(100);
+  });
+
+  it('bounds concurrency without any clock or sleep being passed', async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const server = await scripted((_hit, res) => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      setTimeout(() => {
+        inFlight -= 1;
+        sendJson(res, 200, {});
+      }, 10);
+    });
+    const http = createProviderHttp({
+      allowHosts: [server.host],
+      allowLoopbackHttp: true,
+      timeoutMs: 5_000,
+      maxBytes: 100_000,
+      rateLimit: { perSecond: 1000, burst: 1000 },
+      maxConcurrent: 1,
+      retries: 0,
+    });
+    await Promise.all(Array.from({ length: 6 }, () => http.get(`${server.url}/x`)));
+    expect(peak).toBe(1);
+  });
+
   it('rejects a header outside the allowlist as an invalid request', async () => {
     const server = await scripted((_hit, res) => sendJson(res, 200, {}));
     const outcome = await client(server).http.get(`${server.url}/x`, { headers: { cookie: 'a=b' } });
@@ -369,5 +533,13 @@ describe('createProviderHttp', () => {
     expect(() => createProviderHttp({ ...base, maxConcurrent: 0 })).toThrow(RangeError);
     expect(() => createProviderHttp({ ...base, rateLimit: { perSecond: 0, burst: 1 } })).toThrow(RangeError);
     expect(() => createProviderHttp({ ...base, backoff: { baseMs: 10, maxMs: 1 } })).toThrow(RangeError);
+    // Outside the limits of the hardened fetch: every single request would fail.
+    expect(() => createProviderHttp({ ...base, timeoutMs: 120_001 })).toThrow(RangeError);
+    expect(() => createProviderHttp({ ...base, timeoutMs: 0 })).toThrow(RangeError);
+    expect(() => createProviderHttp({ ...base, maxBytes: 0 })).toThrow(RangeError);
+    // Neither a clock nor a sleep is required: the defaults are the system clock and a real timer.
+    const { clock, ...withoutClock } = base;
+    expect(clock).toBeDefined();
+    expect(() => createProviderHttp(withoutClock)).not.toThrow();
   });
 });

@@ -28,6 +28,13 @@ async function main(): Promise<void> {
   const ctx = created.ctx;
   const close = (): Promise<void> => created.close();
   const log = ctx.logger.child({ service: 'api' });
+  // The CV bucket must exist before the first upload. On a self-hosted S3 server nobody else creates it;
+  // on a managed bucket this is a no-op (or a permission error, which is only worth a warning).
+  try {
+    await ctx.storage.ensureBucket();
+  } catch (error) {
+    log.warn('could not make sure the storage bucket exists', { failure: errorName(error) });
+  }
   const app = buildApp(ctx);
 
   let stopping = false;

@@ -1,5 +1,6 @@
 import { AppError } from '@jaa/platform';
 
+import { parseFixtureAddress } from '../normalize/board';
 import type { ProviderEnvironment } from '../types';
 
 export interface SampleEmployerEndpoint {
@@ -9,6 +10,12 @@ export interface SampleEmployerEndpoint {
   hosts: string[];
   /** True only for a plain-http address; the hardened fetch still limits that to loopback hosts. */
   allowLoopbackHttp: boolean;
+  /**
+   * For the hardened fetch (`trustedInternalOrigins`): the service's own origin, so that it can be
+   * reached inside the deployment's private network (`http://fixtures:8790` in staging). The
+   * hardened fetch honours it only for a private host name. This endpoint never exists in production.
+   */
+  trustedInternalOrigins: string[];
   /** The tenant key; null when none is configured (then every authenticated call is refused locally). */
   apiKey: string | null;
 }
@@ -31,7 +38,8 @@ export function sampleEmployerAvailable(environment: ProviderEnvironment): boole
 /**
  * Where the sample employer lives in this environment. It is a fixture service: asking for it in
  * production, or without a configured address, is a deployment error and throws `feature_disabled`
- * before anything is built or sent.
+ * before anything is built or sent. An address that is not a plain http(s) URL, or that names a job
+ * portal or a real provider, throws `internal_error`.
  */
 export function resolveSampleEmployerEndpoint(environment: ProviderEnvironment): SampleEmployerEndpoint {
   if (environment.env === 'production') {
@@ -40,26 +48,13 @@ export function resolveSampleEmployerEndpoint(environment: ProviderEnvironment):
   if (environment.sampleEmployerBaseUrl === null) {
     throw new AppError('feature_disabled', 'The sample employer integration is not configured.');
   }
-  let url: URL;
-  try {
-    url = new URL(environment.sampleEmployerBaseUrl);
-  } catch (cause) {
-    throw new AppError('internal_error', 'The sample employer address is not a valid URL.', { cause });
-  }
-  if (
-    (url.protocol !== 'http:' && url.protocol !== 'https:') ||
-    url.username !== '' ||
-    url.password !== '' ||
-    url.search !== '' ||
-    url.hash !== ''
-  ) {
-    throw new AppError('internal_error', 'The sample employer address is not a plain http(s) URL.');
-  }
+  const url = parseFixtureAddress(environment.sampleEmployerBaseUrl, 'The sample employer address');
   const apiKey = environment.sampleEmployerApiKey;
   return {
     baseUrl: `${url.origin}${url.pathname.replace(/\/+$/, '')}`,
     hosts: [url.host],
     allowLoopbackHttp: url.protocol === 'http:',
+    trustedInternalOrigins: [url.origin],
     apiKey: apiKey === null || apiKey.trim() === '' ? null : apiKey,
   };
 }

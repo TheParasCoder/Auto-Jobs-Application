@@ -27,13 +27,27 @@ import type { SampleEmployerJobItem } from './schema';
 /**
  * Every open job the tenant lists can be applied to through this integration's documented submit
  * endpoint, which is what `integration_verified` means. Whether a submit may actually happen is
- * still decided elsewhere (grant, kill switches, consent); this is only the route evidence.
+ * still decided elsewhere (grant, kill switches, consent); this is only the route evidence, and it
+ * must never be read as authorization. The adapter cannot see grants: it stamps this route whenever
+ * a tenant key is configured (see `SAMPLE_EMPLOYER_UNVERIFIED_ROUTE` for the other case).
  */
 export const SAMPLE_EMPLOYER_ROUTE: RouteInfo = {
   type: 'native',
   evidence: {
     source: 'integration_verified',
     detail: 'The sample employer accepts applications for this job through its documented integration.',
+  },
+};
+
+/**
+ * The route of a job when this deployment holds no tenant key: the application still happens on the
+ * employer's own pages, but no submit through the integration is possible, so nothing is verified.
+ */
+export const SAMPLE_EMPLOYER_UNVERIFIED_ROUTE: RouteInfo = {
+  type: 'native',
+  evidence: {
+    source: 'source_metadata',
+    detail: 'The sample employer lists this job; no integration key is configured for it here.',
   },
 };
 
@@ -58,14 +72,19 @@ function locationLabel(job: SampleEmployerJobItem): string | null {
 export function mapSampleEmployerJob(
   job: SampleEmployerJobItem,
   board: BoardRef,
-  options: { allowLoopbackHttp: boolean },
+  options: {
+    allowLoopbackHttp: boolean;
+    /** false = no tenant key is configured, so the route is not stamped `integration_verified`. Default true. */
+    canSubmit?: boolean;
+  },
 ): Posting | 'excluded' | null {
   if (job.status === 'closed') return 'excluded';
   if (job.status !== 'open') return null;
 
-  const original = assessUrl(job.jobUrl, options);
+  const links = { allowLoopbackHttp: options.allowLoopbackHttp };
+  const original = assessUrl(job.jobUrl, links);
   if (!original.ok) return null;
-  const apply = job.applyUrl === null || job.applyUrl === undefined ? null : assessUrl(job.applyUrl, options);
+  const apply = job.applyUrl === null || job.applyUrl === undefined ? null : assessUrl(job.applyUrl, links);
 
   const title = truncate(normalizeWhitespace(job.title), MAX_JOB_TITLE);
   const company = truncate(
@@ -94,7 +113,7 @@ export function mapSampleEmployerJob(
         ? null
         : { min: pay.min, max: pay.max, currency: pay.currency, period: oneOf(PAY_PERIODS, pay.period) },
     ),
-    route: SAMPLE_EMPLOYER_ROUTE,
+    route: options.canSubmit === false ? SAMPLE_EMPLOYER_UNVERIFIED_ROUTE : SAMPLE_EMPLOYER_ROUTE,
   };
   const parsed = PostingSchema.safeParse({
     ...content,

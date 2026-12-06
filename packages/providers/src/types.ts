@@ -3,7 +3,11 @@
 import type { AppEnv, Capability, FormSchema, Posting, ProviderId } from '@jaa/contracts';
 import type { Clock, Logger } from '@jaa/platform';
 
-/** The part of the validated config an adapter may see. Fixture URLs are null outside development and tests. */
+/**
+ * The part of the validated config an adapter may see. Fixture URLs are set only where fixtures are
+ * enabled (development, tests, staging) and are always null in production; an adapter that is given
+ * one in production refuses before any I/O.
+ */
 export interface ProviderEnvironment {
   env: AppEnv;
   /** Root of the provider feed fixtures (no trailing slash needed); replaces the real provider origins. */
@@ -13,6 +17,10 @@ export interface ProviderEnvironment {
 }
 
 export interface ProviderContext {
+  /**
+   * Read for timestamps, durations and time limits. It never decides whether or how long an adapter
+   * waits: the rate limit and the retry pauses use the clock and the `sleep` the adapter was built with.
+   */
   clock: Clock;
   logger: Logger;
   environment: ProviderEnvironment;
@@ -45,11 +53,23 @@ export type DiscoverErrorCode =
 export type DiscoverResult =
   | {
       status: 'ok';
-      /** The COMPLETE listing of the board (only a complete listing may mark absent postings as missing). */
+      /**
+       * Every usable posting of the board. Together with `skippedIds` this is the complete listing:
+       * a posting may be marked as missing only when its id is in neither list AND every skipped
+       * item could be named (`skipped === skippedIds.length`). The bundled adapters never return
+       * `ok` when all items were rejected (that is `invalid_response` / `all_items_rejected`).
+       */
       postings: Posting[];
+      /** The provider's validator. Null whenever `skipped > 0`, so a bad parse is never pinned by a 304. */
       etag: string | null;
       /** Postings that failed validation and were left out. */
       skipped: number;
+      /**
+       * Source ids of skipped items, as far as an id could be read from the raw item: these postings
+       * are still listed by the provider and must NOT be treated as removed. Unique, and never the id
+       * of a posting in `postings`. May name fewer items than `skipped` counts.
+       */
+      skippedIds?: string[];
     }
   | { status: 'not_modified' }
   | {

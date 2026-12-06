@@ -163,6 +163,38 @@ describe('providerHosts', () => {
     ).toEqual(['a.example.org:8443', 'b.example.org']);
   });
 
+  it('refuses a fixture address on a portal or on a real provider, in every environment that has fixtures', () => {
+    for (const env of ['development', 'test', 'staging'] as const) {
+      for (const address of [
+        'https://www.linkedin.com/x',
+        'https://in.indeed.com/fixtures',
+        'https://www.naukri.com',
+        'https://naukrigulf.com/feeds',
+        'https://boards-api.greenhouse.io/feeds',
+        'https://api.lever.co',
+      ]) {
+        const refused = expect.objectContaining({ name: 'AppError', code: 'internal_error' }) as unknown;
+        const feeds = environment(env, { feedsBaseUrl: address });
+        // One mistyped variable must not turn an adapter towards a host no code may request.
+        for (const adapter of createProviderRegistry(feeds).list()) {
+          expect(() => adapter.hosts(feeds), `${adapter.id} ${address}`).toThrow(refused);
+        }
+        expect(() => providerHosts(createProviderRegistry(feeds), feeds)).toThrow(refused);
+        const sample = environment(env, { sampleEmployerBaseUrl: address });
+        expect(() => providerHosts(createProviderRegistry(sample), sample)).toThrow(refused);
+      }
+    }
+  });
+
+  it('lists the staging fixture service as the only host when it replaces the providers', () => {
+    const staging = environment('staging', {
+      feedsBaseUrl: 'http://fixtures:8790/feeds',
+      sampleEmployerBaseUrl: 'http://fixtures:8790/sample-employer',
+      sampleEmployerApiKey: 'se-staging-key-not-a-secret',
+    });
+    expect(providerHosts(createProviderRegistry(staging), staging)).toEqual(['fixtures:8790']);
+  });
+
   it('passes on the refusal of fixture feeds in production', () => {
     const config = environment('production', { feedsBaseUrl: 'http://127.0.0.1:8790/feeds' });
     expect(() => providerHosts(createProviderRegistry(config), config)).toThrow(

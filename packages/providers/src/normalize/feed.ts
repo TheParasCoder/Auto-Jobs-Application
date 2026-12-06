@@ -1,10 +1,12 @@
 // What the three read-only feed adapters share: one HTTP client per provider, the mapping from
 // transport outcomes to `DiscoverResult`, and per-item validation that keeps the rest of a board
 // when one posting is malformed.
+import { MAX_ID_LENGTH } from '@jaa/contracts';
 import type { Posting } from '@jaa/contracts';
 import type { Clock } from '@jaa/platform';
 import * as z from 'zod';
 
+import { createEndpointClients } from '../http/endpoint-clients';
 import { createProviderHttp } from '../http/provider-http';
 import type { ProviderHttp, ProviderHttpOutcome } from '../http/provider-http';
 import type { BackoffPolicy } from '../http/backoff';
@@ -19,6 +21,7 @@ import type {
   ProviderEnvironment,
 } from '../types';
 import { isValidBoardToken, resolveFeedEndpoint } from './board';
+import type { FeedEndpoint } from './board';
 import type { FeedProviderId } from './route';
 
 export interface FeedHttpTuning {
@@ -44,13 +47,33 @@ export const FEED_HTTP_DEFAULTS: FeedHttpTuning = {
   backoff: { baseMs: 500, maxMs: 8_000 },
 };
 
+/**
+ * Changes whenever the mapping from a provider item to a `Posting` changes (any of the four
+ * adapters). A stored ETag makes the provider answer 304, which keeps the postings of the mapping
+ * that stored it: whoever stores the ETag should store this number beside it and send the ETag only
+ * while the two still agree.
+ */
+export const FEED_MAPPING_VERSION = 2;
+
 export interface FeedAdapterOptions {
   http?: Partial<FeedHttpTuning>;
-  /** Default: real time on the system clock, no real waiting on a test clock. */
+  /**
+   * Time source of the rate limiter and of `Retry-After` dates. Default: the system clock. The
+   * clock of a call (`ctx.clock`) is read for durations and time limits only and never decides
+   * whether or how long the adapter waits.
+   */
+  clock?: Clock;
+  /** How a pause is waited. Default: a real timer, whatever the clocks are. Tests pass their own. */
   sleep?: Sleep;
   /** Jitter source in [0, 1). */
   random?: () => number;
   userAgent?: string;
+  /**
+   * In the `test` environment an adapter without a fixture address refuses to discover (`blocked` /
+   * `real_network_disabled_in_test`) instead of calling the real provider. Set this for a test that
+   * is meant to reach the real hosts. It has no effect in any other environment.
+   */
+  allowLiveHostsInTest?: boolean;
 }
 
 export type DiscoverError = Extract<DiscoverResult, { status: 'error' }>;
@@ -118,12 +141,31 @@ export interface Collected {
   postings: Posting[];
   /** Items that failed validation or could not be represented safely. */
   skipped: number;
+  /** The ids of skipped items, where one could be read from the raw item. Filled by `collectPostings`. */
+  skippedIds?: string[];
+}
+
+const RAW_ID_PATTERN = /^[\x20-\x7e]+$/;
+
+/**
+ * The id of a raw listing item, read without trusting its shape: a printable string or a whole
+ * number under `id`, as the adapters turn it into `sourceJobId`. Null when there is none.
+ */
+export function rawItemId(raw: unknown): string | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const id = (raw as Record<string, unknown>)['id'];
+  if (typeof id === 'number') return Number.isSafeInteger(id) && id > 0 ? String(id) : null;
+  if (typeof id !== 'string') return null;
+  const text = id.trim();
+  return text !== '' && text.length <= MAX_ID_LENGTH && RAW_ID_PATTERN.test(text) ? text : null;
 }
 
 /**
  * Validates every item on its own and maps the valid ones. `map` returns a posting, `'excluded'`
  * for an item that is valid but not a public vacancy (not counted), or null for one that cannot be
- * used (counted as skipped). A repeated id keeps its first occurrence.
+ * used (counted as skipped). A repeated id keeps its first occurrence. A skipped item is counted
+ * and, when `idOf` can read its id from the raw item, named in `skippedIds`: it is still listed by
+ * the provider, so it must not look removed.
  */
 export function collectPostings<Item>(
   items: readonly unknown[],
@@ -131,17 +173,23 @@ export function collectPostings<Item>(
   map: (item: Item) => Posting | 'excluded' | null,
   into: Collected = { postings: [], skipped: 0 },
   seen: Set<string> = new Set(into.postings.map((posting) => posting.sourceJobId)),
+  idOf: (raw: unknown) => string | null = rawItemId,
 ): Collected {
+  const skip = (raw: unknown): void => {
+    into.skipped += 1;
+    const id = idOf(raw);
+    if (id !== null) (into.skippedIds ??= []).push(id);
+  };
   for (const raw of items) {
     const parsed = schema.safeParse(raw);
     if (!parsed.success) {
-      into.skipped += 1;
+      skip(raw);
       continue;
     }
     const posting = map(parsed.data);
     if (posting === 'excluded') continue;
     if (posting === null) {
-      into.skipped += 1;
+      skip(raw);
       continue;
     }
     if (seen.has(posting.sourceJobId)) continue;
@@ -149,6 +197,23 @@ export function collectPostings<Item>(
     into.postings.push(posting);
   }
   return into;
+}
+
+/**
+ * The `DiscoverResult` of a listing that was read to its end. Every adapter finishes with this, so
+ * the rules for rejected items are the same everywhere:
+ * - items were rejected and none was usable: `invalid_response` / `all_items_rejected`. That is a
+ *   parse that failed (a provider changed a format), not an empty board; reported as `ok` it would
+ *   make every posting of the board look removed;
+ * - some items were rejected: `ok` without the validator (a later 304 must not pin a listing that
+ *   was read badly) and with the ids of the rejected items, so the caller can leave them alone.
+ */
+export function listingResult(collected: Collected, etag: string | null): DiscoverResult {
+  const { postings, skipped } = collected;
+  if (skipped > 0 && postings.length === 0) return discoverError('invalid_response', 'all_items_rejected');
+  const kept = new Set(postings.map((posting) => posting.sourceJobId));
+  const skippedIds = [...new Set(collected.skippedIds ?? [])].filter((id) => !kept.has(id));
+  return { status: 'ok', postings, etag: skipped > 0 ? null : etag, skipped, skippedIds };
 }
 
 export interface FeedRun {
@@ -168,55 +233,45 @@ export interface FeedSpec {
   displayName: string;
   /** Fixed https origins of the provider's listing API; `default` serves a board without a region. */
   origins: { default: string; eu?: string };
-  /** Fetches the COMPLETE listing and maps it. Must not return a partial listing as `ok`. */
+  /**
+   * Fetches the COMPLETE listing and maps it. Must not return a partial listing as `ok`, and should
+   * build its `ok` answer with `listingResult`.
+   */
   list(run: FeedRun): Promise<DiscoverResult>;
 }
 
-interface CachedClient {
-  key: string;
-  clock: Clock;
-  http: ProviderHttp;
-}
-
 /**
- * Builds a discover-only adapter. The adapter owns one HTTP client (rate limit and concurrency are
- * per provider, across all boards) and rebuilds it only when the endpoint or the clock changes.
+ * Builds a discover-only adapter. The adapter owns one HTTP client per endpoint for its whole life:
+ * the rate limit and the concurrency bound are per provider, across all boards and all calls,
+ * whatever context a call brings. Throws RangeError at once for unusable tuning.
  */
 export function createFeedAdapter(spec: FeedSpec, options: FeedAdapterOptions = {}): ProviderAdapter {
   const tuning: FeedHttpTuning = { ...FEED_HTTP_DEFAULTS, ...options.http };
   const realHosts = Object.values(spec.origins).map((origin) => new URL(origin).host);
-  let cached: CachedClient | null = null;
 
-  const endpointFor = (environment: ProviderEnvironment, region: BoardRef['region']) =>
+  const endpointFor = (environment: ProviderEnvironment, region: BoardRef['region']): FeedEndpoint =>
     resolveFeedEndpoint(environment, spec.id, {
       origin: (region === 'eu' ? spec.origins.eu : undefined) ?? spec.origins.default,
       hosts: realHosts,
     });
 
-  function clientFor(ctx: ProviderContext, hosts: string[], allowLoopbackHttp: boolean): ProviderHttp {
-    const key = `${allowLoopbackHttp ? 'loopback' : 'public'}|${hosts.join(',')}`;
-    if (cached?.key !== key || cached.clock !== ctx.clock) {
-      cached = {
-        key,
-        clock: ctx.clock,
-        http: createProviderHttp({
-          allowHosts: hosts,
-          allowLoopbackHttp,
-          timeoutMs: tuning.timeoutMs,
-          maxBytes: tuning.maxBytes,
-          rateLimit: tuning.rateLimit,
-          maxConcurrent: tuning.maxConcurrent,
-          retries: tuning.retries,
-          backoff: tuning.backoff,
-          clock: ctx.clock,
-          ...(options.sleep !== undefined ? { sleep: options.sleep } : {}),
-          ...(options.random !== undefined ? { random: options.random } : {}),
-          ...(options.userAgent !== undefined ? { userAgent: options.userAgent } : {}),
-        }),
-      };
-    }
-    return cached.http;
-  }
+  const clientFor = createEndpointClients((access) =>
+    createProviderHttp({
+      allowHosts: access.hosts,
+      allowLoopbackHttp: access.allowLoopbackHttp,
+      trustedInternalOrigins: access.trustedInternalOrigins,
+      timeoutMs: tuning.timeoutMs,
+      maxBytes: tuning.maxBytes,
+      rateLimit: tuning.rateLimit,
+      maxConcurrent: tuning.maxConcurrent,
+      retries: tuning.retries,
+      backoff: tuning.backoff,
+      ...(options.clock !== undefined ? { clock: options.clock } : {}),
+      ...(options.sleep !== undefined ? { sleep: options.sleep } : {}),
+      ...(options.random !== undefined ? { random: options.random } : {}),
+      ...(options.userAgent !== undefined ? { userAgent: options.userAgent } : {}),
+    }),
+  );
 
   return {
     id: spec.id,
@@ -238,11 +293,16 @@ export function createFeedAdapter(spec: FeedSpec, options: FeedAdapterOptions = 
         log.warn('feed discover refused', { reason: 'invalid_board_token' });
         return discoverError('blocked', 'invalid_board_token');
       }
+      // A test that did not configure the fixtures must not reach (and depend on) a real provider.
+      if (ctx.environment.env === 'test' && !endpoint.fixture && options.allowLiveHostsInTest !== true) {
+        log.warn('feed discover refused', { reason: 'real_network_disabled_in_test' });
+        return discoverError('blocked', 'real_network_disabled_in_test');
+      }
       const startedAt = ctx.clock.now().getTime();
       const result = await spec.list({
         ctx,
         board,
-        http: clientFor(ctx, endpoint.hosts, endpoint.allowLoopbackHttp),
+        http: clientFor(endpoint),
         baseUrl: endpoint.baseUrl,
         boardSegment: encodeURIComponent(board.tenant),
         etag: board.etag,

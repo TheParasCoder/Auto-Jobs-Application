@@ -2,7 +2,7 @@ import { createDb } from '@jaa/db';
 import type { Db } from '@jaa/db';
 import { createLogger, createObjectStorage, systemClock } from '@jaa/platform';
 import type { AppConfig, Clock, Logger, ObjectStorage } from '@jaa/platform';
-import { createAshbyAdapter, createGreenhouseAdapter, createLeverAdapter } from '@jaa/providers';
+import { createProviderRegistry } from '@jaa/providers';
 import type { ProviderAdapter, ProviderEnvironment, ProviderRegistry } from '@jaa/providers';
 
 import { createJobQueue } from './jobs/queue';
@@ -51,10 +51,6 @@ export function providerRegistryOf(adapters: readonly ProviderAdapter[]): Provid
   };
 }
 
-function bundledProviders(): ProviderRegistry {
-  return providerRegistryOf([createGreenhouseAdapter(), createLeverAdapter(), createAshbyAdapter()]);
-}
-
 /**
  * Builds the context from configuration: database pool, object storage, logger, provider registry and
  * queue. Anything passed in `overrides` is used as is and stays the caller's to close. Migrations are
@@ -67,6 +63,9 @@ export async function createAppContext(
   const logger = overrides.logger ?? createLogger(config);
   const clock = overrides.clock ?? systemClock;
   const closers: (() => Promise<void>)[] = [];
+  // One environment for the registry and for callers: the sample employer adapter exists only where
+  // fixtures are enabled (never in production), and fixture endpoints are resolved from the same values.
+  const providerEnvironment = overrides.providerEnvironment ?? providerEnvironmentFromConfig(config);
 
   let db = overrides.db;
   if (db === undefined) {
@@ -91,8 +90,8 @@ export async function createAppContext(
     storage,
     clock,
     logger,
-    providers: overrides.providers ?? bundledProviders(),
-    providerEnvironment: overrides.providerEnvironment ?? providerEnvironmentFromConfig(config),
+    providers: overrides.providers ?? createProviderRegistry(providerEnvironment),
+    providerEnvironment,
     queue: overrides.queue ?? createJobQueue(clock),
   };
 

@@ -19,6 +19,6 @@ export {
   submitResultFromOutcome,
 } from './outcomes';
 export type { Acceptance, OutcomeContext } from './outcomes';
-export { mapSampleEmployerJob, SAMPLE_EMPLOYER_ROUTE } from './posting';
+export { mapSampleEmployerJob, SAMPLE_EMPLOYER_ROUTE, SAMPLE_EMPLOYER_UNVERIFIED_ROUTE } from './posting';
 export { SampleEmployerFormSchema, SampleEmployerJobSchema } from './schema';
 export type { SampleEmployerForm, SampleEmployerJobItem } from './schema';

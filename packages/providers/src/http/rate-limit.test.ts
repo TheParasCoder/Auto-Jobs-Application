@@ -172,10 +172,19 @@ describe('backoffDelayMs', () => {
 });
 
 describe('sleepFor', () => {
-  it('waits in real time only on the system clock', async () => {
+  it('makes pauses virtual only for the test clock; every other clock waits in real time', async () => {
     expect(sleepFor(systemClock)).toBe(timerSleep);
     expect(sleepFor(new FakeClock())).toBe(noWaitSleep);
+    // Not the `systemClock` object, but a clock like any other: wrapped, decorated, built per call.
+    expect(sleepFor({ now: () => new Date() })).toBe(timerSleep);
+    expect(sleepFor({ ...systemClock })).toBe(timerSleep);
     await noWaitSleep(60_000);
+  });
+
+  it('timerSleep really waits', async () => {
+    const startedAt = performance.now();
+    await timerSleep(40);
+    expect(performance.now() - startedAt).toBeGreaterThanOrEqual(30);
   });
 
   it('timerSleep resolves early on abort and at once for a spent signal', async () => {

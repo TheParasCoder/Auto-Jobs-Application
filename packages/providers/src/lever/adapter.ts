@@ -7,6 +7,7 @@ import {
   createFeedAdapter,
   discoverError,
   discoverErrorFromOutcome,
+  listingResult,
   readJsonListing,
 } from '../normalize/feed';
 import type { Collected, FeedAdapterOptions, FeedRun } from '../normalize/feed';
@@ -24,6 +25,26 @@ export const LEVER_EU_API_ORIGIN = 'https://api.eu.lever.co';
 export const LEVER_PAGE_SIZE = 100;
 /** A board that does not end after this many pages is treated as a broken answer, not listed in part. */
 export const LEVER_MAX_PAGES = 100;
+
+export interface LeverListingLimits {
+  /** Items over all pages, usable or not. */
+  maxPostings: number;
+  /** Response bytes over all pages. */
+  maxBytes: number;
+  /** Time for the whole listing, measured on the clock of the call and checked between pages. */
+  maxDurationMs: number;
+}
+
+/**
+ * Bounds for one whole listing. Each page has its own limits (time, size); without these a very
+ * large or misbehaving board could still add up to hours of requests and hundreds of megabytes of
+ * postings in memory. A board beyond them is an error, never a partial listing.
+ */
+export const LEVER_LISTING_LIMITS: LeverListingLimits = {
+  maxPostings: 2_000,
+  maxBytes: 32 * 1_048_576,
+  maxDurationMs: 120_000,
+};
 
 const PageSchema = z.array(z.unknown());
 
@@ -88,12 +109,18 @@ export function mapLeverPosting(posting: LeverPosting, board: BoardRef): Posting
   });
 }
 
-function createLister(pageSize: number) {
+function createLister(pageSize: number, limits: LeverListingLimits) {
   return async function listLever(run: FeedRun): Promise<DiscoverResult> {
     const collected: Collected = { postings: [], skipped: 0 };
     const seen = new Set<string>();
     let firstPageEtag: string | null = null;
+    const startedAt = run.ctx.clock.now().getTime();
+    let bytes = 0;
+    let items = 0;
     for (let page = 0; page < LEVER_MAX_PAGES; page += 1) {
+      if (page > 0 && run.ctx.clock.now().getTime() - startedAt > limits.maxDurationMs) {
+        return discoverError('timeout', 'listing_deadline_exceeded');
+      }
       const url = `${run.baseUrl}/v0/postings/${run.boardSegment}?mode=json&skip=${page * pageSize}&limit=${pageSize}`;
       const outcome = await run.http.get(url, {
         headers: { accept: 'application/json' },
@@ -104,25 +131,24 @@ function createLister(pageSize: number) {
       if (outcome.kind === 'not_modified') return { status: 'not_modified' };
       // A failed page fails the refresh: a partial listing would make live postings look removed.
       if (outcome.kind !== 'ok') return discoverErrorFromOutcome(outcome);
+      bytes += outcome.bytes.byteLength;
+      if (bytes > limits.maxBytes) return discoverError('invalid_response', 'listing_too_large');
       const document = readJsonListing(outcome);
       if (!document.ok) return document.error;
-      const items = PageSchema.safeParse(document.value);
-      if (!items.success) return discoverError('invalid_response', 'unexpected_shape');
+      const pageItems = PageSchema.safeParse(document.value);
+      if (!pageItems.success) return discoverError('invalid_response', 'unexpected_shape');
+      items += pageItems.data.length;
+      if (items > limits.maxPostings) return discoverError('invalid_response', 'listing_too_large');
       if (page === 0) firstPageEtag = outcome.etag;
       collectPostings(
-        items.data,
+        pageItems.data,
         LeverPostingSchema,
         (posting) => mapLeverPosting(posting, run.board),
         collected,
         seen,
       );
-      if (items.data.length < pageSize) {
-        return {
-          status: 'ok',
-          postings: collected.postings,
-          etag: page === 0 ? firstPageEtag : null,
-          skipped: collected.skipped,
-        };
+      if (pageItems.data.length < pageSize) {
+        return listingResult(collected, page === 0 ? firstPageEtag : null);
       }
     }
     return discoverError('invalid_response', 'too_many_pages');
@@ -132,6 +158,8 @@ function createLister(pageSize: number) {
 export interface LeverAdapterOptions extends FeedAdapterOptions {
   /** Postings per request (1 to 100). Tests lower it to exercise paging. */
   pageSize?: number;
+  /** Overrides of `LEVER_LISTING_LIMITS`. Tests lower them. */
+  listing?: Partial<LeverListingLimits>;
 }
 
 /** Lever Postings API: discover only. Applying needs a key issued by the employer, so it is not offered. */
@@ -140,12 +168,16 @@ export function createLeverAdapter(options: LeverAdapterOptions = {}): ProviderA
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > LEVER_PAGE_SIZE) {
     throw new RangeError(`pageSize must be an integer from 1 to ${LEVER_PAGE_SIZE}`);
   }
+  const limits: LeverListingLimits = { ...LEVER_LISTING_LIMITS, ...options.listing };
+  if (!Object.values(limits).every((limit) => Number.isFinite(limit) && limit > 0)) {
+    throw new RangeError('listing limits must be positive numbers');
+  }
   return createFeedAdapter(
     {
       id: 'lever',
       displayName: 'Lever',
       origins: { default: LEVER_API_ORIGIN, eu: LEVER_EU_API_ORIGIN },
-      list: createLister(pageSize),
+      list: createLister(pageSize, limits),
     },
     options,
   );

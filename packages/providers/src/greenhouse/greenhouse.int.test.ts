@@ -22,7 +22,7 @@ beforeEach(() => {
 });
 
 const adapter = (options: Parameters<typeof createGreenhouseAdapter>[0] = {}) =>
-  createGreenhouseAdapter({ sleep: h.sleep, random: () => 1, ...options });
+  createGreenhouseAdapter({ clock: h.clock, sleep: h.sleep, random: () => 1, ...options });
 
 describe('greenhouse adapter', () => {
   it('declares discover only and a fixed host list', () => {
@@ -249,12 +249,61 @@ describe('greenhouse adapter', () => {
     control.addPosting('greenhouse', 'acmenetworks', 'just a string' as never);
     control.addPosting('greenhouse', 'acmenetworks', { ...good, id: 4012345905, title: 'Valid extra' });
     const result = expectOk(await adapter().discover!(h.ctx, h.board('greenhouse', 'acmenetworks')));
-    expect(result.skipped).toBe(6);
-    expect(result.postings).toHaveLength(6);
+    expect(result.skipped).toBe(5);
+    expect(result.postings).toHaveLength(7);
     expect(byId(result.postings, '4012345905').title).toBe('Valid extra');
+    // A timestamp only fills an optional field: an unreadable one costs the date, never the posting.
+    expect(byId(result.postings, '4012345903')).toMatchObject({ title: good['title'], updatedAt: null });
+    // The rejected items are named as far as an id can be read, so they are not taken for removed ...
+    expect(result.skippedIds).toEqual(['not-a-number', '4012345901', '4012345902', '4012345904']);
+    // ... and a listing that was not read completely is never pinned by its validator.
+    expect(result.etag).toBeNull();
     const logged = h.logger.text();
     expect(logged).not.toContain('javascript:');
     expect(logged).not.toContain('Broken id');
+  });
+
+  it('reports a board whose items were all rejected as an error, never as an empty ok listing', async () => {
+    const { control } = h.server;
+    const jobs = control.postings('greenhouse', 'acmenetworks') ?? [];
+    expect(jobs).toHaveLength(5);
+    // The provider's own documented example has a plain-http link: every item fails the link rule.
+    for (const job of jobs) {
+      const id = (job as { id: number }).id;
+      control.updatePosting('greenhouse', 'acmenetworks', String(id), {
+        absolute_url: `http://boards.greenhouse.io/acmenetworks/jobs/${id}`,
+      });
+    }
+    const result = await adapter().discover!(h.ctx, h.board('greenhouse', 'acmenetworks'));
+    // `ok` with no postings (and the ETag) would make every job of the board look removed, and a
+    // later 304 would keep it that way.
+    expect(result).toEqual({
+      status: 'error',
+      code: 'invalid_response',
+      retryAfterSeconds: null,
+      detail: 'all_items_rejected',
+    });
+    expect(h.logger.text()).toContain('all_items_rejected');
+  });
+
+  it('keeps every posting when only a timestamp is spelled in an unexpected way', async () => {
+    const { control } = h.server;
+    const jobs = control.postings('greenhouse', 'acmenetworks') ?? [];
+    for (const job of jobs) {
+      control.updatePosting('greenhouse', 'acmenetworks', String((job as { id: number }).id), {
+        // "-0500" instead of "-05:00": the format change that used to empty the board.
+        updated_at: '2026-11-20T10:00:00-0500',
+        first_published: 12,
+      });
+    }
+    const result = expectOk(await adapter().discover!(h.ctx, h.board('greenhouse', 'acmenetworks')));
+    expect(result.skipped).toBe(0);
+    expect(result.skippedIds).toEqual([]);
+    expect(result.postings).toHaveLength(5);
+    expect(result.etag).toMatch(/^W\/"/);
+    for (const posting of result.postings) {
+      expect(posting.updatedAt).toBe('2026-11-20T15:00:00.000Z');
+    }
   });
 
   it('leaves out prospect posts and repeated ids without counting them as malformed', async () => {
@@ -382,7 +431,13 @@ describe('greenhouse adapter', () => {
         code: 'invalid_response',
         detail: 'http_201',
       });
-      expect(await run('empty')).toEqual({ status: 'ok', postings: [], etag: null, skipped: 0 });
+      expect(await run('empty')).toEqual({
+        status: 'ok',
+        postings: [],
+        etag: null,
+        skipped: 0,
+        skippedIds: [],
+      });
       expect(server.hits.map((hit) => hit.url)).toEqual(
         ['redirect', 'offsite', 'html', 'broken', 'shape', 'list', 'created', 'empty'].map(
           (board) => `/feeds/greenhouse/v1/boards/${board}/jobs?content=true`,
@@ -392,6 +447,81 @@ describe('greenhouse adapter', () => {
     } finally {
       await server.close();
     }
+  });
+
+  it('keeps the rate limit when the clock of a call is not the system clock and no sleep is injected', async () => {
+    // No `sleep` and no `clock` option: the pauses are real, whatever clock the context carries.
+    const greenhouse = createGreenhouseAdapter({ http: { rateLimit: { perSecond: 20, burst: 1 } } });
+    const clockBefore = h.clock.now().getTime();
+    const startedAt = performance.now();
+    for (let i = 0; i < 4; i += 1) {
+      expectOk(await greenhouse.discover!(h.ctx, h.board('greenhouse', 'acmenetworks')));
+    }
+    // Three waits of 50 ms. With the pauses switched off this took a few milliseconds.
+    expect(performance.now() - startedAt).toBeGreaterThanOrEqual(120);
+    // The clock of the context is read, never moved.
+    expect(h.clock.now().getTime()).toBe(clockBefore);
+  });
+
+  it('keeps one request at a time when every call brings a new clock object', async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const server = await startScriptedServer((_hit, res) => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      setTimeout(() => {
+        inFlight -= 1;
+        sendJson(res, 200, { jobs: [] });
+      }, 10);
+    });
+    try {
+      const greenhouse = adapter({ http: { rateLimit: { perSecond: 1000, burst: 1000 } } });
+      const environment = { ...h.environment, feedsBaseUrl: server.url };
+      const results = await Promise.all(
+        Array.from({ length: 12 }, () =>
+          greenhouse.discover!(
+            // A decorated clock, a per-job context: a new object on every call.
+            { ...h.ctx, environment: { ...environment }, clock: { now: () => new Date() } },
+            h.board('greenhouse', 'acme'),
+          ),
+        ),
+      );
+      expect(results.every((result) => result.status === 'ok')).toBe(true);
+      expect(server.hits).toHaveLength(12);
+      // The adapter is configured for one request at a time, across all calls.
+      expect(peak).toBe(1);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('refuses the real provider in the test environment unless a test asks for it', async () => {
+    const environment = { ...h.environment, feedsBaseUrl: null };
+    const result = await adapter().discover!(
+      { ...h.ctx, environment },
+      h.board('greenhouse', 'acmenetworks'),
+    );
+    expect(result).toEqual({
+      status: 'error',
+      code: 'blocked',
+      retryAfterSeconds: null,
+      detail: 'real_network_disabled_in_test',
+    });
+    // The switch exists, and an aborted call shows it is honoured without touching the network.
+    const live = await adapter({ allowLiveHostsInTest: true }).discover!(
+      { ...h.ctx, environment, signal: AbortSignal.abort() },
+      h.board('greenhouse', 'acmenetworks'),
+    );
+    expect(live).toMatchObject({ status: 'error', code: 'timeout', detail: 'aborted' });
+    expect(h.server.control.requestLog()).toEqual([]);
+  });
+
+  it('refuses unusable tuning when the adapter is built, not on the first request', () => {
+    expect(() => createGreenhouseAdapter({ http: { maxConcurrent: 0 } })).toThrow(RangeError);
+    expect(() => createGreenhouseAdapter({ http: { timeoutMs: 500_000 } })).toThrow(RangeError);
+    expect(() => createGreenhouseAdapter({ http: { rateLimit: { perSecond: 0, burst: 1 } } })).toThrow(
+      RangeError,
+    );
   });
 
   it('throws in production when fixture feeds are configured, and requests nothing', async () => {

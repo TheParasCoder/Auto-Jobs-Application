@@ -2,13 +2,13 @@
 // timeout, size cap) and adds what a polite API consumer needs: a rate limit, bounded concurrency,
 // conditional requests and bounded retries. It never throws for anything a request can do: every
 // result is a typed outcome.
-import { isSafeFetchError, safeFetch } from '@jaa/platform';
+import { isSafeFetchError, safeFetch, systemClock } from '@jaa/platform';
 import type { Clock, SafeFetchErrorCode, SafeFetchMethod } from '@jaa/platform';
 
 import { backoffDelayMs, parseRetryAfter } from './backoff';
 import type { BackoffPolicy } from './backoff';
 import { Semaphore } from './semaphore';
-import { sleepFor } from './sleep';
+import { timerSleep } from './sleep';
 import type { Sleep } from './sleep';
 import { TokenBucket } from './token-bucket';
 import type { RateLimit } from './token-bucket';
@@ -18,6 +18,12 @@ export interface ProviderHttpOptions {
   allowHosts: readonly string[];
   /** Development and tests only: lets a loopback fixture server be reached over http. */
   allowLoopbackHttp: boolean;
+  /**
+   * Staging fixtures only: exact origins inside the deployment's own private network, such as
+   * `http://fixtures:8790`, handed to the hardened fetch unchanged. It honours an entry only for a
+   * private host name that is also in `allowHosts`. Leave it out (or empty) for a real provider.
+   */
+  trustedInternalOrigins?: readonly string[];
   /** Total time for one attempt, including the body. */
   timeoutMs: number;
   /** Cap on the decoded response body. */
@@ -26,8 +32,12 @@ export interface ProviderHttpOptions {
   maxConcurrent: number;
   /** Extra attempts after the first for GET / HEAD on 429, 5xx and connection failures. */
   retries: number;
-  clock: Clock;
-  /** Default: real time on the system clock, no real waiting on a test clock (`sleepFor`). */
+  /** Time source of the rate limiter and of `Retry-After` dates. Default: the system clock. */
+  clock?: Clock;
+  /**
+   * How a pause is waited. Default: a real timer (`timerSleep`), whatever `clock` is, so that the
+   * rate limit and the retry pauses can never be switched off by accident. Tests pass their own.
+   */
   sleep?: Sleep;
   /** Jitter source in [0, 1). Default `Math.random`. */
   random?: () => number;
@@ -91,7 +101,10 @@ export type ProviderHttpOutcome =
   | {
       kind: 'failed';
       code: ProviderHttpFailureCode;
-      /** false = certainly nothing left this process; true = the request may have reached the server. */
+      /**
+       * false = certainly nothing left this process (no connection was ever established for any
+       * attempt); true = the request may have reached the server.
+       */
       sent: boolean;
       /** A code-like reason; never the URL. */
       detail: string;
@@ -109,12 +122,16 @@ export interface ProviderHttp {
 
 export const PROVIDER_HTTP_DEFAULT_BACKOFF: BackoffPolicy = { baseMs: 500, maxMs: 8_000 };
 export const MAX_PROVIDER_HTTP_RETRIES = 6;
+/** The longest total time the hardened fetch accepts for one attempt. */
+export const PROVIDER_HTTP_MAX_TIMEOUT_MS = 120_000;
 
 const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([429, 500, 502, 503, 504]);
 const MAX_ETAG_LENGTH = 256;
 // entity-tag = [ "W/" ] DQUOTE *etagc DQUOTE (RFC 9110 section 8.8.3)
 const ETAG_PATTERN = /^(?:W\/)?"[!#-~]*"$/;
 
+// `sent` here is only the fallback for an error that does not say whether a connection existed
+// (`requestWritten`); it errs on the side of "may have been sent".
 const FAILURES: Record<SafeFetchErrorCode, { code: ProviderHttpFailureCode; sent: boolean }> = {
   invalid_url: { code: 'blocked', sent: false },
   scheme_not_allowed: { code: 'blocked', sent: false },
@@ -136,18 +153,12 @@ const FAILURES: Record<SafeFetchErrorCode, { code: ProviderHttpFailureCode; sent
   invalid_json: { code: 'invalid_response', sent: true },
 };
 
-// Connection failures that happen before a request line can be written.
-const NOT_SENT_ERRNO: ReadonlySet<string> = new Set([
-  'ECONNREFUSED',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-]);
+const ERRNO_PATTERN = /^[A-Z][A-Z0-9_]{1,63}$/;
 
+/** The system error name behind a connection failure, for the detail text only. It decides nothing. */
 function errnoOf(error: unknown): string | null {
   const cause = error instanceof Error ? (error.cause as { code?: unknown } | undefined) : undefined;
-  return typeof cause?.code === 'string' ? cause.code : null;
+  return typeof cause?.code === 'string' && ERRNO_PATTERN.test(cause.code) ? cause.code : null;
 }
 
 /** A usable entity tag, or null. Anything else is dropped instead of being sent or stored. */
@@ -194,16 +205,23 @@ function intInRange(value: number, min: number, max: number, name: string): numb
  * `request` itself never rejects.
  */
 export function createProviderHttp(options: ProviderHttpOptions): ProviderHttp {
-  const sleep = options.sleep ?? sleepFor(options.clock);
+  const clock = options.clock ?? systemClock;
+  // Never derived from the clock: a clock that is not the system clock object must not make the
+  // pauses virtual. Whoever wants virtual pauses (a test) says so with `sleep`.
+  const sleep = options.sleep ?? timerSleep;
   const random = options.random ?? Math.random;
   const backoff: BackoffPolicy = { ...PROVIDER_HTTP_DEFAULT_BACKOFF, ...options.backoff };
   if (!(backoff.baseMs >= 0) || !(backoff.maxMs >= backoff.baseMs) || !Number.isFinite(backoff.maxMs)) {
     throw new RangeError('backoff needs 0 <= baseMs <= maxMs');
   }
   const defaultRetries = intInRange(options.retries, 0, MAX_PROVIDER_HTTP_RETRIES, 'retries');
+  // The limits of the hardened fetch: a value outside them would fail every single request.
+  intInRange(options.timeoutMs, 1, PROVIDER_HTTP_MAX_TIMEOUT_MS, 'timeoutMs');
+  intInRange(options.maxBytes, 1, 64 * 1_048_576, 'maxBytes');
   const allowHosts = [...options.allowHosts];
   if (allowHosts.length === 0) throw new RangeError('allowHosts must not be empty');
-  const bucket = new TokenBucket({ ...options.rateLimit }, options.clock, sleep);
+  const trustedInternalOrigins = [...(options.trustedInternalOrigins ?? [])];
+  const bucket = new TokenBucket({ ...options.rateLimit }, clock, sleep);
   const slots = new Semaphore(options.maxConcurrent);
 
   async function request(input: ProviderHttpRequest): Promise<ProviderHttpOutcome> {
@@ -221,11 +239,13 @@ export function createProviderHttp(options: ProviderHttpOptions): ProviderHttp {
     if (etag !== null) headers['if-none-match'] = etag;
     const { signal } = input;
     let attempts = 0;
+    // True once any attempt of this call had a connection: from then on the request may have arrived.
+    let written = false;
     const aborted = (): ProviderHttpOutcome => ({
       kind: 'failed',
       code: 'aborted',
       // Aborted while waiting for a slot, a token or a retry pause: the pending attempt was never sent.
-      sent: attempts > 0,
+      sent: written,
       detail: 'aborted',
       attempts,
     });
@@ -241,6 +261,7 @@ export function createProviderHttp(options: ProviderHttpOptions): ProviderHttp {
           const response = await safeFetch(input.url, {
             allowedHosts: allowHosts,
             allowLoopbackHttp: options.allowLoopbackHttp,
+            ...(trustedInternalOrigins.length > 0 ? { trustedInternalOrigins } : {}),
             method,
             headers,
             ...(input.body !== undefined ? { body: input.body } : {}),
@@ -250,6 +271,7 @@ export function createProviderHttp(options: ProviderHttpOptions): ProviderHttp {
             maxRedirects: 0,
             ...(signal !== undefined ? { signal } : {}),
           });
+          written = true;
           const { status } = response;
           if (status === 304 && etag !== null) {
             return { kind: 'not_modified', etag: normalizeEtag(response.headers['etag']) ?? etag, attempts };
@@ -258,7 +280,7 @@ export function createProviderHttp(options: ProviderHttpOptions): ProviderHttp {
           if (status >= 200 && status < 300) {
             return { kind: 'ok', etag: normalizeEtag(response.headers['etag']), ...part };
           }
-          const retryAfterSeconds = parseRetryAfter(response.headers['retry-after'], options.clock.now());
+          const retryAfterSeconds = parseRetryAfter(response.headers['retry-after'], clock.now());
           const giveUp: ProviderHttpOutcome = { kind: 'http_error', retryAfterSeconds, ...part };
           if (!RETRYABLE_STATUSES.has(status) || retryIndex >= retries) return giveUp;
           pauseMs = backoffDelayMs(retryIndex, backoff, random);
@@ -273,12 +295,16 @@ export function createProviderHttp(options: ProviderHttpOptions): ProviderHttp {
             return { kind: 'failed', code: 'network', sent: true, detail: 'unexpected_error', attempts };
           }
           const mapped = FAILURES[error.code];
+          // What the transport observed, not what an error name suggests: `requestWritten` is false
+          // only when no connection was established (refused URL, DNS failure, refused connection,
+          // unfinished TLS handshake, a timeout or an abort before the connection). An error that
+          // does not carry the fact falls back to the cautious table above.
+          if (error.requestWritten ?? mapped.sent) written = true;
           const errno = error.code === 'network_error' ? errnoOf(error) : null;
-          const sent = mapped.sent && !(errno !== null && NOT_SENT_ERRNO.has(errno));
           const failure: ProviderHttpOutcome = {
             kind: 'failed',
             code: mapped.code,
-            sent,
+            sent: written,
             detail: errno === null ? error.code : `${error.code}:${errno}`,
             attempts,
           };

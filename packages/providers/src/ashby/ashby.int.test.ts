@@ -22,7 +22,7 @@ beforeEach(() => {
 });
 
 const adapter = (options: Parameters<typeof createAshbyAdapter>[0] = {}) =>
-  createAshbyAdapter({ sleep: h.sleep, random: () => 1, ...options });
+  createAshbyAdapter({ clock: h.clock, sleep: h.sleep, random: () => 1, ...options });
 
 const INITECH = 'b3d9f6a2-18c4-4e7b-8f35-2a6c9e0d4b0';
 
@@ -129,7 +129,10 @@ describe('ashby adapter', () => {
 
     // The two seeded cross-board scenarios hold on adapter output, not only on the raw fixture data.
     const lever = expectOk(
-      await createLeverAdapter({ sleep: h.sleep }).discover!(h.ctx, h.board('lever', 'globexsystems')),
+      await createLeverAdapter({ clock: h.clock, sleep: h.sleep }).discover!(
+        h.ctx,
+        h.board('lever', 'globexsystems'),
+      ),
     );
     expect(sameReliableIdentity(byId(lever.postings, first.id), shared)).toBe(true);
     const leverSupport = byId(lever.postings, FEED_SCENARIOS.probableDuplicate.first.id);
@@ -190,11 +193,22 @@ describe('ashby adapter', () => {
       jobUrl: 'https://jobs.ashbyhq.com/initech/from-url',
     });
     control.addPosting('ashby', 'initech', { ...good, id: 'no-apply', applyUrl: null });
+    control.addPosting('ashby', 'initech', {
+      ...good,
+      id: undefined,
+      title: '',
+      jobUrl: 'https://jobs.ashbyhq.com/initech/untitled-from-url',
+    });
     const result = expectOk(await adapter().discover!(h.ctx, h.board('ashby', 'initech')));
     expect(result.skipped).toBe(3);
+    // Named by the id the mapper would have used: `id`, or the last segment of the posting link.
+    expect(result.skippedIds).toEqual(['no-title', 'bad-url', 'untitled-from-url']);
+    expect(result.etag).toBeNull();
     const ids = result.postings.map((posting) => posting.sourceJobId);
     expect(ids).not.toContain('unlisted');
     expect(ids).toContain('from-url');
+    // An unreadable date costs the date, not the posting.
+    expect(byId(result.postings, 'bad-date').publishedAt).toBeNull();
     expect(byId(result.postings, 'hidden-pay').compensation).toBeNull();
     expect(byId(result.postings, 'no-apply')).toMatchObject({
       applyUrl: null,
@@ -202,6 +216,19 @@ describe('ashby adapter', () => {
         type: 'unknown',
         evidence: { source: 'none', detail: 'The source gave no usable apply link.' },
       },
+    });
+  });
+
+  it('reports a board whose items were all rejected as an error, not as an empty board', async () => {
+    const { control } = h.server;
+    for (const job of control.postings('ashby', 'initech') ?? []) {
+      control.updatePosting('ashby', 'initech', String((job as { id: string }).id), { title: 42 });
+    }
+    expect(await adapter().discover!(h.ctx, h.board('ashby', 'initech'))).toEqual({
+      status: 'error',
+      code: 'invalid_response',
+      retryAfterSeconds: null,
+      detail: 'all_items_rejected',
     });
   });
 

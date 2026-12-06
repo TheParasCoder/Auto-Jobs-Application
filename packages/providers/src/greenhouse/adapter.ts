@@ -8,6 +8,7 @@ import {
   discoverError,
   discoverErrorFromOutcome,
   JobsEnvelopeSchema,
+  listingResult,
   readJsonListing,
 } from '../normalize/feed';
 import type { FeedAdapterOptions, FeedRun } from '../normalize/feed';
@@ -87,10 +88,10 @@ async function listGreenhouse(run: FeedRun): Promise<DiscoverResult> {
   if (!document.ok) return document.error;
   const envelope = JobsEnvelopeSchema.safeParse(document.value);
   if (!envelope.success) return discoverError('invalid_response', 'unexpected_shape');
-  const { postings, skipped } = collectPostings(envelope.data.jobs, GreenhouseJobSchema, (job) =>
+  const collected = collectPostings(envelope.data.jobs, GreenhouseJobSchema, (job) =>
     mapGreenhouseJob(job, run.board),
   );
-  return { status: 'ok', postings, etag: outcome.etag, skipped };
+  return listingResult(collected, outcome.etag);
 }
 
 /** Greenhouse public Job Board API: discover only. Applying needs the employer's API key, so it is not offered. */

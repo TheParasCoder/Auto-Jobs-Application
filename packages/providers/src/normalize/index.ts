@@ -1,4 +1,10 @@
-export { BOARD_TOKEN_PATTERN, isValidBoardToken, resolveFeedEndpoint } from './board';
+export {
+  BOARD_TOKEN_PATTERN,
+  isValidBoardToken,
+  parseFixtureAddress,
+  REAL_PROVIDER_DOMAINS,
+  resolveFeedEndpoint,
+} from './board';
 export type { FeedEndpoint } from './board';
 export {
   collectPostings,
@@ -6,7 +12,10 @@ export {
   discoverError,
   discoverErrorFromOutcome,
   FEED_HTTP_DEFAULTS,
+  FEED_MAPPING_VERSION,
   JobsEnvelopeSchema,
+  listingResult,
+  rawItemId,
   readJsonListing,
 } from './feed';
 export type { Collected, DiscoverError, FeedAdapterOptions, FeedHttpTuning, FeedRun, FeedSpec } from './feed';

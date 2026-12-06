@@ -7,6 +7,8 @@ import {
   discoverError,
   discoverErrorFromOutcome,
   JobsEnvelopeSchema,
+  listingResult,
+  rawItemId,
   readJsonListing,
 } from '../normalize/feed';
 import type { FeedAdapterOptions, FeedRun } from '../normalize/feed';
@@ -94,6 +96,14 @@ function idFromUrl(jobUrl: string): string {
   }
 }
 
+/** The id `mapAshbyJob` would use, read from a raw item that did not pass validation. */
+function rawAshbyId(raw: unknown): string | null {
+  const id = rawItemId(raw);
+  if (id !== null) return id;
+  const jobUrl = typeof raw === 'object' && raw !== null ? (raw as { jobUrl?: unknown }).jobUrl : null;
+  return typeof jobUrl === 'string' ? rawItemId({ id: idFromUrl(jobUrl) }) : null;
+}
+
 export function mapAshbyJob(job: AshbyJob, board: BoardRef): Posting | 'excluded' | null {
   if (job.isListed === false) return 'excluded';
   const locations = [
@@ -137,10 +147,15 @@ async function listAshby(run: FeedRun): Promise<DiscoverResult> {
   if (!document.ok) return document.error;
   const envelope = JobsEnvelopeSchema.safeParse(document.value);
   if (!envelope.success) return discoverError('invalid_response', 'unexpected_shape');
-  const { postings, skipped } = collectPostings(envelope.data.jobs, AshbyJobSchema, (job) =>
-    mapAshbyJob(job, run.board),
+  const collected = collectPostings(
+    envelope.data.jobs,
+    AshbyJobSchema,
+    (job) => mapAshbyJob(job, run.board),
+    undefined,
+    undefined,
+    rawAshbyId,
   );
-  return { status: 'ok', postings, etag: outcome.etag, skipped };
+  return listingResult(collected, outcome.etag);
 }
 
 /** Ashby public job posting API: discover only. */

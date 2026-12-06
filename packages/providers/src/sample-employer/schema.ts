@@ -3,10 +3,14 @@
 import { FormQuestionSchema, MAX_FORM_QUESTIONS, MAX_ID_LENGTH, RevisionSchema } from '@jaa/contracts';
 import * as z from 'zod';
 
-const text = z.string().nullish();
+// Optional detail: a value of the wrong type is read as absent instead of costing the posting.
+const text = z.string().nullish().catch(null);
 const amount = z.number().nullish();
 
-/** One entry of `GET /api/v1/tenants/:tenant/jobs`. Enumerated fields are checked by the mapper. */
+/**
+ * One entry of `GET /api/v1/tenants/:tenant/jobs`. Enumerated fields are checked by the mapper.
+ * Strict: id, title, link and status (what identifies a job and decides whether it is shown).
+ */
 export const SampleEmployerJobSchema = z.object({
   id: z.string().min(1).max(MAX_ID_LENGTH),
   requisitionId: text,
@@ -18,12 +22,12 @@ export const SampleEmployerJobSchema = z.object({
   workMode: text,
   employmentType: text,
   description: text,
-  postedAt: text,
-  updatedAt: text,
+  postedAt: z.unknown().optional(),
+  updatedAt: z.unknown().optional(),
   jobUrl: z.string(),
   applyUrl: text,
   status: z.string(),
-  compensation: z.object({ min: amount, max: amount, currency: text, period: text }).nullish(),
+  compensation: z.object({ min: amount, max: amount, currency: text, period: text }).nullish().catch(null),
 });
 export type SampleEmployerJobItem = z.infer<typeof SampleEmployerJobSchema>;
 
