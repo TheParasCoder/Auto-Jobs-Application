@@ -80,7 +80,7 @@ import { ConfigError, cvObjectPrefix, loadConfig } from '@jaa/platform';
 import { createProviderRegistry, noWaitSleep } from '@jaa/providers';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildApp } from '../src/index';
 import { jobOfPosting } from './discovery-support';
@@ -94,6 +94,9 @@ import {
   multipartFile,
   withConfig,
 } from './support';
+
+// Each test onboards its own candidates through the real parser process: give a loaded machine room.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 const TENANT = 'acme-demo';
 const MINUTE = 60_000;

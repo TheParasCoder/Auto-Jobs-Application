@@ -17,6 +17,7 @@
 
 // The CV parser's worker bundle ships no types; its declaration lives beside the parser and is not
 // part of the root program unless it is named here (the root typecheck compiles this script).
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference -- an ambient declaration cannot be imported
 /// <reference path="../packages/cv/src/pdfjs-worker.d.ts" />
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

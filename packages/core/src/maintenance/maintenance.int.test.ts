@@ -224,6 +224,19 @@ describe('scheduleRecurring', () => {
     expect(refreshes.every((job) => job.dedupeKey?.startsWith('feed.refresh:') === true)).toBe(true);
   });
 
+  it('keeps one sweep when several workers tick at the same moment', async () => {
+    const ticks = await Promise.all([1, 2, 3, 4].map(() => scheduleRecurring(ctx)));
+    expect(ticks.filter((tick) => tick.sweepEnqueued)).toHaveLength(1);
+    expect(ticks.reduce((sum, tick) => sum + tick.feedRefreshes, 0)).toBe(
+      Object.keys(t.seeded.boards).length,
+    );
+    const queued = await ctx.db.select().from(jobs).where(eq(jobs.status, 'queued'));
+    expect(queued.filter((job) => job.kind === 'maintenance.sweep')).toHaveLength(1);
+    expect(queued.filter((job) => job.kind === 'feed.refresh')).toHaveLength(
+      Object.keys(t.seeded.boards).length,
+    );
+  });
+
   it('waits for the sweep interval before the next sweep', async () => {
     await ctx.db.delete(jobs);
     expect((await scheduleRecurring(ctx)).sweepEnqueued).toBe(true);
@@ -369,6 +382,17 @@ describe('maintenance.sweep: retention', () => {
       .set({ currentDraftId: currentDraft })
       .where(eq(applications.id, application));
 
+    // An old draft that was never replaced is not "superseded", whatever its age and wherever the
+    // application's pointer is.
+    const otherApplication = await insertApplication(user.userId, await insertFeedJob());
+    const oldUnreplacedDraft = await insertDraft(
+      user.userId,
+      otherApplication,
+      1,
+      'ready',
+      past(retention.supersededDraftsDays),
+    );
+
     // Expired postings: free to go, too young, applied to, annotated by a candidate.
     const expired = (expiredAt: Date) =>
       insertFeedJob({ status: 'expired', expiredAt, lastSeenAt: expiredAt });
@@ -445,6 +469,7 @@ describe('maintenance.sweep: retention', () => {
       ['recent search', searchRuns, newRun],
       ['recent superseded draft', applicationDrafts, newDraft],
       ['current draft', applicationDrafts, currentDraft],
+      ['old draft that was never replaced', applicationDrafts, oldUnreplacedDraft],
       ['recently expired posting', canonicalJobs, youngPosting],
       ['expired posting with an application', canonicalJobs, appliedPosting],
       ['expired posting with a label', canonicalJobs, labelledPosting],

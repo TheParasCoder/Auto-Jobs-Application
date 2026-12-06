@@ -122,7 +122,11 @@ export interface OnboardedCandidate {
   profileRevisionId: string;
   /** The total experience the candidate confirmed with the approval, in months. */
   confirmedTotalMonths: number | null;
-  /** As computed after everything was saved (`complete` is false with `skipQuestionnaire`... only if an item is open). */
+  /**
+   * The questionnaire as computed after everything was saved. With `skipQuestionnaire` it can say
+   * `complete` (every item is answered) while the account's onboarding is still unfinished, because
+   * the completion itself was not recorded.
+   */
   questionnaire: QuestionnaireStatus;
 }
 
