@@ -1,0 +1,88 @@
+packages:
+  - apps/*
+  - packages/*
+  - fixtures
+  - e2e
+
+# One place for every version. package.json files reference these with "catalog:".
+catalog:
+  '@aws-sdk/client-s3': 3.1185.0
+  '@aws-sdk/s3-request-presigner': 3.1185.0
+  '@electric-sql/pglite': ^0.6.1
+  '@eslint/js': ^10.0.1
+  '@fastify/cookie': ^11.1.5
+  '@fastify/cors': ^11.4.3
+  '@fastify/formbody': ^9.0.2
+  '@fastify/helmet': ^13.2.1
+  '@fastify/multipart': ^10.1.9
+  '@fastify/rate-limit': ^11.3.0
+  '@playwright/test': 1.65.2
+  '@testing-library/dom': ^10.4.2
+  '@testing-library/jest-dom': ^8.0.0
+  '@testing-library/react': ^16.3.3
+  '@testing-library/user-event': ^14.6.14
+  '@types/chrome': ^0.3.9
+  '@types/node': ^24.19.4
+  '@types/pdfkit': ^0.17.7
+  '@types/pg': ^8.23.1
+  '@types/react': ^19.3.3
+  '@types/react-dom': ^19.3.0
+  '@types/yauzl': ^3.4.0
+  '@vitejs/plugin-react': ^6.3.1
+  '@vitest/coverage-v8': 5.1.2
+  drizzle-kit: ^0.31.11
+  drizzle-orm: ^0.45.4
+  entities: ^9.0.0
+  esbuild: ^0.28.2
+  eslint: ^10.16.0
+  eslint-plugin-jsx-a11y: ^6.10.2
+  eslint-plugin-react-hooks: ^7.1.1
+  fastify: ^5.12.8
+  fflate: ^0.8.3
+  globals: ^17.15.0
+  htmlparser2: ^12.0.0
+  jose: ^6.2.19
+  jsdom: ^31.0.1
+  openid-client: ^6.9.1
+  pdfjs-dist: 6.5.438
+  pdfkit: ^0.21.0
+  pg: ^8.23.1
+  pino: ^10.4.0
+  prettier: 3.10.2
+  react: ^19.3.1
+  react-dom: ^19.3.1
+  saxes: ^6.0.0
+  tsx: ^4.23.15
+  typescript: 6.0.3
+  typescript-eslint: ^8.74.0
+  vite: ^8.4.1
+  vitest: 5.1.2
+  yauzl: ^3.4.0
+  zod: ^4.6.7
+
+# Dependency build scripts are blocked unless listed here.
+allowBuilds:
+  esbuild: true
+
+# pdf.js lists a native canvas as optional; text extraction does not need it and we want no native add-ons.
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'
+
+# eslint-plugin-jsx-a11y still declares eslint "^3 ... ^9" as peer but runs fine on ESLint 10.
+overrides:
+  'eslint-plugin-jsx-a11y>eslint:peer': '>=9'
+
+# `pnpm add` writes new dependencies to the catalog and rejects versions outside it.
+catalogMode: strict
+
+# Fail the install on a Node.js version outside "engines".
+engineStrict: true
+
+# Never start an implicit install from `pnpm run` / `pnpm exec`; only warn when node_modules is out of date.
+verifyDepsBeforeRun: warn
+
+# "latest" of these is a different major than the one we run: keep `pnpm update --latest` away from them.
+update:
+  ignoreDeps:
+    - typescript
+    - '@types/node'
