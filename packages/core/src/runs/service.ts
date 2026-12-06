@@ -15,6 +15,7 @@ import type {
   EventsQuery,
   JobSummary,
   Preferences,
+  ProfileData,
   RunEventPage,
 } from '@jaa/contracts';
 import {
@@ -34,11 +35,16 @@ import { and, asc, desc, eq, gt, inArray } from 'drizzle-orm';
 
 import { applicationNotFound, findCv, toSelectedCv } from '../applications/records';
 import type { ApplicationCvRow, ApplicationRow } from '../applications/records';
-import { evaluateApplicationEligibility, loadApplicationParts } from '../applications/run-support';
+import {
+  evaluateApplicationEligibility,
+  loadApplicationParts,
+  submitContactOf,
+} from '../applications/run-support';
 import type { ApplicationForRun } from '../applications/run-support';
 import { transitionApplication, writeApplicationEvent } from '../applications/transition';
 import type { AppContext } from '../context';
 import { toJobSummary } from '../discovery';
+import { loadApprovedProfileData } from '../discovery/candidate';
 import { loadJobLinks } from '../discovery/job-records';
 import { capabilityDenied, loadPolicyFacts } from '../policy';
 import type { PolicyFacts } from '../policy';
@@ -76,6 +82,8 @@ interface Assessment {
 
 const RUN_BLOCKER_TEXT = {
   run_cv_missing: 'Choose a CV for the run first.',
+  contact_phone_missing:
+    'Add a phone number to your profile (or answer the phone question in this draft): employers refuse applications without one.',
   cv_differs_from_run:
     'This draft was prepared with a different CV. Prepare it again with the CV selected for the run.',
 } as const;
@@ -91,6 +99,7 @@ async function assess(
   application: ApplicationRow,
   runCvAssetId: string | null,
   now: Date,
+  profile: ProfileData | null,
 ): Promise<Assessment | null> {
   const loaded = await loadApplicationParts(ctx, db, application);
   if (loaded === null) return null;
@@ -112,6 +121,17 @@ async function assess(
       codes.push(extra);
       blockers.push(RUN_BLOCKER_TEXT[extra]);
     }
+  }
+  // The employer refuses an application without a phone number (the sample employer answers 422):
+  // say so before the run is started instead of after the request was sent.
+  if (
+    loaded.draft !== null &&
+    loaded.draft.formRevision !== null &&
+    profile !== null &&
+    submitContactOf(loaded.draft, profile).phone === null
+  ) {
+    codes.push('contact_phone_missing');
+    blockers.push(RUN_BLOCKER_TEXT.contact_phone_missing);
   }
   const label = (await loadJobLinks(db, application.userId, [loaded.job.id])).get(loaded.job.id);
   return {
@@ -229,11 +249,12 @@ export async function previewAutoRun(
   const facts = await loadPolicyFacts(db, ctx);
   const cv = await activeCv(db, userId);
   const runCv = cv !== null && cv.status === 'parsed' ? cv : null;
+  const profile = await loadApprovedProfileData(db, userId);
   const eligible: AutoRunEligible[] = [];
   const notEligible: AutoRunNotEligible[] = [];
   const chosen: Assessment[] = [];
   for (const row of rows) {
-    const assessment = await assess(ctx, db, facts, row, runCv?.id ?? null, now);
+    const assessment = await assess(ctx, db, facts, row, runCv?.id ?? null, now, profile);
     if (assessment === null) continue;
     const source = assessment.loaded.source;
     if (assessment.eligible && source !== null) {
@@ -363,9 +384,10 @@ export async function startAutoRun(
       }
 
       const rows = await loadOwnedApplications(tx, userId, ids);
+      const profile = await loadApprovedProfileData(tx, userId);
       const assessments: Assessment[] = [];
       for (const row of rows) {
-        const assessment = await assess(ctx, tx, facts, row, cv.id, now);
+        const assessment = await assess(ctx, tx, facts, row, cv.id, now, profile);
         if (assessment === null) throw applicationNotFound();
         assessments.push(assessment);
       }

@@ -32,6 +32,7 @@ import { createTestContext, createUser, runJobsUntilIdle, runOneJob, signInAs } 
 import type { SignedIn, TestContext } from '@jaa/core/testing';
 import {
   applicationAttempts,
+  applicationDrafts,
   applications,
   autoRunItems,
   autoRuns,
@@ -44,7 +45,8 @@ import {
   providerReceipts,
   userDailyCounters,
 } from '@jaa/db';
-import { sha256Hex } from '@jaa/platform';
+import { AppError, sha256Hex } from '@jaa/platform';
+import type { ProviderAdapter, SubmitRequest, SubmitResult } from '@jaa/providers';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -1310,6 +1312,130 @@ describe('pre-flight: what changed since the candidate reviewed the draft', () =
     expect(await statusOf(user, b)).toEqual(['needs_review', 'cv_integrity']);
     expect(await runOf(user, second.id)).toMatchObject({ status: 'completed' });
     expect(control().stats().totalPosts).toBe(0);
+  });
+});
+
+/** The same context, with the sample employer's `submit` replaced (everything else is the real adapter). */
+function withSubmit(
+  submit: (request: SubmitRequest) => Promise<SubmitResult>,
+  base: AppContext = ctx,
+): AppContext {
+  const real = base.providers.get('sample_employer');
+  if (real === null) throw new Error('no sample employer adapter');
+  const adapter: ProviderAdapter = Object.assign(Object.create(real) as ProviderAdapter, {
+    submit: (_providerCtx: unknown, request: SubmitRequest) => submit(request),
+  });
+  return {
+    ...base,
+    providers: {
+      get: (id) => (id === 'sample_employer' ? adapter : base.providers.get(id)),
+      list: () => base.providers.list().map((entry) => (entry.id === 'sample_employer' ? adapter : entry)),
+    },
+  };
+}
+
+function runDueIn(context: AppContext): Promise<number> {
+  return runJobsUntilIdle(context, { kinds: PIPELINE, handlers });
+}
+
+describe('provider answers that need the operator, not the candidate', () => {
+  it('sends the form revision the employer serves now, read just before sending', async () => {
+    const user = await newCandidate();
+    const a = await prepared(user, 'se-1002');
+    const [draft] = await ctx.db
+      .select()
+      .from(applicationDrafts)
+      .where(eq(applicationDrafts.applicationId, a));
+    const seen: SubmitRequest[] = [];
+    const real = ctx.providers.get('sample_employer');
+    const context = withSubmit(async (request) => {
+      seen.push(request);
+      if (real?.submit === undefined) throw new Error('no submit');
+      return real.submit(
+        { clock: ctx.clock, logger: ctx.logger, environment: ctx.providerEnvironment },
+        request,
+      );
+    });
+    await started(user, [a]);
+    await runDueIn(context);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.formRevision).toBe(draft?.formRevision);
+    expect(seen[0]?.candidate.phone).toBe(PHONE);
+    expect((await statusOf(user, a))[0]).toBe('submitted');
+  });
+
+  it('a missing tenant key goes to review as a configuration problem, with nothing sent', async () => {
+    const user = await newCandidate();
+    const a = await prepared(user, 'se-1002');
+    await started(user, [a]);
+    // The deployment lost its sample-employer key: the adapter refuses to call the employer at all.
+    const unconfigured: AppContext = {
+      ...ctx,
+      providerEnvironment: { ...ctx.providerEnvironment, sampleEmployerApiKey: null },
+    };
+    t.logger.clear();
+    await runDueIn(unconfigured);
+    expect(await statusOf(user, a)).toEqual(['needs_review', 'provider_not_configured']);
+    expect(await attemptsOf(a)).toEqual([]);
+    expect(control().stats().totalPosts).toBe(0);
+    expect(
+      t.logger.entries.some((entry) => entry.message === 'provider credentials are not configured'),
+    ).toBe(true);
+  });
+
+  it('a submit refused for a missing key at send time goes to review as a configuration problem', async () => {
+    const user = await newCandidate();
+    const a = await prepared(user, 'se-1002');
+    await started(user, [a]);
+    await runDueIn(
+      withSubmit(async () => ({
+        outcome: 'rejected',
+        code: 'unauthorized',
+        retryable: false,
+        detail: 'api_key_not_configured',
+      })),
+    );
+    expect(await statusOf(user, a)).toEqual(['needs_review', 'provider_not_configured']);
+    expect((await attemptsOf(a)).map((attempt) => attempt.status)).toEqual(['rejected']);
+  });
+
+  it('a rejection the employer marks as not retryable is final after one attempt', async () => {
+    const user = await newCandidate();
+    const a = await prepared(user, 'se-1002');
+    const run = await started(user, [a]);
+    let calls = 0;
+    await runDueIn(
+      withSubmit(async () => {
+        calls += 1;
+        return { outcome: 'rejected', code: 'other', retryable: false, detail: 'http_413' };
+      }),
+    );
+    t.clock.advance(HOUR);
+    await runDueIn(withSubmit(async () => ({ outcome: 'not_sent', detail: 'unexpected second call' })));
+    expect(calls).toBe(1);
+    expect(await statusOf(user, a)).toEqual(['failed_final', 'provider_rejected']);
+    expect((await attemptsOf(a)).map((attempt) => attempt.status)).toEqual(['rejected']);
+    expect(await runOf(user, run.id)).toMatchObject({ status: 'completed', counts: { failed: 1 } });
+    // The units taken for the attempt went back.
+    expect(await sentToday(user)).toBe(0);
+  });
+
+  it('an adapter disabled by the deployment is a final failure, never an unknown outcome', async () => {
+    const user = await newCandidate();
+    const a = await prepared(user, 'se-1002');
+    await started(user, [a]);
+    let calls = 0;
+    const disabled = withSubmit(async () => {
+      calls += 1;
+      throw new AppError('feature_disabled');
+    });
+    await runDueIn(disabled);
+    t.clock.advance(HOUR);
+    await runDueIn(disabled);
+    expect(calls).toBe(1);
+    expect(await statusOf(user, a)).toEqual(['failed_final', 'destination_not_allowed']);
+    expect((await attemptsOf(a)).map((attempt) => attempt.status)).toEqual(['rejected']);
+    expect(await pipelineJobs()).toEqual([]);
   });
 });
 

@@ -9,6 +9,7 @@ import {
   uploadResume,
 } from '@jaa/core';
 import { createTestContext, createUser, runJobsUntilIdle, runOneJob, signInAs } from '@jaa/core/testing';
+import { ParserUnavailableError } from '@jaa/cv';
 import type { SignedIn, TestContext } from '@jaa/core/testing';
 import {
   applications,
@@ -750,6 +751,34 @@ describe('cv.process is safe to run again', () => {
     expect((await resumeOf(who, created.id)).status).toBe('parsed');
   });
 
+  it('reports a parser that cannot run as an installation fault, and lets the job retry', async () => {
+    const who = await newUser();
+    const created = (await upload(who, 'cv.pdf', readCvFixture('asha-verma-two-column.pdf'))).json<Resume>();
+    const missing = createCvProcessHandler({
+      parse: () => Promise.reject(new ParserUnavailableError('entry_missing', 'Parser entry was not found')),
+    });
+    t.logger.clear();
+    await expect(
+      missing(
+        t.ctx,
+        { cvAssetId: created.id },
+        {
+          jobId: SOME_UUID,
+          signal: new AbortController().signal,
+          attempt: 1,
+          maxAttempts: 5,
+        },
+      ),
+    ).rejects.toBeInstanceOf(ParserUnavailableError);
+    const entry = t.logger.entries.find((line) => line.message === 'cv parser unavailable');
+    expect(entry?.level).toBe('error');
+    expect(entry?.fields).toMatchObject({ reason: 'entry_missing' });
+    // Not the file's fault: it stays in progress for the retry, never "unreadable".
+    expect((await resumeOf(who, created.id)).status).toBe('parsing');
+    await runJobsUntilIdle(t.ctx);
+    expect((await resumeOf(who, created.id)).status).toBe('parsed');
+  });
+
   it('fails CVs that no job is working on any more', async () => {
     const who = await newUser();
     const created = (await upload(who, 'cv.pdf', readCvFixture('scanned.pdf'))).json<Resume>();
@@ -758,7 +787,7 @@ describe('cv.process is safe to run again', () => {
     expect(await failAbandonedCvProcessing(t.ctx, { before: soon })).toBe(0);
     await t.ctx.db
       .update(jobs)
-      .set({ status: 'dead' })
+      .set({ status: 'dead', finishedAt: t.clock.now() })
       .where(eq(jobs.dedupeKey, `cv.process:${created.id}`));
     expect(await failAbandonedCvProcessing(t.ctx, { before: t.clock.now() })).toBe(0);
     expect(await failAbandonedCvProcessing(t.ctx, { before: soon })).toBe(1);

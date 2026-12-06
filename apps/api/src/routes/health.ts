@@ -16,8 +16,12 @@ export const READY_PATH = '/readyz';
 
 /** A dependency that does not answer within this time counts as unreachable. */
 const PROBE_TIMEOUT_MS = 3_000;
-/** A key that never exists: `head` answering "not found" proves the bucket is reachable. */
-const STORAGE_PROBE_KEY = 'health/readiness-probe';
+/**
+ * A prefix nothing is ever written under. Listing it proves the BUCKET exists: on S3 a HEAD of a
+ * missing key answers 404 whether or not the bucket is there, while a list on a missing bucket fails
+ * with NoSuchBucket.
+ */
+const STORAGE_PROBE_PREFIX = 'health/';
 
 function operational(routeId: string): RouteSecurity {
   return { routeId, auth: 'none', limit: null, responds: 'json', sameOriginForm: false };
@@ -74,7 +78,7 @@ export function registerHealthRoutes(app: FastifyInstance, ctx: AppContext, buil
         return true;
       }),
       probe(async () => {
-        await ctx.storage.head(STORAGE_PROBE_KEY);
+        await ctx.storage.list(STORAGE_PROBE_PREFIX);
         return true;
       }),
     ]);

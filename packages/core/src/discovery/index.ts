@@ -4,7 +4,7 @@ export type { SourceBoardRow } from './boards';
 export { getCounters } from './counters';
 export { executeSearch } from './execute';
 export { enqueueDueFeedRefreshes, feedRefreshHandler, searchExecuteHandler } from './handlers';
-export { markStaleFeedJobs, refreshSourceBoard } from './ingest';
+export { listedSourceIds, markStaleFeedJobs, refreshSourceBoard, usableBoardEtag } from './ingest';
 export type { BoardRefreshOutcome } from './ingest';
 export {
   dismissJobDuplicate,

@@ -14,6 +14,7 @@ import {
 } from '@jaa/domain';
 import type { CapabilityDenyReason } from '@jaa/domain';
 import { isAppError, randomId, sha256Hex } from '@jaa/platform';
+import { FEED_MAPPING_VERSION } from '@jaa/providers';
 import type { BoardRef, DiscoverErrorCode, DiscoverResult } from '@jaa/providers';
 import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 
@@ -46,6 +47,14 @@ const INGEST_LOCK = sql`select pg_advisory_xact_lock(74110002, 0)`;
 
 const COUNTRY_CODE = /^[A-Z]{2}$/;
 
+/**
+ * The ETag to send, or null. A 304 keeps the postings stored under the mapping that received the
+ * ETag, so it is sent only while the stored mapping version is the provider layer's current one.
+ */
+export function usableBoardEtag(board: Pick<SourceBoardRow, 'etag' | 'etagMappingVersion'>): string | null {
+  return board.etag !== null && board.etagMappingVersion === FEED_MAPPING_VERSION ? board.etag : null;
+}
+
 function boardRefOf(board: SourceBoardRow): BoardRef {
   return {
     id: board.id,
@@ -53,7 +62,7 @@ function boardRefOf(board: SourceBoardRow): BoardRef {
     tenant: board.tenant,
     companyName: board.companyName,
     region: board.region === 'us' || board.region === 'eu' ? board.region : null,
-    etag: board.etag,
+    etag: usableBoardEtag(board),
   };
 }
 
@@ -503,8 +512,10 @@ async function recomputeJobsOfBoard(tx: Db, board: SourceBoardRow, now: Date): P
 }
 
 /**
- * Closes a successful refresh. `seen` = the source job ids of the complete listing, or null when the
- * source said "not modified" (the listing is the one of the last successful refresh).
+ * Closes a successful refresh. `seen` = the source job ids of the listing (usable and skipped ones),
+ * or null when the source said "not modified" (the listing is the one of the last successful
+ * refresh). `complete` = false when some skipped items could not be named: then nothing absent from
+ * `seen` can be told apart from an unnamed skipped item, and no alias is marked missing.
  */
 async function completeRefresh(
   tx: Db,
@@ -512,6 +523,7 @@ async function completeRefresh(
   seen: ReadonlySet<string> | null,
   etag: string | null | undefined,
   now: Date,
+  complete = true,
 ): Promise<number> {
   await tx.execute(INGEST_LOCK);
   const stillMissing = {
@@ -532,6 +544,8 @@ async function completeRefresh(
       .update(jobSourceAliases)
       .set({ lastSeenAt: now, updatedAt: now })
       .where(and(ofBoard(board), isNull(jobSourceAliases.missingSince)));
+  } else if (!complete) {
+    missing = 0;
   } else {
     const aliases = await tx
       .select({ id: jobSourceAliases.id, sourceJobId: jobSourceAliases.sourceJobId })
@@ -558,7 +572,10 @@ async function completeRefresh(
       consecutiveFailures: 0,
       successfulRefreshes: sql`${sourceBoards.successfulRefreshes} + 1`,
       postingCount: listed?.count ?? 0,
-      ...(etag === undefined ? {} : { etag }),
+      // The version of the mapping the ETag belongs to is stored with it (see `usableBoardEtag`).
+      ...(etag === undefined
+        ? {}
+        : { etag, etagMappingVersion: etag === null ? null : FEED_MAPPING_VERSION }),
       updatedAt: now,
     })
     .where(eq(sourceBoards.id, board.id));
@@ -576,6 +593,26 @@ function acceptablePostings(board: SourceBoardRow, postings: readonly Posting[])
     if (!accepted.has(posting.sourceJobId)) accepted.set(posting.sourceJobId, posting);
   }
   return [...accepted.values()];
+}
+
+/**
+ * The source ids a successful listing names: the accepted postings, the items the adapter skipped and
+ * could name (`skippedIds`), and postings this service refused but whose id is readable. `complete` is
+ * false when some skipped item has no id: the listing cannot then prove that anything is gone.
+ */
+export function listedSourceIds(
+  accepted: readonly Posting[],
+  result: Extract<DiscoverResult, { status: 'ok' }>,
+): { ids: Set<string>; complete: boolean } {
+  const ids = new Set(accepted.map((posting) => posting.sourceJobId));
+  for (const id of result.skippedIds ?? []) if (typeof id === 'string' && id !== '') ids.add(id);
+  let unnamed = Math.max(0, result.skipped - (result.skippedIds?.length ?? 0));
+  for (const candidate of result.postings) {
+    const id = (candidate as { sourceJobId?: unknown } | null)?.sourceJobId;
+    if (typeof id === 'string' && id !== '') ids.add(id);
+    else unnamed += 1;
+  }
+  return { ids, complete: unnamed === 0 };
 }
 
 /** Writes what `fetchBoardListing` brought back. A failure changes the board's coverage and nothing else. */
@@ -615,9 +652,14 @@ export async function applyBoardListing(
   for (const batch of chunked(postings, DISCOVERY_SETTINGS.ingestBatchSize)) {
     await ctx.db.transaction((tx) => ingestBatch(tx, board, batch, now, stats));
   }
-  // Only now, with the complete listing stored, may absent postings be counted as missing.
-  const seen = new Set(postings.map((posting) => posting.sourceJobId));
-  const missing = await ctx.db.transaction((tx) => completeRefresh(tx, board, seen, result.etag, now));
+  // Only now, with the listing stored, may absent postings be counted as missing. A posting the
+  // adapter or this service could not use is still LISTED: it must not go missing (and expire) for that.
+  const listed = listedSourceIds(postings, result);
+  // An ETag is kept only for a listing that was used in full: a 304 must never pin a partial parse.
+  const etag = listed.complete && postings.length === result.postings.length ? result.etag : null;
+  const missing = await ctx.db.transaction((tx) =>
+    completeRefresh(tx, board, listed.ids, etag, now, listed.complete),
+  );
   const outcome: BoardRefreshOutcome = {
     status: 'ok',
     postings: postings.length,

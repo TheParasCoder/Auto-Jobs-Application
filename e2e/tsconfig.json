@@ -4,5 +4,6 @@
     "lib": ["ES2025", "DOM"],
     "types": ["node", "chrome"]
   },
+  // server/ has its own tsconfig.json (Node only).
   "include": ["*.ts", "tests", "support"]
 }

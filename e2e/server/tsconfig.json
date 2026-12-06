@@ -1,0 +1,5 @@
+{
+  // The stack server runs in Node only (no DOM) and compiles the backend packages it starts.
+  "extends": "../../tsconfig.base.json",
+  "include": ["*.ts"]
+}

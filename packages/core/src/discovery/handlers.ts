@@ -21,7 +21,13 @@ export const feedRefreshHandler: JobHandler = async (ctx, payload, meta) => {
     case 'not_found':
       throw new AppError('not_found', undefined, { details: { boardId } });
     case 'unavailable':
-      // A deployment error (the adapter refused to run): retried, then left for an operator.
+      if (outcome.code === 'feature_disabled') {
+        // The provider is switched off in this deployment (a fixture board in production): nothing was
+        // requested and retrying cannot help. An operator error, not a board failure.
+        ctx.logger.error('feed refresh refused by the deployment', { boardId, code: outcome.code });
+        return undefined;
+      }
+      // Any other refusal before a request (a malformed endpoint): retried, then left for an operator.
       throw new AppError('source_unavailable', undefined, { details: { boardId, code: outcome.code } });
     case 'denied':
       ctx.logger.info('feed refresh not allowed', { boardId, reason: outcome.reason });

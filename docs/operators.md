@@ -9,9 +9,10 @@ Operator actions are CLI commands of the API, not HTTP endpoints.
 | Developer machine | `pnpm --filter @jaa/api cli <command>`                 |
 | Server            | `sudo /opt/jaa/bin/jaa-compose run --rm cli <command>` |
 
-> **Planned in this build:** when this was written only `migrate` was implemented. `seed`, `boards:sync`,
-> `grants:add`, `grants:revoke` and `kill-switch:set` are registered in `apps/api/src/cli/commands.ts` and
-> answer "not implemented". The names and arguments below are the registered ones.
+The commands are `migrate`, `seed`, `boards:sync`, `grants:add`, `grants:revoke`, `grants:list` and
+`kill-switch:set` (`apps/api/src/cli/commands.ts`, `apps/api/src/cli/ops.ts`). `--help` lists them with their
+arguments. Every change is recorded in the audit log with the operator's name: pass `--by <name>`, or set
+`JAA_OPERATOR=<name>` for the shell (`cli` is recorded otherwise).
 
 ## Employer boards
 
@@ -37,7 +38,8 @@ refresh.
 ### Add a board
 
 1. Copy the example: `config/boards.example.json` → `config/boards.json` (on the server:
-   `/opt/jaa/config/boards.json`, which the containers see as `/config/boards.json`).
+   `/opt/jaa/config/boards.json`, which the containers see as `/config/boards.json`). The file lists every
+   operator board: `{ "boards": [ ... ] }`, plus an optional `_comment`. Unknown keys are refused.
 2. Add an entry:
 
    ```json
@@ -63,15 +65,73 @@ refresh.
    | `enabled`                | `true` only with a confirmation date                                        |
    | `refreshIntervalSeconds` | at least 3600; the default is 21600 (six hours)                             |
 
-3. Point the server at the file: `OPERATOR_BOARDS_FILE=./config/boards.json` locally, or
-   `OPERATOR_BOARDS_FILE=/config/boards.json` in `/opt/jaa/.env` followed by
-   `sudo /opt/jaa/bin/jaa-deploy --reapply`.
-4. Load it into the database: `boards:sync`.
-5. Check the result in the panel: Find Jobs → source list shows the board with its coverage (fresh, stale,
+   The `tenant` is the name in the provider's public board address: `boards.greenhouse.io/<tenant>` (or
+   `job-boards.greenhouse.io/<tenant>`), `jobs.lever.co/<tenant>` (`jobs.eu.lever.co/<tenant>` for region
+   `eu`), `jobs.ashbyhq.com/<tenant>`. Only letters, digits, `.`, `_` and `-` are accepted.
+
+3. Load it into the database with `boards:sync`, giving the path or setting `OPERATOR_BOARDS_FILE`. Locally:
+   `pnpm --filter @jaa/api cli boards:sync ./config/boards.json --by <your name>`.
+4. Check the result in the panel: Find Jobs → source list shows the board with its coverage (fresh, stale,
    failed, never), the last update and any error.
 
-To stop reading a board, set `enabled` to `false` and run `boards:sync` again. Its postings expire after the
-grace window; applications that refer to them keep their history.
+`boards:sync` makes the database match the file in one transaction: listed boards are created or updated,
+operator boards that are no longer listed are disabled (never deleted), and the built-in fixture boards are not
+touched. A board that becomes enabled gets a refresh job at once; after that the worker refreshes it every
+`refreshIntervalSeconds`. The command prints how many boards were created, updated, unchanged and disabled. When
+the file is invalid it changes nothing and prints every problem with its place in the file, for example
+`boards.0.allowedUse.confirmedAt: A board without a confirmation date must stay disabled.`
+
+To stop reading a board, set `enabled` to `false` (or remove the entry) and run `boards:sync` again. Its
+postings expire after the grace window; applications that refer to them keep their history.
+
+### Add a real board on the server
+
+The server runs with `APP_ENV=production`: no fixture provider and no fixture board exists there, so the boards
+in this file are the only source of jobs. Confirm allowed use for each board first (see above). Then, on the
+server:
+
+```sh
+# 1. Create or edit the file. /opt/jaa/config is mounted read-only at /config in the containers, which run as
+#    uid 1000: the file must be readable by them (mode 644 is enough; it holds no secret).
+sudo nano /opt/jaa/config/boards.json
+sudo chmod 644 /opt/jaa/config/boards.json
+
+# 2. Load it. The path is the one inside the container.
+sudo /opt/jaa/bin/jaa-compose run --rm cli boards:sync /config/boards.json --by <your name>
+```
+
+Instead of passing the path every time, put `OPERATOR_BOARDS_FILE=/config/boards.json` into `/opt/jaa/.env`;
+then `sudo /opt/jaa/bin/jaa-compose run --rm cli boards:sync` is enough. Only the CLI reads that key, so no
+`--reapply` is needed for it.
+
+A minimal file with one Greenhouse board:
+
+```json
+{
+  "boards": [
+    {
+      "provider": "greenhouse",
+      "tenant": "<board token>",
+      "companyName": "<employer name>",
+      "region": null,
+      "enabled": true,
+      "allowedUse": {
+        "confirmedAt": "2026-12-01T09:00:00Z",
+        "note": "<who confirmed it, on what basis, and where the evidence is kept>"
+      },
+      "refreshIntervalSeconds": 21600
+    }
+  ]
+}
+```
+
+Then watch the first refresh: `sudo /opt/jaa/bin/jaa-compose logs --tail 50 worker` shows the `feed.refresh`
+job, and Find Jobs lists the board as a source. A board that keeps failing (wrong token, board removed by the
+employer) shows its error in the source list and counts up `source_boards.consecutive_failures`; fix the entry
+and sync again.
+
+Keep the server's `boards.json` out of the repository (it names real employers and evidence references); keep
+a copy with the evidence instead.
 
 The discovery adapters are read-only. A board entry does not allow any submission.
 
@@ -99,16 +159,24 @@ permission from the employer or platform for that specific action, the provider'
 (including its acceptance signal and whether it supports idempotency and status lookup), and an adapter for it
 in the bundled code, released through review. This repository contains none of these for any real provider.
 
-Record a grant:
+Record a grant (`--evidence` and `--by` are required):
 
 ```
-grants:add --provider <id> --tenant <tenant> --capability <capability> [--expires <iso date>]
+grants:add --provider <id> --tenant <tenant> --capability <capability> --evidence <reference> --by <operator>
+           [--expires <iso date>] [--max-per-run <n>] [--max-per-day <n>] [--note <text>] [--fixture]
 ```
 
 Revoke a grant:
 
 ```
-grants:revoke --provider <id> --tenant <tenant> --capability <capability>
+grants:revoke --provider <id> --tenant <tenant> --capability <capability> [--by <operator>]
+```
+
+List the grants of this environment (tab-separated: environment, provider, tenant, capability, live / expired /
+revoked, fixture, expiry, granted by, evidence):
+
+```
+grants:list [--provider <id>] [--tenant <tenant>] [--include-revoked] [--all-environments]
 ```
 
 A revoked grant takes effect at once: queued submissions for that tenant move to Needs review with
@@ -127,7 +195,8 @@ reason when something is not.
 | `kill-switch:set provider:<id> on` | CLI; stored in the database, no restart                     | writes to one provider; also stops its feed refresh |
 | `SUBMISSIONS_ENABLED=false`        | environment; restart                                        | automatic submission as a feature                   |
 
-Release with `kill-switch:set <scope> off`. While a switch is engaged the API answers `kill_switch_engaged`
+Add `--reason <text>` when engaging a switch; it is shown with the switch and kept in the audit log. Release
+with `kill-switch:set <scope> off`. While a switch is engaged the API answers `kill_switch_engaged`
 for the affected actions and the panel shows a banner. Reading, searching, manual hand-off and tracking keep
 working.
 

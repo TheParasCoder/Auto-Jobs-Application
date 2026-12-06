@@ -1,5 +1,5 @@
 export { createJobQueue } from './queue';
-export type { EnqueueJobInput, JobQueue } from './queue';
+export type { EnqueueJobInput, EnqueueJobResult, JobQueue } from './queue';
 export { jobHandlers } from './registry';
 export {
   backoffDelayMs,
@@ -9,6 +9,7 @@ export {
   JOB_LEASE_MARGIN_MS,
   JOB_TIMEOUT_MS,
   processClaimedJob,
+  reportExpiredJobs,
   runJobsUntilIdle,
   runOneJob,
 } from './runner';

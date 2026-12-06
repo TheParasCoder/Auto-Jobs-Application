@@ -4,12 +4,8 @@
     "allowJs": true,
     "checkJs": true
   },
-  "include": [
-    "*.ts",
-    "scripts",
-    "packages/*/*.config.ts",
-    "apps/*/*.config.ts",
-    "apps/extension/scripts",
-    "fixtures/*.config.ts"
-  ]
+  "include": ["*.ts", "scripts", "packages/*/*.config.ts", "apps/*/*.config.ts", "fixtures/*.config.ts"],
+  // The extension's config files and build scripts need the chrome and DOM types: its own
+  // tsconfig checks them (pnpm --filter @jaa/extension run typecheck).
+  "exclude": ["apps/extension"]
 }

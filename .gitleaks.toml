@@ -22,6 +22,8 @@ paths = [
   '''^deploy/env\.example$''',
   '''^deploy/deploy\.env\.example$''',
   '''^deploy/server/test/''',
+  # CI's compose/Caddyfile validation exports throw-away values (hex digit runs) to render the templates.
+  '''^\.github/scripts/validate-deploy-files\.sh$''',
   '''^docker-compose\.yml$''',
   '''^\.github/workflows/''',
   '''^README\.md$''',

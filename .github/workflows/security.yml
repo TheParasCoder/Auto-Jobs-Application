@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
       - name: gitleaks
         # The CLI image needs no licence key.
-        run: node scripts/ci-step.mjs "secret scan" -- docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner
+        run: node scripts/ci-step.mjs "secret scan" -- docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner --verbose
 
   audit:
     name: known vulnerabilities in production dependencies

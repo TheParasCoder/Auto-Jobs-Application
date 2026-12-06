@@ -1,5 +1,5 @@
 // The API process: validated configuration -> context -> listen. Exits non-zero on bad configuration.
-import { createAppContext } from '@jaa/core';
+import { createAppContext, ensureStorageBucket } from '@jaa/core';
 import { ConfigError, loadConfigFromProcess } from '@jaa/platform';
 import type { AppConfig } from '@jaa/platform';
 
@@ -30,11 +30,7 @@ async function main(): Promise<void> {
   const log = ctx.logger.child({ service: 'api' });
   // The CV bucket must exist before the first upload. On a self-hosted S3 server nobody else creates it;
   // on a managed bucket this is a no-op (or a permission error, which is only worth a warning).
-  try {
-    await ctx.storage.ensureBucket();
-  } catch (error) {
-    log.warn('could not make sure the storage bucket exists', { failure: errorName(error) });
-  }
+  await ensureStorageBucket({ storage: ctx.storage, logger: log });
   const app = buildApp(ctx);
 
   let stopping = false;
@@ -48,8 +44,8 @@ async function main(): Promise<void> {
       .close()
       .then(() => close())
       .then(
-        () => process.exit(0),
-        () => process.exit(1),
+        () => exitWhenDrained(0),
+        () => exitWhenDrained(1),
       );
   };
   process.once('SIGTERM', () => shutdown('SIGTERM'));
@@ -60,13 +56,24 @@ async function main(): Promise<void> {
   } catch (error) {
     log.error('could not start listening', { port: config.server.port, failure: errorName(error) });
     await close().catch(() => undefined);
-    process.exit(1);
+    exitWhenDrained(1);
+    return;
   }
   log.info('api listening', {
     port: config.server.port,
     env: config.env,
     build: process.env['GIT_SHA'] ?? 'dev',
   });
+}
+
+/**
+ * Sets the exit code and lets the event loop drain instead of calling `process.exit()` while handles
+ * (database pool, PGlite, S3 sockets) are still closing: that crashes Node on Windows (libuv
+ * `UV_HANDLE_CLOSING` assertion). The unref'd timer only ends a process something keeps alive.
+ */
+function exitWhenDrained(code: number, graceMs = 5_000): void {
+  process.exitCode = code;
+  setTimeout(() => process.exit(code), graceMs).unref();
 }
 
 function errorName(error: unknown): string {

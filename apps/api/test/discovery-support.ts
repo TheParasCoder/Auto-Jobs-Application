@@ -4,6 +4,7 @@ import { DEFAULT_PREFERENCES } from '@jaa/contracts';
 import type { AnswerRecord, AnswerRecordOf, AnswerValueOf, Preferences, ProfileData } from '@jaa/contracts';
 import { answerScopeHash } from '@jaa/core';
 import type { AppContext } from '@jaa/core';
+import { createTestProviderRegistry } from '@jaa/core/testing';
 import type { TestContext } from '@jaa/core/testing';
 import {
   applications,
@@ -18,12 +19,14 @@ import {
 } from '@jaa/db';
 import { emptyProfile, skillIdForName } from '@jaa/domain';
 import { sha256Hex } from '@jaa/platform';
-import { createProviderRegistry } from '@jaa/providers';
 import { and, eq } from 'drizzle-orm';
 
-/** The test context with every bundled adapter, the sample employer included. */
+/**
+ * The test context with every bundled adapter, the sample employer included. Pauses between retries
+ * are not waited out (the adapters would wait in real time otherwise).
+ */
 export function withAllProviders(t: TestContext): AppContext {
-  return { ...t.ctx, providers: createProviderRegistry(t.ctx.providerEnvironment) };
+  return { ...t.ctx, providers: createTestProviderRegistry(t.ctx.providerEnvironment) };
 }
 
 const SKILLS = ['Fortinet', 'Cisco', 'Active Directory', 'Microsoft 365', 'TCP/IP', 'DNS', 'DHCP', 'ITIL'];

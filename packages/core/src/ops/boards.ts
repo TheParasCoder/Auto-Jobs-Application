@@ -208,9 +208,20 @@ export async function syncBoards(
         if (same) {
           result.unchanged += 1;
         } else {
+          // The stored ETag pins postings mapped with the old company name or region: drop it, so the
+          // next refresh reads the listing in full.
+          const mappingInputChanged =
+            current.tenant !== board.tenant ||
+            current.companyName !== values.companyName ||
+            current.region !== values.region;
           await tx
             .update(sourceBoards)
-            .set({ ...values, tenant: board.tenant, updatedAt: now })
+            .set({
+              ...values,
+              tenant: board.tenant,
+              ...(mappingInputChanged ? { etag: null, etagMappingVersion: null } : {}),
+              updatedAt: now,
+            })
             .where(eq(sourceBoards.id, current.id));
           newlyEnabled = board.enabled && !current.enabled;
           result.updated += 1;

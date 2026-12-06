@@ -208,6 +208,26 @@ describe('syncBoards', () => {
     expect(audit.every((row) => row.userId === null)).toBe(true);
   });
 
+  it('drops the stored ETag when an edit changes what the postings are mapped with', async () => {
+    const entry = board({ tenant: 'etagcorp', companyName: 'ETag Corp' });
+    await syncBoards(ctx, { boards: [entry] });
+    const row = await boardRow('greenhouse', 'etagcorp');
+    await ctx.db
+      .update(sourceBoards)
+      .set({ etag: '"v1"', etagMappingVersion: 2 })
+      .where(eq(sourceBoards.id, row!.id));
+
+    // An edit that does not touch the mapping keeps the validator.
+    await syncBoards(ctx, { boards: [{ ...entry, refreshIntervalSeconds: 7200 }] });
+    expect(await boardRow('greenhouse', 'etagcorp')).toMatchObject({ etag: '"v1"', etagMappingVersion: 2 });
+
+    // A new company name changes every posting of the board: the next refresh must read them all.
+    await syncBoards(ctx, {
+      boards: [{ ...entry, refreshIntervalSeconds: 7200, companyName: 'ETag Corp Ltd' }],
+    });
+    expect(await boardRow('greenhouse', 'etagcorp')).toMatchObject({ etag: null, etagMappingVersion: null });
+  });
+
   it('refuses a file that breaks a rule, names where, and applies none of it', async () => {
     const before = await ctx.db.select().from(sourceBoards);
     const cases: [string, unknown, string][] = [

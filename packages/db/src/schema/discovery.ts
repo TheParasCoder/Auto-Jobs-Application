@@ -57,6 +57,12 @@ export const sourceBoards = pgTable(
     consecutiveFailures: integer('consecutive_failures').notNull().default(0),
     successfulRefreshes: integer('successful_refreshes').notNull().default(0),
     etag: text('etag'),
+    /**
+     * The provider layer's `FEED_MAPPING_VERSION` the stored `etag` was received under. A 304 keeps
+     * the postings of the mapping that stored the ETag, so the ETag is sent only while this equals
+     * the current version. NULL = no ETag, or one stored before the version was recorded.
+     */
+    etagMappingVersion: integer('etag_mapping_version'),
     postingCount: integer('posting_count').notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

@@ -15,7 +15,14 @@ import type {
   ProfileData,
   StoragePurgePayload,
 } from '@jaa/contracts';
-import { DEFAULT_LIMITS, extractProfile, outcomeDisposition, parseCvIsolated, structuralScan } from '@jaa/cv';
+import {
+  DEFAULT_LIMITS,
+  extractProfile,
+  outcomeDisposition,
+  parseCvIsolated,
+  ParserUnavailableError,
+  structuralScan,
+} from '@jaa/cv';
 import type { CvLimits, IsolationOptions, ParseOutcome, ScanFlag } from '@jaa/cv';
 import { cvAssets, cvExtractions, jobs } from '@jaa/db';
 import { CV_STORAGE_STAGES, cvObjectKey } from '@jaa/platform';
@@ -248,10 +255,20 @@ export async function processCvAsset(
 
   // 4. Text, in a child process that has no credentials, a memory cap, a kill timer and capped output.
   signal.throwIfAborted();
-  const outcome = await parseOneAtATime(options.parse ?? parseCvIsolated, bytes, {
-    ...options.isolation,
-    limits,
-  });
+  let outcome: Awaited<ReturnType<typeof parseCvIsolated>>;
+  try {
+    outcome = await parseOneAtATime(options.parse ?? parseCvIsolated, bytes, {
+      ...options.isolation,
+      limits,
+    });
+  } catch (error) {
+    // The parser could not run at all: an installation fault, never the file's. The job fails and is
+    // retried; the operator needs to see why.
+    if (error instanceof ParserUnavailableError) {
+      log.error('cv parser unavailable', { reason: error.reason, detail: error.detail });
+    }
+    throw error;
+  }
   signal.throwIfAborted();
   const disposition = outcomeDisposition(outcome);
 

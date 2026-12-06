@@ -15,9 +15,9 @@ export JAA_VERSION="0000000000000000000000000000000000000000"
 export JAA_SITE_ADDRESS="demo.example"
 export PUBLIC_API_ORIGIN="https://demo.example"
 export APP_ENV="staging"
-export POSTGRES_PASSWORD="0123456789abcdef0123456789abcdef"
+export POSTGRES_PASSWORD="0123456789abcdef0123456789abcdef" # gitleaks:allow (throw-away)
 export S3_ACCESS_KEY_ID="jaa0123456789abcdef"
-export S3_SECRET_ACCESS_KEY="0123456789abcdef0123456789abcdef"
+export S3_SECRET_ACCESS_KEY="0123456789abcdef0123456789abcdef" # gitleaks:allow (throw-away)
 
 docker compose --project-name jaa -f deploy/compose.prod.yml --profile staging --profile ops config --quiet
 echo "deploy/compose.prod.yml is valid"

@@ -6,7 +6,10 @@
 #   sudo /opt/jaa/bin/jaa-compose logs --tail 100 -f api
 #   sudo /opt/jaa/bin/jaa-compose run --rm cli seed
 #   sudo /opt/jaa/bin/jaa-compose run --rm cli grants:list
-#   sudo /opt/jaa/bin/jaa-compose run --rm cli kill-switch:on <name>
+#   sudo /opt/jaa/bin/jaa-compose run --rm cli kill-switch:set global on --reason "<why>"
+#   sudo /opt/jaa/bin/jaa-compose run --rm cli boards:sync
+#   sudo /opt/jaa/bin/jaa-compose run --rm cli --help        (every command: migrate, seed, boards:sync,
+#                                                            grants:add|revoke|list, kill-switch:set)
 #
 # To change what is running use jaa-deploy (--sha, --reapply): it migrates, health-checks and rolls back.
 set -Eeuo pipefail

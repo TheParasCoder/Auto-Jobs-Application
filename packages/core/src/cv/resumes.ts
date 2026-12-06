@@ -40,6 +40,9 @@ const CV_IN_USE_APPLICATION_STATUSES = ['queued', 'submitting', 'unknown_outcome
 
 const UPLOAD_INSERT_ATTEMPTS = 3;
 
+/** Shown when the file could not be written to storage: nothing was saved, and a retry is safe. */
+export const CV_STORAGE_UNAVAILABLE_MESSAGE =
+  'Your file was not saved because file storage is not available right now. Please try the upload again in a few minutes.';
 /** One job per asset at a time: a second reparse click is a no-op while the first is unfinished. */
 export function cvProcessDedupeKey(cvAssetId: string): string {
   return `cv.process:${cvAssetId}`;
@@ -208,10 +211,16 @@ export async function uploadResume(
   const assetId = randomId();
   const storageKey = cvObjectKey('quarantine', userId, assetId, type);
   // The object first: the job may run the moment the transaction commits and must find the bytes.
-  await ctx.storage.put(storageKey, bytes, {
-    contentType: CV_OBJECT_CONTENT_TYPES[type],
-    contentLength: size,
-  });
+  try {
+    await ctx.storage.put(storageKey, bytes, {
+      contentType: CV_OBJECT_CONTENT_TYPES[type],
+      contentLength: size,
+    });
+  } catch (error) {
+    // A missing bucket, a refused credential or an unreachable server: nothing was recorded, so the
+    // candidate only has to send the file again once storage is back. The HTTP layer logs the cause.
+    throw new AppError('service_unavailable', CV_STORAGE_UNAVAILABLE_MESSAGE, { cause: error });
+  }
 
   const filename = cleanFilename(input.filename, type);
   const declaredMime = input.declaredMime.slice(0, 255);

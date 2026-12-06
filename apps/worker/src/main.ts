@@ -1,17 +1,14 @@
-// The worker process: validated configuration -> context -> job loop. Exits non-zero on bad
-// configuration; otherwise it runs until SIGTERM/SIGINT and lets running jobs finish first.
-import { createAppContext, DEFAULT_JOB_LEASE_MS } from '@jaa/core';
+// The worker process: validated configuration -> context -> start-up checks -> job loop. Exits
+// non-zero on bad configuration or a CV parser that cannot run; otherwise it runs until SIGTERM/SIGINT
+// and lets running jobs finish first.
+import { createAppContext } from '@jaa/core';
 import { ConfigError, loadConfigFromProcess } from '@jaa/platform';
 import type { AppConfig } from '@jaa/platform';
 
+import { runBootChecks, workerOptionsFromConfig } from './boot';
 import { startWorker } from './runner';
 
-// The production host is small (under 1 GB of memory) and the CV parser runs as a child process on
-// top of this one: few jobs at a time on purpose.
-const DEFAULT_CONCURRENCY = 2;
-const DEFAULT_POLL_MS = 1_000;
-/** The container is given 60 s to stop: 45 s for handlers to finish, the rest to abort and close. */
-const SHUTDOWN_GRACE_MS = 45_000;
+/** Ends a process that something keeps alive after shutdown (unref'd: never delays a clean exit). */
 const HARD_EXIT_MS = 58_000;
 
 function loadConfigOrExit(): AppConfig {
@@ -28,12 +25,14 @@ function loadConfigOrExit(): AppConfig {
   }
 }
 
-/** Optional tuning without a config key of its own; anything that is not a sane integer is ignored. */
-function intFromEnv(name: string, fallback: number, min: number, max: number): number {
-  const raw = process.env[name];
-  if (raw === undefined || !/^\d{1,7}$/.test(raw)) return fallback;
-  const value = Number(raw);
-  return value >= min && value <= max ? value : fallback;
+/**
+ * Sets the exit code and lets the event loop drain instead of calling `process.exit()` while handles
+ * (database pool, PGlite, S3 sockets) are still closing: that crashes Node on Windows (libuv
+ * `UV_HANDLE_CLOSING` assertion). The unref'd timer only ends a process something keeps alive.
+ */
+function exitWhenDrained(code: number, graceMs = 5_000): void {
+  process.exitCode = code;
+  setTimeout(() => process.exit(code), graceMs).unref();
 }
 
 async function main(): Promise<void> {
@@ -43,12 +42,15 @@ async function main(): Promise<void> {
   const close = (): Promise<void> => created.close();
   const log = ctx.logger.child({ service: 'worker' });
 
-  const worker = startWorker(ctx, {
-    concurrency: intFromEnv('WORKER_CONCURRENCY', DEFAULT_CONCURRENCY, 1, 16),
-    pollMs: intFromEnv('WORKER_POLL_MS', DEFAULT_POLL_MS, 100, 60_000),
-    leaseMs: DEFAULT_JOB_LEASE_MS,
-    shutdownGraceMs: SHUTDOWN_GRACE_MS,
-  });
+  const boot = await runBootChecks({ storage: ctx.storage, logger: log });
+  if (!boot.ok) {
+    console.error(`Worker failed to start: cv parser unavailable (${boot.reason})`);
+    await close().catch(() => undefined);
+    exitWhenDrained(1);
+    return;
+  }
+
+  const worker = startWorker(ctx, workerOptionsFromConfig(config));
 
   let stopping = false;
   const shutdown = (signal: string): void => {
@@ -61,8 +63,8 @@ async function main(): Promise<void> {
       .stop()
       .then(() => close())
       .then(
-        () => process.exit(0),
-        () => process.exit(1),
+        () => exitWhenDrained(0),
+        () => exitWhenDrained(1),
       );
   };
   process.once('SIGTERM', () => shutdown('SIGTERM'));

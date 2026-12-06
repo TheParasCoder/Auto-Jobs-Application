@@ -188,7 +188,8 @@ describe.each(backends)('object storage contract: $name', (backend) => {
     expect(response.headers.get('content-disposition')).toBe(disposition);
     expect(sha256(Buffer.from(await response.arrayBuffer()))).toBe(sha256(body));
     const unsigned = await fetch(url.replace(/X-Amz-Signature=[0-9a-f]+/, 'X-Amz-Signature='));
-    expect(unsigned.status).toBe(403);
+    // AWS answers 403; some S3-compatible servers (versitygw) answer 400 for an empty signature. Either way: refused.
+    expect([400, 403]).toContain(unsigned.status);
     await unsigned.arrayBuffer();
   });
 

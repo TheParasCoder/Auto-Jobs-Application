@@ -3,9 +3,9 @@
 A Chrome side-panel extension and a backend that turn a candidate's verified CV and approved answers into a
 job search, a review queue and an application tracker.
 
-> Status: the product is still being assembled. Statements in this file describe the designed behaviour.
-> Where a part is not finished or could not be checked in the code yet, it is marked **planned in this build**.
-> The per-feature status is in [docs/capability-matrix.md](docs/capability-matrix.md).
+> Status: a production server runs this code (`APP_ENV=production`, Google sign-in, the self-hosted
+> production extension build; see [Production](#production)). The per-feature status, with what was verified
+> and how, is in [docs/capability-matrix.md](docs/capability-matrix.md).
 
 ## What it is
 
@@ -28,8 +28,9 @@ job search, a review queue and an application tracker.
   repository the only such provider is the owned **sample employer** fixture (`fixtures/`), which exists only
   outside production. No real employer or portal receives an automatic application from this code.
 - It does not sign in to third-party sites, choose accounts, accept terms, or handle OTP, MFA or CAPTCHA.
-- It is not published. Nothing here has Chrome Web Store approval, and no live Google OAuth client or real
-  employer board is configured in the repository.
+- It is not in the Chrome Web Store. Nothing here has store approval; the production extension is a
+  self-hosted build that users load unpacked. No Google OAuth client, secret or real employer board is stored in
+  the repository: they live on the server and in Google Cloud.
 
 ## Repository layout
 
@@ -87,18 +88,25 @@ every machine.
 pnpm dev
 ```
 
-`pnpm dev` starts the API on `http://127.0.0.1:8787`, the worker, the fixtures server on
+`pnpm dev` (`scripts/dev.mjs`) starts the API on `http://127.0.0.1:8787`, the worker, the fixtures server on
 `http://127.0.0.1:8790` (sample employer, fixture job feeds, mock OIDC) and a watch build of the `local-test`
-extension. With no `DATABASE_URL` and S3 settings pointing at real services it uses the lite stack: PGlite
-(PostgreSQL compiled to WebAssembly) and in-memory storage in a single process, migrated and seeded at start.
-Data in the lite stack does not survive a restart unless `DATABASE_URL=pglite://<directory>` is set; in-memory
-CV files never survive.
+extension. Without `DATABASE_URL` (or with `DATABASE_URL=pglite://<directory>`) it runs the lite stack
+(`scripts/lite-stack.ts`): PGlite (PostgreSQL compiled to WebAssembly), in-memory storage, the fixtures, the
+API and the worker in one process, migrated and seeded at start. Data in the lite stack does not survive a
+restart unless `DATABASE_URL=pglite://<directory>` is set; in-memory CV files never survive.
 
-> **Planned in this build:** `scripts/dev.mjs` is still a placeholder at the time of writing and exits with
-> "not implemented yet". Until it lands, the parts can be started one by one:
-> `pnpm --filter @jaa/fixtures start`, `pnpm --filter @jaa/api dev`, `pnpm --filter @jaa/worker dev`,
-> `pnpm --filter @jaa/extension build:local-test`. Separate API and worker processes cannot share
-> `pglite://memory`; use the Docker path below for that.
+With `DATABASE_URL=postgres://...` it migrates and seeds, then runs the API, the worker, the fixtures server and
+the extension watch build as separate processes. Separate processes cannot share in-memory storage, so this
+mode needs the S3 values too (see the Docker section below).
+
+| option or variable           | effect                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------- |
+| `pnpm dev -- --no-extension` | skip the extension watch build                                                  |
+| `pnpm dev -- --no-seed`      | PostgreSQL mode: do not migrate and seed first                                  |
+| `PORT`, `FIXTURES_PORT`      | API port (8787) and fixtures port (8790); the `local-test` extension needs 8787 |
+
+The lite stack's API origin is `http://127.0.0.1:8787`. A `.env` file in the repository root is read when
+present; variables that are already set win.
 
 ## Run with Docker Compose
 
@@ -134,8 +142,7 @@ pnpm dev
 
 - `pnpm db:migrate` applies the SQL migrations in `packages/db/migrations` to `DATABASE_URL`.
 - `pnpm db:seed` creates the two demo accounts, the fixture job boards, the sample employer board and its
-  fixture grants. It is safe to repeat and refuses to run when `APP_ENV=production`. **Planned in this build:**
-  the `seed` command is registered in `apps/api/src/cli/commands.ts` but not implemented at the time of writing.
+  fixture grants. It is safe to repeat and refuses to run when `APP_ENV=production`.
 
 Stop the services with `docker compose down` (data stays in named volumes) or `docker compose down -v` (data
 is deleted).
@@ -283,8 +290,18 @@ Each test creates its own database on that server and drops it afterwards.
 
 Deploy script and CI helper tests: `bash deploy/server/test/run-tests.sh` and `node --test scripts/ci-step.test.mjs`.
 
-> **Planned in this build:** `scripts/test-pg.mjs` is a placeholder at the time of writing, and `e2e/` holds the
-> Playwright configuration but no test files yet. CI runs all three levels (`.github/workflows/ci.yml`).
+`pnpm test:pg` (`scripts/test-pg.mjs`) runs the `*.int.test.*` files of the `db`, `platform`, `core`, `api` and
+`worker` projects; extra arguments go to Vitest (`pnpm test:pg -- apps/api/test/runs`). It refuses to start
+without `TEST_DATABASE_URL` (the tests would silently use PGlite otherwise) and checks that the servers answer
+first. The role needs `CREATEDB`.
+
+`pnpm test:e2e` builds the `local-test` extension into `e2e/.extension/` and starts its own lite stack on
+`127.0.0.1:8787` and `127.0.0.1:8790`, so both ports must be free. Install the browser once with
+`pnpm --filter @jaa/e2e exec playwright install --no-shell chromium`.
+
+CI runs all levels on every push (`.github/workflows/ci.yml`): `test` (hermetic), `test-pg` (PostgreSQL 19 and
+versitygw as service containers), `e2e`, plus `static` (format, lint, types, shell scripts, deploy files),
+`build`, `scan` (gitleaks over the whole history, `pnpm audit`) and `image`.
 
 ## Build outputs
 
@@ -316,6 +333,31 @@ manifest asks for more than `identity`, `sidePanel`, `storage` and the API host,
 contains a loopback address, the demo sign-in or a fixture identifier.
 
 The staging extension is built with `JAA_STAGING_API_ORIGIN=https://<staging-host> pnpm --filter @jaa/extension build:staging`.
+
+## Production
+
+The production server runs `APP_ENV=production` (for example at `https://<ip-with-dashes>.sslip.io`):
+
+- **Sign-in is Google only.** The demo accounts, the mock OpenID provider and the access code do not exist in
+  production; configuration refuses them. The Google OAuth consent screen is in testing mode, so every user's
+  Google account must be added as a **test user** in Google Cloud before that user can sign in.
+- **No fixture providers.** The sample employer and the fixture feeds are not available, the `fixtures` service
+  is not started and the seed command refuses to run. Jobs come only from real Greenhouse, Lever and Ashby
+  boards that an operator added after confirming allowed use ([docs/operators.md](docs/operators.md)).
+  Automatic submission has no real provider, so applications are made by manual hand-off.
+- **The extension is the self-hosted production build** with the fixed id `kdambiaeipboakeknfnhhgfedgamddje`
+  (from the public key in `apps/extension/keys/production.json`), which the server's `ALLOWED_EXTENSION_IDS`
+  holds. Build it with the server's origin:
+
+  ```sh
+  JAA_PRODUCTION_API_ORIGIN=https://<host> pnpm --filter @jaa/extension exec tsx scripts/build.ts production --release --self-hosted
+  ```
+
+  and give users the ZIP from `apps/extension/release/`. They unzip it and use **Load unpacked** in
+  `chrome://extensions` (Developer mode); the id shown must match.
+
+Server operation (deploys, rollbacks, backups) is in [docs/deployment.md](docs/deployment.md); the release
+steps and OAuth details are in [docs/release-runbook.md](docs/release-runbook.md).
 
 ## Documentation
 

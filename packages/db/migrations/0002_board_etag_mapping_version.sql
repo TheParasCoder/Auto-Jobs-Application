@@ -1,0 +1,1 @@
+ALTER TABLE "source_boards" ADD COLUMN "etag_mapping_version" integer;

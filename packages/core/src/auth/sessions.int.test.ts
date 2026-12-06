@@ -5,6 +5,7 @@ import {
   authSessions,
   candidateProfiles,
   cvAssets,
+  isForeignKeyViolation,
   profileRevisions,
   users,
 } from '@jaa/db';
@@ -646,11 +647,19 @@ describe('getMe onboarding', () => {
     const other = await createUser(t.ctx);
     const foreignCv = await addCv(other.userId, 1, 'parsed');
     const now = t.clock.now();
-    await t.ctx.db
+    // The database refuses the cross-user row itself (composite foreign key on (cv id, user id)).
+    const refused = await t.ctx.db
       .insert(candidateProfiles)
-      .values({ userId: person.userId, activeCvAssetId: foreignCv, createdAt: now, updatedAt: now });
-    expect((await getMe(t.ctx, person.userId)).onboarding).toMatchObject({
-      hasParsedCv: false,
+      .values({ userId: person.userId, activeCvAssetId: foreignCv, createdAt: now, updatedAt: now })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(isForeignKeyViolation(refused, 'candidate_profiles_active_cv_asset_id_user_id_fk')).toBe(true);
+    // Nothing was stored, and getMe still answers for a candidate with only a foreign CV around.
+    expect((await getMe(t.ctx, person.userId)).onboarding).toEqual(none);
+    expect((await getMe(t.ctx, other.userId)).onboarding).toMatchObject({
+      hasParsedCv: true,
       activeCvId: null,
     });
   });

@@ -1,9 +1,8 @@
 import { JOB_PAYLOAD_SCHEMAS } from '@jaa/contracts';
 import type { JobKind } from '@jaa/contracts';
-import { claim, complete, fail, jobs } from '@jaa/db';
+import { claimWithExpired, complete, fail, LEASE_EXPIRED_ERROR, release } from '@jaa/db';
 import type { JobRow } from '@jaa/db';
 import { isAppError } from '@jaa/platform';
-import { and, eq, sql } from 'drizzle-orm';
 
 import type { AppContext } from '../context';
 import { jobHandlers } from './registry';
@@ -146,28 +145,36 @@ async function runWithTimeout(
 /**
  * Puts a job back in the queue because its handler asked for it. Unlike a failure this gives the
  * attempt back, so a job that waits (a paused run, a daily cap) is not buried after `max_attempts` waits.
+ * Fenced by the claim (worker id and attempt number): a stale claim changes nothing.
  */
 async function reschedule(ctx: AppContext, job: JobRow, retryAt: Date): Promise<boolean> {
-  const now = ctx.clock.now();
-  const rows = await ctx.db
-    .update(jobs)
-    .set({
-      status: 'queued',
-      runAt: retryAt,
-      attempts: sql`greatest(${jobs.attempts} - 1, 0)`,
-      lockedBy: null,
-      lockedUntil: null,
-      updatedAt: now,
-    })
-    .where(
-      and(
-        eq(jobs.id, job.id),
-        eq(jobs.status, 'running'),
-        job.lockedBy === null ? undefined : eq(jobs.lockedBy, job.lockedBy),
-      ),
-    )
-    .returning({ id: jobs.id });
-  return rows.length > 0;
+  // A running row always names its worker (`jobs_running_lease_ck`); without one the claim is not ours.
+  if (job.lockedBy === null) return false;
+  return release(ctx.db, job.id, {
+    now: ctx.clock.now(),
+    runAt: retryAt,
+    workerId: job.lockedBy,
+    attempt: job.attempts,
+  });
+}
+
+/**
+ * The "job is dead" path for jobs the queue buried while claiming (`claimWithExpired().expired`): their
+ * lease expired on the last allowed attempt, so the worker died or hung every time and no handler
+ * result was ever recorded. They are logged like any other dead job; the per-kind clean-up (a CV left
+ * in processing, an application attempt nobody finishes) is done by `maintenance.sweep`, which finds
+ * such rows by the absence of a live job. Returns how many were reported.
+ */
+export function reportExpiredJobs(ctx: Pick<AppContext, 'logger'>, expired: readonly JobRow[]): number {
+  for (const job of expired) {
+    ctx.logger.error('job dead', {
+      jobId: job.id,
+      kind: job.kind,
+      attempt: job.attempts,
+      code: job.lastError ?? LEASE_EXPIRED_ERROR,
+    });
+  }
+  return expired.length;
 }
 
 /**
@@ -181,9 +188,11 @@ export async function processClaimedJob(
   options: ProcessJobOptions = {},
 ): Promise<JobOutcome> {
   const workerId = job.lockedBy ?? undefined;
+  // The fencing token of this claim: a result from an earlier claim of the same job is refused.
+  const attempt = job.attempts;
   const log = ctx.logger.child({ jobId: job.id, kind: job.kind, attempt: job.attempts });
   const bury = async (code: string): Promise<JobOutcome> => {
-    const result = await fail(ctx.db, job.id, { code, now: ctx.clock.now(), workerId, dead: true });
+    const result = await fail(ctx.db, job.id, { code, now: ctx.clock.now(), workerId, attempt, dead: true });
     if (result === null) return { status: 'lost' };
     log.error('job dead', { code });
     return { status: 'dead', code };
@@ -207,7 +216,7 @@ export async function processClaimedJob(
     if (NON_RETRYABLE_CODES.has(code)) return bury(code);
     const now = ctx.clock.now();
     const retryAt = new Date(now.getTime() + backoffDelayMs(job.attempts, options.random));
-    const status = await fail(ctx.db, job.id, { code, now, workerId, retryAt });
+    const status = await fail(ctx.db, job.id, { code, now, workerId, attempt, retryAt });
     if (status === null) return { status: 'lost' };
     if (status === 'dead') {
       log.error('job dead', { code });
@@ -223,7 +232,7 @@ export async function processClaimedJob(
     log.debug('job rescheduled');
     return { status: 'rescheduled', retryAt: result.retryAt };
   }
-  const done = await complete(ctx.db, job.id, { now: ctx.clock.now(), workerId });
+  const done = await complete(ctx.db, job.id, { now: ctx.clock.now(), workerId, attempt });
   if (!done) return { status: 'lost' };
   log.debug('job succeeded');
   return { status: 'succeeded' };
@@ -243,13 +252,15 @@ function normalise(options: RunJobOptions | JobKind | undefined): RunJobOptions 
 export async function runOneJob(ctx: AppContext, options?: RunJobOptions | JobKind): Promise<boolean> {
   const opts = normalise(options);
   localWorkerSeq += 1;
-  const [job] = await claim(ctx.db, {
+  const claimed = await claimWithExpired(ctx.db, {
     workerId: opts.workerId ?? `inline-${localWorkerSeq}`,
     now: ctx.clock.now(),
     limit: 1,
     leaseMs: opts.leaseMs ?? DEFAULT_JOB_LEASE_MS,
     ...(opts.kinds === undefined ? {} : { kinds: opts.kinds }),
   });
+  reportExpiredJobs(ctx, claimed.expired);
+  const [job] = claimed.jobs;
   if (job === undefined) return false;
   await processClaimedJob(ctx, job, opts);
   return true;

@@ -60,8 +60,18 @@ describe('queue wrapper', () => {
     const first = await enqueueSweep({ dedupeKey: 'sweep' });
     const second = await enqueueSweep({ dedupeKey: 'sweep' });
     expect(first.deduped).toBe(false);
-    expect(second).toEqual({ id: first.id, deduped: true });
+    expect(second).toEqual({ id: first.id, deduped: true, status: 'queued' });
     expect((await jobRow(first.id)).runAt.toISOString()).toBe(t.clock.now().toISOString());
+  });
+
+  it('says when the holder of the dedupe key has already started', async () => {
+    const first = await enqueueSweep({ dedupeKey: 'sweep' });
+    await claim(t.ctx.db, { workerId: 'w1', now: t.clock.now(), limit: 1, leaseMs: 60_000 });
+    expect(await enqueueSweep({ dedupeKey: 'sweep' })).toEqual({
+      id: first.id,
+      deduped: true,
+      status: 'running',
+    });
   });
 
   it('is transactional with the caller: a rolled back transaction leaves no job', async () => {
@@ -302,6 +312,50 @@ describe('job runner', () => {
     }
     expect(calls).toBe(4);
     expect(await jobRow(id)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('reports a job buried at claim time because its worker died on the last attempt', async () => {
+    const { id } = await enqueueSweep({ maxAttempts: 1 });
+    await claim(t.ctx.db, { workerId: 'gone', now: t.clock.now(), limit: 1, leaseMs: 1_000 });
+    t.clock.advance(5_000);
+    let calls = 0;
+    const ran = await runOneJob(t.ctx, {
+      handlers: {
+        'maintenance.sweep': async () => {
+          calls += 1;
+        },
+      },
+    });
+    expect(ran).toBe(false);
+    expect(calls).toBe(0);
+    expect(await jobRow(id)).toMatchObject({ status: 'dead', lastError: 'lease_expired' });
+    const dead = t.logger.entries.filter((entry) => entry.message === 'job dead');
+    expect(dead.map((entry) => entry.fields)).toEqual([
+      expect.objectContaining({ jobId: id, kind: 'maintenance.sweep', code: 'lease_expired' }),
+    ]);
+  });
+
+  it('never records a result for an earlier claim of the same job (attempt fence)', async () => {
+    const { id } = await enqueueSweep();
+    const [job] = await claim(t.ctx.db, { workerId: 'w1', now: t.clock.now(), limit: 1, leaseMs: 60_000 });
+    if (job === undefined) throw new Error('nothing claimed');
+    // The same worker id holds the job again under a later attempt.
+    await t.ctx.db
+      .update(jobs)
+      .set({ attempts: job.attempts + 1 })
+      .where(eq(jobs.id, id));
+    const outcome = await processClaimedJob(t.ctx, job, {
+      handlers: {
+        'maintenance.sweep': async () => ({ retryAt: new Date(t.clock.now().getTime() + 60_000) }),
+      },
+    });
+    expect(outcome).toEqual({ status: 'lost' });
+    expect(await jobRow(id)).toMatchObject({ status: 'running', attempts: job.attempts + 1 });
+    const done = await processClaimedJob(t.ctx, job, {
+      handlers: { 'maintenance.sweep': async () => undefined },
+    });
+    expect(done).toEqual({ status: 'lost' });
+    expect((await jobRow(id)).status).toBe('running');
   });
 
   it('drains jobs enqueued by other jobs and honours the kind filter', async () => {

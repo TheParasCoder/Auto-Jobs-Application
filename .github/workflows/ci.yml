@@ -35,20 +35,34 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        id: setup
+      # The checks below are independent: each one runs even when an earlier one failed (but not without the
+      # dependencies), so one run reports every problem instead of hiding the rest behind the first.
       - name: Format check
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/ci-step.mjs "format check" -- pnpm format:check
       - name: Lint
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        env:
+          # Type-aware ESLint over the whole workspace needs more than Node's default heap (about 4 GB on a
+          # 16 GB machine, the size of the hosted runner): with the default it runs out of memory.
+          NODE_OPTIONS: --max-old-space-size=8192
         run: node scripts/ci-step.mjs "lint" -- pnpm lint
       - name: Typecheck
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/ci-step.mjs "typecheck" -- pnpm typecheck
       - name: Tests of the CI step wrapper
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/ci-step.mjs "ci-step tests" -- node --test scripts/ci-step.test.mjs
       - name: Shell script lint
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         # shellcheck is preinstalled on the hosted Ubuntu runners.
         run: node scripts/ci-step.mjs "shellcheck" -- shellcheck -S warning deploy/server/*.sh deploy/server/test/*.sh .github/scripts/*.sh
       - name: Deploy script scenarios (fake docker, git and curl)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/ci-step.mjs "deploy script tests" -- bash deploy/server/test/run-tests.sh
       - name: Compose files and Caddyfile are valid
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/ci-step.mjs "deploy file validation" -- bash .github/scripts/validate-deploy-files.sh
 
   test:
@@ -180,8 +194,9 @@ jobs:
       - uses: pnpm/action-setup@v6
       - name: Secret scan (gitleaks, whole history)
         # The CLI needs no licence key.
-        run: node scripts/ci-step.mjs "secret scan" -- docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner
+        run: node scripts/ci-step.mjs "secret scan" -- docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner --verbose
       - name: Known vulnerabilities in production dependencies
+        if: ${{ !cancelled() }}
         # Reads the lockfile and asks the registry; no install needed.
         run: node scripts/ci-step.mjs "dependency audit" -- pnpm audit --prod --audit-level high --ignore-registry-errors
 

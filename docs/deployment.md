@@ -5,10 +5,12 @@ is the GitHub repository, `<site-address>` the host name Caddy serves, `<your-do
 Real addresses, host names and secrets are never written into the repository; they live only in `/opt/jaa/.env`
 on the server.
 
-> Verification status: the server scripts pass their scenario tests with fake `docker`, `git` and `curl`
-> (`bash deploy/server/test/run-tests.sh`). `docker build`, `docker compose config`, `caddy validate`, the
-> systemd units and the GitHub Actions workflows had not been executed for real when this was written. The CI
-> `static` job runs the first three on every run.
+> Current state: one server runs this design with `APP_ENV=production` and Google sign-in, behind an
+> `sslip.io` site address (see "Bootstrap"). Bootstrap, the systemd units, the deploy timer, image pulls,
+> migrations and the health check have run there for real. The server scripts also pass their scenario tests
+> with fake `docker`, `git` and `curl` (`bash deploy/server/test/run-tests.sh`), and CI builds and smoke-tests
+> the image and runs `docker compose config` and `caddy validate` (`.github/scripts/validate-deploy-files.sh`).
+> A restore from a dump has not been tested yet.
 
 ## Server design
 
@@ -63,11 +65,21 @@ overwrites an existing `/opt/jaa/.env` or `/opt/jaa/deploy.env`.
 
 ```sh
 git clone --depth 1 https://github.com/<owner>/<repo> /tmp/jaa-src
+# staging (the default): demo sign-in behind an access code, fixture providers
 sudo bash /tmp/jaa-src/deploy/server/bootstrap.sh \
   --site-address <site-address> \
   --repo-url https://github.com/<owner>/<repo> \
-  --extension-ids <id of the staging extension build>
+  --extension-ids gapckhedogopjbijepcnkcofcoldlehi
+# production: Google sign-in only, no fixtures; the id is the self-hosted production extension build
+sudo bash /tmp/jaa-src/deploy/server/bootstrap.sh \
+  --env production \
+  --site-address <site-address> \
+  --repo-url https://github.com/<owner>/<repo> \
+  --extension-ids kdambiaeipboakeknfnhhgfedgamddje
 ```
+
+A production `.env` is written without the demo sign-in and fixture keys. Add `GOOGLE_CLIENT_ID` and
+`GOOGLE_CLIENT_SECRET` to `/opt/jaa/.env` before the first deploy: production refuses to start without them.
 
 | option                  | variable            | meaning                                                    |
 | ----------------------- | ------------------- | ---------------------------------------------------------- |
@@ -152,16 +164,27 @@ its older migration set is not applied to a newer schema.
 
 ## Switching staging to production
 
-The server starts as `APP_ENV=staging`: demo sign-in behind an access code, fixture providers on, Google
-sign-in off until credentials exist. To switch, edit `/opt/jaa/.env`:
+A server bootstrapped without `--env` starts as `APP_ENV=staging`: demo sign-in behind an access code, fixture
+providers on, Google sign-in off until credentials exist. The running server was switched to production this
+way. To switch, edit `/opt/jaa/.env`:
 
-1. Point a domain at the server. Set `JAA_SITE_ADDRESS=<your-domain>` and
-   `PUBLIC_API_ORIGIN=https://<your-domain>`.
-2. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (redirect URI in [release-runbook.md](release-runbook.md)).
-3. Set `ALLOWED_EXTENSION_IDS` to the Chrome Web Store id of the production extension.
-4. Delete `AUTH_DEV_ENABLED`, `AUTH_DEV_ACCESS_CODE`, `FIXTURES_BASE_URL` and `SAMPLE_EMPLOYER_API_KEY`.
+1. Point a host name at the server (a domain, or `<ip-with-dashes>.sslip.io`). Set `JAA_SITE_ADDRESS=<host>`
+   and `PUBLIC_API_ORIGIN=https://<host>`.
+2. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` of a **Web application** OAuth client whose authorized
+   redirect URI is `https://<host>/v1/auth/google/callback` (details in [release-runbook.md](release-runbook.md)).
+   While the consent screen is in testing mode, add each user's Google account as a test user.
+3. Set `ALLOWED_EXTENSION_IDS=kdambiaeipboakeknfnhhgfedgamddje`, the id of the self-hosted production
+   extension build (add a Chrome Web Store id next to it once there is one).
+4. Delete `AUTH_DEV_ENABLED`, `AUTH_DEV_ACCESS_CODE`, `FIXTURES_BASE_URL`, `SAMPLE_EMPLOYER_API_KEY` and
+   `OIDC_ISSUER_OVERRIDE`.
 5. Set `APP_ENV=production`.
 6. Run `sudo /opt/jaa/bin/jaa-deploy --reapply`.
+7. Build the extension for that origin and give it to the users (steps in
+   [release-runbook.md](release-runbook.md)):
+   `JAA_PRODUCTION_API_ORIGIN=https://<host> pnpm --filter @jaa/extension exec tsx scripts/build.ts production --release --self-hosted`
+8. Add the real employer boards ([operators.md](operators.md#add-a-real-board-on-the-server)). Production does
+   not read fixture boards or the sample employer (the sample employer adapter is not registered there, and fixture boards are refused), so a
+   search finds nothing until at least one real board is enabled.
 
 The API and the worker refuse to start if anything insecure is left. Read the reason with
 `sudo /opt/jaa/bin/jaa-compose logs --tail 50 api`. In production the `fixtures` service is not started and

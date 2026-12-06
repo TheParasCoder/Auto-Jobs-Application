@@ -4,8 +4,8 @@
 // No business rules live here.
 import type { JobKind } from '@jaa/contracts';
 import type { AppContext, ProcessJobOptions } from '@jaa/core';
-import { processClaimedJob } from '@jaa/core';
-import { claim, dbErrorInfo, extendLease } from '@jaa/db';
+import { processClaimedJob, reportExpiredJobs, scheduleRecurring } from '@jaa/core';
+import { claimWithExpired, dbErrorInfo, extendLease } from '@jaa/db';
 import type { JobRow } from '@jaa/db';
 
 export interface WorkerOptions {
@@ -27,7 +27,7 @@ export interface WorkerOptions {
   abortWaitMs?: number;
   /** Passed to processClaimedJob (tests: a fake handler set, a short timeout). */
   processOptions?: Omit<ProcessJobOptions, 'signal'>;
-  /** Replaces the scheduler tick (tests). Default: `scheduleRecurring` of @jaa/core, when it exists. */
+  /** Replaces the scheduler tick (tests). Default: `scheduleRecurring` of @jaa/core. */
   schedule?: (ctx: AppContext) => Promise<unknown>;
 }
 
@@ -62,16 +62,6 @@ function failureCode(error: unknown): string {
   return error instanceof Error ? error.name : 'unknown';
 }
 
-// The recurring-work scheduler belongs to @jaa/core's maintenance slice. It is looked up at run time
-// so the worker also runs against a build of core that does not have it (yet).
-async function scheduleFromCore(ctx: AppContext): Promise<void> {
-  const core: Record<string, unknown> = await import('@jaa/core');
-  const scheduleRecurring = core['scheduleRecurring'];
-  if (typeof scheduleRecurring === 'function') {
-    await (scheduleRecurring as (ctx: AppContext) => Promise<unknown>)(ctx);
-  }
-}
-
 function timeout(ms: number): { promise: Promise<'timeout'>; cancel(): void } {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const promise = new Promise<'timeout'>((resolve) => {
@@ -86,7 +76,7 @@ export function startWorker(ctx: AppContext, options: WorkerOptions): WorkerHand
   const { leaseMs, kinds } = options;
   const workerId = options.workerId ?? `worker-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
   const schedulerIntervalMs = options.schedulerIntervalMs ?? DEFAULT_SCHEDULER_INTERVAL_MS;
-  const schedule = options.schedule ?? scheduleFromCore;
+  const schedule = options.schedule ?? scheduleRecurring;
   const log = ctx.logger.child({ component: 'worker', workerId });
 
   const running = new Map<string, Running>();
@@ -128,7 +118,12 @@ export function startWorker(ctx: AppContext, options: WorkerOptions): WorkerHand
 
   async function keepLease(job: JobRow, controller: AbortController): Promise<void> {
     try {
-      const held = await extendLease(ctx.db, job.id, { workerId, now: ctx.clock.now(), leaseMs });
+      const held = await extendLease(ctx.db, job.id, {
+        workerId,
+        now: ctx.clock.now(),
+        leaseMs,
+        attempt: job.attempts,
+      });
       if (!held && !controller.signal.aborted) {
         // The claim is gone (it expired and another worker took the job): stop working on it.
         log.warn('job lease lost', { jobId: job.id, kind: job.kind });
@@ -175,13 +170,16 @@ export function startWorker(ctx: AppContext, options: WorkerOptions): WorkerHand
         claimSeq += 1;
         const seq = claimSeq;
         try {
-          const jobs = await claim(ctx.db, {
+          const result = await claimWithExpired(ctx.db, {
             workerId,
             now: ctx.clock.now(),
             limit: free,
             leaseMs,
             ...(kinds === undefined ? {} : { kinds }),
           });
+          // Jobs buried by this claim (their worker died on the last attempt) are reported, never dropped.
+          reportExpiredJobs({ logger: log }, result.expired);
+          const jobs = result.jobs;
           claimed = jobs.length;
           // Jobs claimed while a stop came in are ours all the same: they run and are waited for.
           for (const job of jobs) run(job);

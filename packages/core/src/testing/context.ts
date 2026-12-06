@@ -8,9 +8,11 @@ import type { SampleEmployer } from '@jaa/fixtures/sample-employer';
 import type { AppConfig, DeepPartial } from '@jaa/platform';
 import { createTestConfig, createTestLogger, FakeClock, MemoryObjectStorage } from '@jaa/platform/testing';
 import type { TestLogger } from '@jaa/platform/testing';
+import { createProviderRegistry, noWaitSleep } from '@jaa/providers';
+import type { ProviderEnvironment, ProviderRegistry } from '@jaa/providers';
 
 import { googleRedirectUri } from '../auth';
-import { createAppContext } from '../context';
+import { createAppContext, providerEnvironmentFromConfig } from '../context';
 import type { AppContext, AppContextOverrides } from '../context';
 import { seedDemo } from './seed';
 import type { SeedResult } from './seed';
@@ -26,6 +28,17 @@ function mergeDeep(base: unknown, override: unknown): unknown {
   const out: Record<string, unknown> = { ...base };
   for (const [key, value] of Object.entries(override)) out[key] = mergeDeep(base[key], value);
   return out;
+}
+
+/**
+ * The bundled provider registry for tests: the same adapters as production builds for this
+ * environment, but a rate-limit or backoff pause returns at once (`noWaitSleep`).
+ */
+export function createTestProviderRegistry(environment: ProviderEnvironment): ProviderRegistry {
+  return createProviderRegistry(environment, {
+    feeds: { sleep: noWaitSleep },
+    sampleEmployer: { sleep: noWaitSleep },
+  });
 }
 
 /** Credentials of the mock OpenID provider. Synthetic: they open nothing outside a test process. */
@@ -121,6 +134,11 @@ export async function createTestContext(options: TestContextOptions = {}): Promi
     closers.push(() => testDb.close());
     const storage = new MemoryObjectStorage({ bucket: config.storage.bucket, clock });
     const { ctx, close } = await createAppContext(config, {
+      // Every bundled adapter, with pauses (rate limit, retry backoff) that are not waited out: the
+      // adapters wait in real time otherwise, whatever the fake clock says.
+      providers: createTestProviderRegistry(
+        options.overrides?.providerEnvironment ?? providerEnvironmentFromConfig(config),
+      ),
       ...options.overrides,
       db: testDb.db,
       storage,

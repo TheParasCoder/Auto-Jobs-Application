@@ -321,8 +321,66 @@ describe('worker runner', () => {
     expect((await countByStatus(t.ctx.db)).queued).toBe(1);
   });
 
-  it('tolerates a core build without a recurring-work scheduler', async () => {
-    // The default scheduler looks `scheduleRecurring` up in @jaa/core at run time.
+  it('reports a job buried because its worker died on the last attempt', async () => {
+    const id = await enqueueSweep({ maxAttempts: 1 });
+    // A worker took it and vanished: the lease ran out on the only allowed attempt.
+    const now = t.clock.now();
+    await t.ctx.db
+      .update(jobs)
+      .set({
+        status: 'running',
+        attempts: 1,
+        lockedBy: 'worker-gone',
+        lockedUntil: new Date(now.getTime() - 1_000),
+        updatedAt: now,
+      })
+      .where(eq(jobs.id, id));
+    t.logger.clear();
+    let ran = false;
+    const worker = start({
+      handlers: {
+        'maintenance.sweep': async () => {
+          ran = true;
+        },
+      },
+    });
+    await worker.idle();
+
+    const row = await jobRow(id);
+    expect(row.status).toBe('dead');
+    expect(row.lastError).toBe('lease_expired');
+    expect(ran).toBe(false);
+    const dead = t.logger.entries.filter((entry) => entry.message === 'job dead');
+    expect(dead).toHaveLength(1);
+    expect(dead[0]?.fields).toMatchObject({ jobId: id, kind: 'maintenance.sweep', code: 'lease_expired' });
+  });
+
+  it('fences results by the attempt it claimed', async () => {
+    const id = await enqueueSweep();
+    const gate = deferred();
+    const worker = start({
+      handlers: {
+        'maintenance.sweep': async () => {
+          await gate.promise;
+        },
+      },
+    });
+    await vi.waitFor(() => expect(worker.inFlight()).toBe(1));
+    // Same worker id, but the row now belongs to a later claim (another attempt).
+    const claimed = await jobRow(id);
+    await t.ctx.db
+      .update(jobs)
+      .set({ attempts: claimed.attempts + 1 })
+      .where(eq(jobs.id, id));
+    gate.resolve();
+    await vi.waitFor(() => expect(worker.inFlight()).toBe(0));
+    // The late result of the earlier claim changed nothing.
+    expect((await jobRow(id)).status).toBe('running');
+    await t.ctx.db.delete(jobs).where(eq(jobs.id, id));
+  });
+
+  it('runs the recurring-work scheduler of @jaa/core by default', async () => {
+    // The default scheduler is `scheduleRecurring` of @jaa/core.
     t.logger.clear();
     const worker = startWorker(t.ctx, { ...BASE, schedulerIntervalMs: 60_000, kinds: ['storage.purge'] });
     workers.push(worker);

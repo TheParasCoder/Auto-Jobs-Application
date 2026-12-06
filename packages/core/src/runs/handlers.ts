@@ -390,6 +390,30 @@ async function checkBeforeFormRead(
   return { destination: { adapter, job: jobRefOf(source) } };
 }
 
+/** `detail` of a submit the adapter refused because the provider is disabled in this deployment. */
+const DEPLOYMENT_REFUSED = 'adapter_refused_feature_disabled';
+
+/**
+ * A provider that refused our credentials. `api_key_not_configured` (the adapter has no tenant key in
+ * this deployment, so nothing was sent) is a configuration / grant problem for the operator, not the
+ * candidate's: it gets its own reason and an error in the log. Any other refusal (a revoked or wrong
+ * key) stays `provider_unauthorized`.
+ */
+function unauthorizedReason(
+  ctx: AppContext,
+  job: { provider: string; tenant: string },
+  detail: string | undefined,
+): 'provider_not_configured' | 'provider_unauthorized' {
+  if (detail !== undefined && detail.includes('api_key_not_configured')) {
+    ctx.logger.error('provider credentials are not configured', {
+      provider: job.provider,
+      tenant: job.tenant,
+    });
+    return 'provider_not_configured';
+  }
+  return 'provider_unauthorized';
+}
+
 /** Step C6: the form as the employer serves it now. A provider that cannot answer is tried again later. */
 async function readFormNow(
   ctx: AppContext,
@@ -411,7 +435,9 @@ async function readFormNow(
     if (result.code === 'job_closed' || result.code === 'not_found') {
       return { block: failed('C6', 'job_closed') };
     }
-    if (result.code === 'unauthorized') return { block: review('C6', 'provider_unauthorized') };
+    if (result.code === 'unauthorized') {
+      return { block: review('C6', unauthorizedReason(ctx, job, result.detail)) };
+    }
     transient = result.code;
   } else {
     const parsed = FormSchemaSchema.safeParse(result.form);
@@ -470,7 +496,10 @@ async function buildRequest(
         timeoutMs,
       },
     );
-    return { request };
+    // The employer refuses an application without a phone number: never send one that is bound to fail.
+    if (request.candidate.phone === null) return { block: review('C7', 'contact_phone_missing') };
+    // The revision the employer serves now (equal to the draft's, checked above) goes with the request.
+    return { request: { ...request, formRevision: form.revision } };
   } catch (error) {
     if (!(error instanceof AppError) || error.code !== 'conflict') throw error;
     const reason = error.details?.['reason'];
@@ -725,10 +754,12 @@ async function recordSubmitResult(
         : result.code === 'validation_failed'
           ? ({ to: 'needs_review', reason: 'validation_failed' } as const)
           : result.code === 'unauthorized'
-            ? ({ to: 'needs_review', reason: 'provider_unauthorized' } as const)
+            ? ({ to: 'needs_review', reason: unauthorizedReason(ctx, attempt, result.detail) } as const)
             : result.code === 'job_closed'
               ? ({ to: 'failed_final', reason: 'job_closed' } as const)
-              : ({ to: 'failed_final', reason: 'provider_rejected' } as const);
+              : result.detail === DEPLOYMENT_REFUSED
+                ? ({ to: 'failed_final', reason: 'destination_not_allowed' } as const)
+                : ({ to: 'failed_final', reason: 'provider_rejected' } as const);
     await recordFinalRejection(tx, { attempt, code: result.code, ...final, info: result.detail, now });
   });
 }
@@ -873,9 +904,12 @@ async function submitApplication(
     result = await adapter.submit(providerContext(ctx), request);
   } catch (error) {
     // An adapter rejects only before any request (not configured here). Anything else is unknown.
+    // `feature_disabled` is a deployment error: nothing was sent and sending again cannot help.
     result =
       error instanceof AppError
-        ? { outcome: 'not_sent', detail: `adapter_refused_${error.code}` }
+        ? error.code === 'feature_disabled'
+          ? { outcome: 'rejected', code: 'other', retryable: false, detail: DEPLOYMENT_REFUSED }
+          : { outcome: 'not_sent', detail: `adapter_refused_${error.code}` }
         : { outcome: 'ambiguous', reason: 'connection_lost', detail: 'adapter_error' };
   }
   await options.checkpoint?.('sent');

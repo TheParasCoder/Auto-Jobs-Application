@@ -12,6 +12,7 @@ export { resumeActionable } from './messages';
 export {
   CV_AUDIT_TYPES,
   CV_PROCESSING_STATUSES,
+  CV_STORAGE_UNAVAILABLE_MESSAGE,
   CV_USABLE_STATUSES,
   cvProcessDedupeKey,
   deleteResume,

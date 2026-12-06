@@ -231,9 +231,8 @@ export function buildSubmitRequest(
   }
   if (cv.bytes.byteLength === 0) throw notSendable('cv_missing', 'The selected CV has no content.');
 
-  const byId = new Map(draft.answers.resolved.map((answer) => [answer.questionId, answer]));
   const answers: SubmitRequest['answers'] = [];
-  const contact: Partial<Record<'fullName' | 'email' | 'phone', string>> = {};
+  const byId = new Map(draft.answers.resolved.map((answer) => [answer.questionId, answer]));
   for (const question of draft.expectedFields) {
     const answer = byId.get(question.id);
     if (answer?.status !== 'resolved') continue;
@@ -243,18 +242,9 @@ export function buildSubmitRequest(
       questionId: question.id,
       value: Array.isArray(resolved.value) ? [...resolved.value] : resolved.value,
     });
-    if (question.semantic?.type === 'profile' && typeof resolved.value === 'string') {
-      const field = question.semantic.field;
-      if (field === 'fullName' || field === 'email' || field === 'phone') contact[field] = resolved.value;
-    }
   }
 
-  const fromProfile = (value: string | null): string | null => {
-    const text = value?.trim() ?? '';
-    return text === '' ? null : text;
-  };
-  const fullName = contact.fullName ?? fromProfile(profile.contact.fullName.value);
-  const email = contact.email ?? fromProfile(profile.contact.email.value);
+  const { fullName, email, phone } = submitContactOf(draft, profile);
   if (fullName === null || email === null) {
     throw notSendable('contact_missing', 'Your approved profile has no name or e-mail address.');
   }
@@ -263,9 +253,48 @@ export function buildSubmitRequest(
     idempotencyKey: target.idempotencyKey,
     formRevision: draft.formRevision,
     answers,
-    candidate: { fullName, email, phone: contact.phone ?? fromProfile(profile.contact.phone.value) },
+    candidate: { fullName, email, phone },
     resume: { filename: cv.filename, sha256: cv.sha256.toLowerCase(), bytes: cv.bytes },
     timeoutMs: target.timeoutMs,
+  };
+}
+
+/** The contact an application carries: what the candidate approved in the draft, else the approved profile. */
+export interface SubmitContact {
+  fullName: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+/**
+ * Name, e-mail and phone as `buildSubmitRequest` sends them: the values approved in the draft for
+ * the form's contact questions, else the approved profile's. Null = nothing to send.
+ */
+export function submitContactOf(
+  draft: Pick<ApplicationDraftRow, 'answers' | 'expectedFields'>,
+  profile: ProfileData,
+): SubmitContact {
+  const byId = new Map(draft.answers.resolved.map((answer) => [answer.questionId, answer]));
+  const contact: Partial<Record<'fullName' | 'email' | 'phone', string>> = {};
+  for (const question of draft.expectedFields) {
+    const answer = byId.get(question.id);
+    if (answer?.status !== 'resolved' || isFileQuestion(question)) continue;
+    if (question.semantic?.type === 'profile' && typeof answer.value === 'string') {
+      const field = question.semantic.field;
+      const text = answer.value.trim();
+      if ((field === 'fullName' || field === 'email' || field === 'phone') && text !== '') {
+        contact[field] = answer.value;
+      }
+    }
+  }
+  const fromProfile = (value: string | null): string | null => {
+    const text = value?.trim() ?? '';
+    return text === '' ? null : text;
+  };
+  return {
+    fullName: contact.fullName ?? fromProfile(profile.contact.fullName.value),
+    email: contact.email ?? fromProfile(profile.contact.email.value),
+    phone: contact.phone ?? fromProfile(profile.contact.phone.value),
   };
 }
 

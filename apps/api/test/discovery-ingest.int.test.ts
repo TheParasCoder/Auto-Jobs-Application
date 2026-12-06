@@ -1,10 +1,20 @@
 // feed.refresh: ingest, reliable-identity merges, failure bookkeeping, expiry (40-worker section 4).
 import type { AppContext } from '@jaa/core';
-import { enqueueDueFeedRefreshes, listSources, markStaleFeedJobs, refreshSourceBoard } from '@jaa/core';
+import {
+  enqueueDueFeedRefreshes,
+  listSources,
+  markStaleFeedJobs,
+  refreshSourceBoard,
+  usableBoardEtag,
+} from '@jaa/core';
 import { createTestContext, runJobsUntilIdle } from '@jaa/core/testing';
 import type { TestContext } from '@jaa/core/testing';
 import { canonicalJobs, jobs, jobSourceAliases, killSwitches, sourceBoards } from '@jaa/db';
 import { FEED_SCENARIOS } from '@jaa/fixtures/feeds';
+import { AppError } from '@jaa/platform';
+import { FEED_MAPPING_VERSION } from '@jaa/providers';
+import type { ProviderId } from '@jaa/contracts';
+import type { BoardRef, DiscoverResult, ProviderAdapter } from '@jaa/providers';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
@@ -27,6 +37,41 @@ function boardId(key: string): string {
 
 async function refreshAll(): Promise<void> {
   for (const id of Object.values(t.seeded.boards)) await refreshSourceBoard(ctx, id);
+}
+
+/** The context with one adapter's `discover` wrapped (the real adapter does the request). */
+function withDiscover(
+  provider: ProviderId,
+  wrap: (real: () => Promise<DiscoverResult>, board: BoardRef) => Promise<DiscoverResult>,
+): AppContext {
+  const real = ctx.providers.get(provider);
+  if (real?.discover === undefined) throw new Error(`no discover for ${provider}`);
+  const adapter: ProviderAdapter = Object.assign(Object.create(real) as ProviderAdapter, {
+    discover: (providerCtx: Parameters<NonNullable<ProviderAdapter['discover']>>[0], board: BoardRef) =>
+      wrap(() => real.discover!(providerCtx, board), board),
+  });
+  return {
+    ...ctx,
+    providers: {
+      get: (id) => (id === provider ? adapter : ctx.providers.get(id)),
+      list: () => ctx.providers.list().map((entry) => (entry.id === provider ? adapter : entry)),
+    },
+  };
+}
+
+/** A listing in which one posting could not be used: it is moved to the skipped items. */
+function skipping(id: string, named: boolean) {
+  return async (real: () => Promise<DiscoverResult>): Promise<DiscoverResult> => {
+    const result = await real();
+    if (result.status !== 'ok') return result;
+    return {
+      status: 'ok',
+      postings: result.postings.filter((posting) => posting.sourceJobId !== id),
+      etag: null,
+      skipped: result.skipped + 1,
+      ...(named ? { skippedIds: [...(result.skippedIds ?? []), id] } : {}),
+    };
+  };
 }
 
 async function found(posting: { provider: string; tenant: string; id: string }) {
@@ -363,6 +408,91 @@ describe('feed.refresh', () => {
     expect(after.lastRefreshStartedAt).toEqual(before.lastRefreshStartedAt);
     expect(after.consecutiveFailures).toBe(0);
     await runJobsUntilIdle(ctx);
+  });
+
+  it('never marks a posting missing because the adapter could not use it', async () => {
+    await refreshAll();
+    const id = boardId('lever/globexsystems');
+    const before = await found(DESKTOP_SUPPORT);
+    // Read the listing in full (no validator), as after a change on the board.
+    await ctx.db.update(sourceBoards).set({ etag: null }).where(eq(sourceBoards.id, id));
+
+    // The adapter skipped the posting and named it: it is still listed, so it is not missing.
+    t.clock.advance(HOUR);
+    const named = await refreshSourceBoard(withDiscover('lever', skipping(DESKTOP_SUPPORT.id, true)), id);
+    expect(named).toMatchObject({ status: 'ok', postings: 3, skipped: 1, missing: 0 });
+    let seen = await found(DESKTOP_SUPPORT);
+    expect(seen.aliases[0]).toMatchObject({ missingSince: null, successfulRefreshesWhileMissing: 0 });
+    expect(seen.job.status).toBe('active');
+    // A partial listing never stores a validator: a 304 must not pin it.
+    expect((await boardRow(ctx, id)).etag).toBeNull();
+
+    // A skipped item without an id: nothing absent can be told apart from it, so nothing goes missing,
+    // not even a posting that really left the board.
+    t.servers.feeds.control.removePosting('lever', 'globexsystems', MARKETING.id);
+    t.clock.advance(HOUR);
+    const unnamed = await refreshSourceBoard(withDiscover('lever', skipping(DESKTOP_SUPPORT.id, false)), id);
+    expect(unnamed).toMatchObject({ status: 'ok', postings: 2, missing: 0 });
+    seen = await found(DESKTOP_SUPPORT);
+    expect(seen.aliases[0]?.missingSince).toBeNull();
+    expect((await found(MARKETING)).aliases[0]?.missingSince).toBeNull();
+    expect(seen.job.lastSeenAt).toEqual(before.job.lastSeenAt);
+
+    // A complete listing again: the posting that left is missing now, the other one is seen.
+    t.clock.advance(HOUR);
+    expect(await refreshSourceBoard(ctx, id)).toMatchObject({ status: 'ok', postings: 3, missing: 1 });
+    expect((await found(MARKETING)).aliases[0]?.missingSince).toEqual(t.clock.now());
+    expect((await found(DESKTOP_SUPPORT)).job.lastSeenAt).toEqual(t.clock.now());
+  });
+
+  it('stores the mapping version with the ETag and sends an ETag only under the same mapping', async () => {
+    await refreshAll();
+    const id = boardId('greenhouse/acmenetworks');
+    const stored = await boardRow(ctx, id);
+    expect(stored.etag).not.toBeNull();
+    expect(stored.etagMappingVersion).toBe(FEED_MAPPING_VERSION);
+    expect(usableBoardEtag(stored)).toBe(stored.etag);
+
+    // An ETag received under an older mapping: the listing is read again in full, not answered by a 304.
+    await ctx.db
+      .update(sourceBoards)
+      .set({ etagMappingVersion: FEED_MAPPING_VERSION - 1 })
+      .where(eq(sourceBoards.id, id));
+    expect(usableBoardEtag(await boardRow(ctx, id))).toBeNull();
+    t.clock.advance(HOUR);
+    expect(await refreshSourceBoard(ctx, id)).toMatchObject({ status: 'ok', postings: 5, created: 0 });
+    expect((await boardRow(ctx, id)).etagMappingVersion).toBe(FEED_MAPPING_VERSION);
+
+    // Same mapping again: the provider may answer "not modified", which is a successful refresh.
+    t.clock.advance(HOUR);
+    const before = await boardRow(ctx, id);
+    expect(await refreshSourceBoard(ctx, id)).toEqual({ status: 'not_modified' });
+    const after = await boardRow(ctx, id);
+    expect(after.successfulRefreshes).toBe(before.successfulRefreshes + 1);
+    expect(after.lastRefreshSucceededAt).toEqual(t.clock.now());
+    expect(after.consecutiveFailures).toBe(0);
+  });
+
+  it('treats a provider disabled by the deployment as an operator error: no retries, no board failure', async () => {
+    await refreshAll();
+    const id = boardId('lever/globexsystems');
+    const before = await boardRow(ctx, id);
+    const disabled = withDiscover('lever', async () => {
+      throw new AppError('feature_disabled');
+    });
+    t.logger.clear();
+    const { id: jobId } = await ctx.queue.enqueue(ctx.db, { kind: 'feed.refresh', payload: { boardId: id } });
+    await runJobsUntilIdle(disabled, 'feed.refresh');
+    const [job] = await ctx.db.select().from(jobs).where(eq(jobs.id, jobId));
+    expect(job).toMatchObject({ status: 'succeeded', attempts: 1 });
+    expect(t.logger.entries.some((entry) => entry.message === 'feed refresh refused by the deployment')).toBe(
+      true,
+    );
+    const after = await boardRow(ctx, id);
+    expect(after).toMatchObject({
+      consecutiveFailures: before.consecutiveFailures,
+      lastErrorCode: before.lastErrorCode,
+    });
   });
 
   it('gives up at once on a board that does not exist', async () => {

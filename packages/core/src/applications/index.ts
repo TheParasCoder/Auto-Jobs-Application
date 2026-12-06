@@ -21,8 +21,9 @@ export {
   integrationAliasOf,
   jobRefOf,
   loadApplicationForRun,
+  submitContactOf,
 } from './run-support';
-export type { ApplicationForRun, SubmitCv, SubmitTarget } from './run-support';
+export type { ApplicationForRun, SubmitContact, SubmitCv, SubmitTarget } from './run-support';
 export {
   createApplication,
   getApplication,

@@ -1,11 +1,13 @@
 # Chrome Web Store submission notes
 
 Text and facts for the developer dashboard. Nothing has been submitted: this repository contains no store
-account, no item id and no approval. Replace every `<placeholder>`.
+account, no item id and no approval. Replace every `<placeholder>`. Until the store item exists, production
+users run the self-hosted build (see [release-runbook.md](release-runbook.md)).
 
 ## Package
 
-Upload only a release build:
+Upload only a release build, **without** `--self-hosted` (the store assigns its own id, and the artifact check
+refuses a store build whose manifest carries a `key`):
 
 ```sh
 JAA_PRODUCTION_API_ORIGIN=https://<your-domain> pnpm --filter @jaa/extension build:release

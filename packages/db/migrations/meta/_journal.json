@@ -15,6 +15,13 @@
       "when": 1796533249340,
       "tag": "0001_ownership_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796540978609,
+      "tag": "0002_board_etag_mapping_version",
+      "breakpoints": true
     }
   ]
 }

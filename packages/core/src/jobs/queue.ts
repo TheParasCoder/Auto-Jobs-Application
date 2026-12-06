@@ -22,8 +22,20 @@ export interface EnqueueJobInput {
  * The queue as services see it. `db` is the handle the caller is working with: pass the transaction
  * handle so the job is committed together with the state change that needs it.
  */
+export interface EnqueueJobResult {
+  id: string;
+  /** True when an unfinished job of the same kind already held the dedupe key; `id` is that job. */
+  deduped: boolean;
+  /**
+   * The status of job `id`: `running` means the holder of the key has ALREADY STARTED and may have
+   * read the state as it was before the caller's change. If the change must be processed, enqueue a
+   * follow-up (a later `runAt` or another key).
+   */
+  status: 'queued' | 'running';
+}
+
 export interface JobQueue {
-  enqueue(db: Db, input: EnqueueJobInput): Promise<{ id: string; deduped: boolean }>;
+  enqueue(db: Db, input: EnqueueJobInput): Promise<EnqueueJobResult>;
 }
 
 /** Wraps the database queue with the injected clock and validates every payload on the way in. */
@@ -49,7 +61,7 @@ export function createJobQueue(clock: Clock): JobQueue {
         },
         clock.now(),
       );
-      return { id: result.id, deduped: !result.created };
+      return { id: result.id, deduped: !result.created, status: result.status };
     },
   };
 }

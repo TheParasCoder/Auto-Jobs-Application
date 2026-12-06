@@ -554,7 +554,7 @@ describe('operational endpoints', () => {
 
   it('answers 503 when a dependency is unreachable, without saying why', async () => {
     const storage = Object.create(t.ctx.storage) as AppContext['storage'];
-    storage.head = async () => {
+    storage.list = async () => {
       throw new Error('connect ECONNREFUSED 10.0.0.5:7070');
     };
     const app = makeApp({ ...t.ctx, storage });

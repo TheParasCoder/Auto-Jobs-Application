@@ -52,6 +52,31 @@ export function providerRegistryOf(adapters: readonly ProviderAdapter[]): Provid
 }
 
 /**
+ * Makes sure the CV bucket exists. Both processes call it at start: on a self-hosted S3 server nobody
+ * else creates the bucket, and a missing bucket would fail the first upload (API) or the first
+ * `cv.process` / `storage.purge` job (worker). On a managed bucket this is a no-op, or a permission
+ * error that is only worth a warning: `/readyz` reports storage as not ready while the bucket is missing.
+ * Returns whether the bucket is known to exist.
+ */
+export async function ensureStorageBucket(ctx: Pick<AppContext, 'storage' | 'logger'>): Promise<boolean> {
+  try {
+    await ctx.storage.ensureBucket();
+    return true;
+  } catch (error) {
+    // The SDK's error name or code only: storage messages can quote endpoints and keys.
+    const code = (error as { code?: unknown; name?: unknown } | null)?.code;
+    const failure =
+      typeof code === 'string'
+        ? code.slice(0, 80)
+        : error instanceof Error
+          ? error.name.slice(0, 80)
+          : 'unknown';
+    ctx.logger.warn('could not make sure the storage bucket exists', { failure });
+    return false;
+  }
+}
+
+/**
  * Builds the context from configuration: database pool, object storage, logger, provider registry and
  * queue. Anything passed in `overrides` is used as is and stays the caller's to close. Migrations are
  * not run here.
