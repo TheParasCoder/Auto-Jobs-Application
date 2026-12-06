@@ -1,0 +1,22 @@
+# /etc/systemd/system/jaa-deploy.service - installed by deploy/server/bootstrap.sh
+# Unit files have no inline comments: every comment is on its own line.
+[Unit]
+Description=Job Application Assistant: deploy the commit the deploy branch points to
+Documentation=file:///opt/jaa/bin/jaa-deploy
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+ConditionPathExists=/opt/jaa/deploy.env
+
+[Service]
+Type=oneshot
+ExecStart=/opt/jaa/bin/jaa-deploy
+# A deploy that hangs (registry stall, stuck health check) is stopped; the next tick starts from a clean slate.
+# Longer than JAA_RELEASE_TIMEOUT (25 minutes by default) so the release script can still roll back.
+TimeoutStartSec=30min
+# Only the script and its docker CLI children are in this unit's control group. Containers belong to dockerd
+# and keep running when a deploy is stopped.
+KillMode=control-group
+Environment=HOME=/root
+SyslogIdentifier=jaa-deploy
+Nice=10

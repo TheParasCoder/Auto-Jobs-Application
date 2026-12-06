@@ -7,7 +7,15 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build": "tsx scripts/build.ts production local-test",
+    "build:production": "tsx scripts/build.ts production",
+    "build:staging": "tsx scripts/build.ts staging",
+    "build:local-test": "tsx scripts/build.ts local-test",
+    "build:release": "tsx scripts/build.ts production --release",
+    "dev": "vite build --watch --mode local-test",
+    "icons": "tsx scripts/generate-icons.ts",
+    "extension-key": "tsx scripts/extension-key.ts"
   },
   "dependencies": {
     "react": "catalog:",

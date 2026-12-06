@@ -1,0 +1,15 @@
+# /etc/systemd/system/jaa-backup.service - installed by deploy/server/bootstrap.sh
+[Unit]
+Description=Job Application Assistant: nightly database dump to /opt/jaa/backups
+After=docker.service
+Requires=docker.service
+ConditionPathExists=/opt/jaa/bin/jaa-backup
+
+[Service]
+Type=oneshot
+ExecStart=/opt/jaa/bin/jaa-backup
+TimeoutStartSec=30min
+Environment=HOME=/root
+SyslogIdentifier=jaa-backup
+Nice=15
+IOSchedulingClass=idle

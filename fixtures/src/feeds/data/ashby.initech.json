@@ -1,0 +1,164 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "id": "b3d9f6a2-18c4-4e7b-8f35-2a6c9e0d4b01",
+      "title": "AV Support Engineer",
+      "department": "Operations",
+      "team": "Event Technology",
+      "employmentType": "FullTime",
+      "location": "Dubai",
+      "shouldDisplayCompensationOnJobPostings": true,
+      "secondaryLocations": [],
+      "publishedAt": "2026-11-19T07:10:03.512+00:00",
+      "isListed": true,
+      "isRemote": false,
+      "workplaceType": "OnSite",
+      "address": {
+        "postalAddress": {
+          "addressRegion": "Dubai",
+          "addressCountry": "United Arab Emirates",
+          "addressLocality": "Dubai"
+        }
+      },
+      "jobUrl": "https://jobs.ashbyhq.com/initech/b3d9f6a2-18c4-4e7b-8f35-2a6c9e0d4b01",
+      "applyUrl": "https://jobs.ashbyhq.com/initech/b3d9f6a2-18c4-4e7b-8f35-2a6c9e0d4b01/application",
+      "descriptionHtml": "<p>Initech runs conferences and corporate events across the UAE.</p><h2>What you will do</h2><ul><li><p>Set up and operate Crestron control systems and Zoom Rooms</p></li><li><p>Keep event Wi-Fi and DHCP services running with the venue network team</p></li></ul><p><strong>You have:</strong> 2+ years of audio-visual support experience.</p>",
+      "descriptionPlain": "Initech runs conferences and corporate events across the UAE.\n\nWhat you will do\n\nSet up and operate Crestron control systems and Zoom Rooms\n\nKeep event Wi-Fi and DHCP services running with the venue network team\n\nYou have: 2+ years of audio-visual support experience.",
+      "compensation": {
+        "compensationTierSummary": "AED 9K – AED 12K",
+        "scrapeableCompensationSalarySummary": "AED 9K - AED 12K",
+        "compensationTiers": [
+          {
+            "id": "e4a7c1d8-5b92-4f36-a0e7-91c3d5b7f201",
+            "tierSummary": "AED 9K – AED 12K",
+            "title": "United Arab Emirates",
+            "additionalInformation": "Monthly gross base salary.",
+            "components": [
+              {
+                "id": "e4a7c1d8-5b92-4f36-a0e7-91c3d5b7f202",
+                "summary": "AED 9K – AED 12K",
+                "compensationType": "Salary",
+                "interval": "1 MONTH",
+                "currencyCode": "AED",
+                "minValue": 9000,
+                "maxValue": 12000
+              }
+            ]
+          }
+        ],
+        "summaryComponents": [
+          {
+            "compensationType": "Salary",
+            "interval": "1 MONTH",
+            "currencyCode": "AED",
+            "minValue": 9000,
+            "maxValue": 12000
+          }
+        ]
+      }
+    },
+    {
+      "id": "b3d9f6a2-18c4-4e7b-8f35-2a6c9e0d4b02",
+      "title": "Network Operations Engineer",
+      "department": "Operations",
+      "team": "Infrastructure",
+      "employmentType": "FullTime",
+      "location": "Abu Dhabi",
+      "shouldDisplayCompensationOnJobPostings": false,
+      "secondaryLocations": [
+        {
+          "location": "Dubai",
+          "address": {
+            "postalAddress": {
+              "addressRegion": "Dubai",
+              "addressCountry": "United Arab Emirates",
+              "addressLocality": "Dubai"
+            }
+          }
+        }
+      ],
+      "publishedAt": "2026-11-24T10:42:55.007+00:00",
+      "isListed": true,
+      "isRemote": true,
+      "workplaceType": "Hybrid",
+      "address": {
+        "postalAddress": {
+          "addressRegion": "Abu Dhabi",
+          "addressCountry": "United Arab Emirates",
+          "addressLocality": "Abu Dhabi"
+        }
+      },
+      "jobUrl": "https://jobs.ashbyhq.com/initech/b3d9f6a2-18c4-4e7b-8f35-2a6c9e0d4b02",
+      "applyUrl": "https://jobs.ashbyhq.com/initech/b3d9f6a2-18c4-4e7b-8f35-2a6c9e0d4b02/application",
+      "descriptionHtml": "<p>Join the team that runs the networks behind our venues.</p><ul><li><p>Monitor and maintain Cisco switching, Wi-Fi and VPN links between venues</p></li><li><p>Operate Fortinet FortiGate firewalls and troubleshoot TCP/IP and DNS problems</p></li></ul><p><strong>You have:</strong> 3+ years in a network operations role.</p>",
+      "descriptionPlain": "Join the team that runs the networks behind our venues.\n\nMonitor and maintain Cisco switching, Wi-Fi and VPN links between venues\n\nOperate Fortinet FortiGate firewalls and troubleshoot TCP/IP and DNS problems\n\nYou have: 3+ years in a network operations role.",
+      "compensation": {
+        "compensationTierSummary": null,
+        "scrapeableCompensationSalarySummary": null,
+        "compensationTiers": [],
+        "summaryComponents": []
+      }
+    },
+    {
+      "id": "b3d9f6a2-18c4-4e7b-8f35-2a6c9e0d4b03",
+      "title": "IT Helpdesk Technician",
+      "department": "Operations",
+      "team": "IT",
+      "employmentType": "FullTime",
+      "location": "Remote (UAE)",
+      "shouldDisplayCompensationOnJobPostings": false,
+      "secondaryLocations": [],
+      "publishedAt": "2026-11-28T05:20:18.640+00:00",
+      "isListed": true,
+      "isRemote": true,
+      "workplaceType": "Remote",
+      "address": {
+        "postalAddress": {
+          "addressCountry": "United Arab Emirates"
+        }
+      },
+      "jobUrl": "https://jobs.ashbyhq.com/initech/b3d9f6a2-18c4-4e7b-8f35-2a6c9e0d4b03",
+      "applyUrl": "https://jobs.ashbyhq.com/initech/b3d9f6a2-18c4-4e7b-8f35-2a6c9e0d4b03/application",
+      "descriptionHtml": "<p>Answer helpdesk tickets from our staff, wherever they are working.</p><ul><li><p>Support Microsoft 365, Active Directory accounts and VPN access</p></li><li><p>Follow ITIL request and incident processes</p></li></ul><p><strong>You have:</strong> 1+ years of helpdesk experience and a UAE residence.</p>",
+      "descriptionPlain": "Answer helpdesk tickets from our staff, wherever they are working.\n\nSupport Microsoft 365, Active Directory accounts and VPN access\n\nFollow ITIL request and incident processes\n\nYou have: 1+ years of helpdesk experience and a UAE residence.",
+      "compensation": {
+        "compensationTierSummary": null,
+        "scrapeableCompensationSalarySummary": null,
+        "compensationTiers": [],
+        "summaryComponents": []
+      }
+    },
+    {
+      "id": "b3d9f6a2-18c4-4e7b-8f35-2a6c9e0d4b04",
+      "title": "Chef",
+      "department": "Hospitality",
+      "team": "Catering",
+      "employmentType": "FullTime",
+      "location": "Dubai",
+      "shouldDisplayCompensationOnJobPostings": false,
+      "secondaryLocations": [],
+      "publishedAt": "2026-11-11T12:00:41.300+00:00",
+      "isListed": true,
+      "isRemote": false,
+      "workplaceType": "OnSite",
+      "address": {
+        "postalAddress": {
+          "addressRegion": "Dubai",
+          "addressCountry": "United Arab Emirates",
+          "addressLocality": "Dubai"
+        }
+      },
+      "jobUrl": "https://jobs.ashbyhq.com/initech/b3d9f6a2-18c4-4e7b-8f35-2a6c9e0d4b04",
+      "applyUrl": "https://jobs.ashbyhq.com/initech/b3d9f6a2-18c4-4e7b-8f35-2a6c9e0d4b04/application",
+      "descriptionHtml": "<p>Lead the kitchen for our event catering in Dubai: menu planning, food safety and a brigade of eight.</p><p><strong>You have:</strong> 5+ years in a professional kitchen.</p>",
+      "descriptionPlain": "Lead the kitchen for our event catering in Dubai: menu planning, food safety and a brigade of eight.\n\nYou have: 5+ years in a professional kitchen.",
+      "compensation": {
+        "compensationTierSummary": null,
+        "scrapeableCompensationSalarySummary": null,
+        "compensationTiers": [],
+        "summaryComponents": []
+      }
+    }
+  ]
+}

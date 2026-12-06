@@ -1,0 +1,140 @@
+[
+  {
+    "additional": "<div>Globex Systems is an equal opportunity employer.</div>",
+    "additionalPlain": "Globex Systems is an equal opportunity employer.",
+    "categories": {
+      "commitment": "Full-time",
+      "department": "Managed Services",
+      "location": "Dubai",
+      "team": "Service Desk",
+      "allLocations": ["Dubai"]
+    },
+    "createdAt": 1794808800000,
+    "descriptionPlain": "Globex Systems provides managed IT services to mid-sized companies in India and the UAE.\n\nYou will support the staff of our Dubai customers on site and remotely.",
+    "description": "<div>Globex Systems provides managed IT services to mid-sized companies in India and the UAE.</div><div><br></div><div>You will support the staff of our Dubai customers on site and remotely.</div>",
+    "id": "7a1c2e54-3b6d-4f80-9a21-5c0e8d7f1a01",
+    "lists": [
+      {
+        "text": "What you will do",
+        "content": "<li>Manage Active Directory and Microsoft 365 for customer tenants</li><li>Maintain Windows Server hosts and office Wi-Fi</li><li>Handle incidents and requests following ITIL practice</li>"
+      },
+      {
+        "text": "What we are looking for",
+        "content": "<li>3+ years of IT support experience</li><li>Good spoken English</li>"
+      }
+    ],
+    "text": "IT Support Engineer",
+    "country": "AE",
+    "workplaceType": "onsite",
+    "opening": "<div>Globex Systems provides managed IT services to mid-sized companies in India and the UAE.</div>",
+    "openingPlain": "Globex Systems provides managed IT services to mid-sized companies in India and the UAE.",
+    "descriptionBody": "<div>You will support the staff of our Dubai customers on site and remotely.</div>",
+    "descriptionBodyPlain": "You will support the staff of our Dubai customers on site and remotely.",
+    "hostedUrl": "https://jobs.lever.co/globexsystems/7a1c2e54-3b6d-4f80-9a21-5c0e8d7f1a01",
+    "applyUrl": "https://jobs.lever.co/globexsystems/7a1c2e54-3b6d-4f80-9a21-5c0e8d7f1a01/apply"
+  },
+  {
+    "additional": "",
+    "additionalPlain": "",
+    "categories": {
+      "commitment": "Full-time",
+      "department": "Managed Services",
+      "location": "Pune",
+      "team": "Field Support",
+      "allLocations": ["Pune", "Mumbai"]
+    },
+    "createdAt": 1794216600000,
+    "descriptionPlain": "Globex Systems provides managed IT services to mid-sized companies in India and the UAE.\n\nLook after laptops, printers and meeting rooms for customers in Pune.",
+    "description": "<div>Globex Systems provides managed IT services to mid-sized companies in India and the UAE.</div><div><br></div><div>Look after laptops, printers and meeting rooms for customers in Pune.</div>",
+    "id": "7a1c2e54-3b6d-4f80-9a21-5c0e8d7f1a02",
+    "lists": [
+      {
+        "text": "What you will do",
+        "content": "<li>Image and repair Windows laptops</li><li>Reset Active Directory passwords and Microsoft 365 licences</li>"
+      },
+      {
+        "text": "What we are looking for",
+        "content": "<li>1-3 years of desktop support experience</li>"
+      }
+    ],
+    "text": "Desktop Support Specialist",
+    "country": "IN",
+    "workplaceType": "hybrid",
+    "opening": "<div>Globex Systems provides managed IT services to mid-sized companies in India and the UAE.</div>",
+    "openingPlain": "Globex Systems provides managed IT services to mid-sized companies in India and the UAE.",
+    "descriptionBody": "<div>Look after laptops, printers and meeting rooms for customers in Pune.</div>",
+    "descriptionBodyPlain": "Look after laptops, printers and meeting rooms for customers in Pune.",
+    "hostedUrl": "https://jobs.lever.co/globexsystems/7a1c2e54-3b6d-4f80-9a21-5c0e8d7f1a02",
+    "applyUrl": "https://jobs.lever.co/globexsystems/7a1c2e54-3b6d-4f80-9a21-5c0e8d7f1a02/apply"
+  },
+  {
+    "additional": "",
+    "additionalPlain": "",
+    "categories": {
+      "commitment": "Full-time",
+      "location": "Dubai",
+      "team": "Network Operations",
+      "allLocations": ["Dubai"]
+    },
+    "createdAt": 1795261512250,
+    "descriptionPlain": "Globex Systems provides managed IT services to mid-sized companies in India and the UAE.\n\nRun the day-to-day network of our Dubai data centre customers. The position is on the payroll of Globex Systems India and is paid in Indian rupees.",
+    "description": "<div>Globex Systems provides managed IT services to mid-sized companies in India and the UAE.</div><div><br></div><div>Run the day-to-day network of our Dubai data centre customers. The position is on the payroll of Globex Systems India and is paid in Indian rupees.</div>",
+    "id": "7a1c2e54-3b6d-4f80-9a21-5c0e8d7f1a03",
+    "lists": [
+      {
+        "text": "What you will do",
+        "content": "<li>Administer Cisco switching and Fortinet FortiGate firewalls</li><li>Monitor VPN tunnels, DNS and DHCP services</li><li>Document changes and keep TCP/IP address plans current</li>"
+      },
+      {
+        "text": "What we are looking for",
+        "content": "<li>Minimum 3 years of network administration experience</li><li>CCNA</li>"
+      }
+    ],
+    "salaryRange": {
+      "min": 1800000,
+      "max": 2400000,
+      "currency": "INR",
+      "interval": "per-year-salary"
+    },
+    "salaryDescription": "<div>Annual gross salary; the final offer depends on experience.</div>",
+    "salaryDescriptionPlain": "Annual gross salary; the final offer depends on experience.",
+    "text": "Network Administrator",
+    "country": "AE",
+    "workplaceType": "on-site",
+    "opening": "<div>Globex Systems provides managed IT services to mid-sized companies in India and the UAE.</div>",
+    "openingPlain": "Globex Systems provides managed IT services to mid-sized companies in India and the UAE.",
+    "descriptionBody": "<div>Run the day-to-day network of our Dubai data centre customers. The position is on the payroll of Globex Systems India and is paid in Indian rupees.</div>",
+    "descriptionBodyPlain": "Run the day-to-day network of our Dubai data centre customers. The position is on the payroll of Globex Systems India and is paid in Indian rupees.",
+    "hostedUrl": "https://jobs.lever.co/globexsystems/7a1c2e54-3b6d-4f80-9a21-5c0e8d7f1a03",
+    "applyUrl": "https://jobs.lever.co/globexsystems/7a1c2e54-3b6d-4f80-9a21-5c0e8d7f1a03/apply"
+  },
+  {
+    "additional": "",
+    "additionalPlain": "",
+    "categories": {
+      "commitment": "Full-time",
+      "department": "Marketing",
+      "location": "Dubai",
+      "allLocations": ["Dubai"]
+    },
+    "createdAt": 1793780100000,
+    "descriptionPlain": "Globex Systems provides managed IT services to mid-sized companies in India and the UAE.\n\nPlan and run campaigns, events and partner marketing for the Gulf region.",
+    "description": "<div>Globex Systems provides managed IT services to mid-sized companies in India and the UAE.</div><div><br></div><div>Plan and run campaigns, events and partner marketing for the Gulf region.</div>",
+    "id": "7a1c2e54-3b6d-4f80-9a21-5c0e8d7f1a04",
+    "lists": [
+      {
+        "text": "What we are looking for",
+        "content": "<li>5+ years of B2B marketing experience</li><li>Experience managing agencies and budgets</li>"
+      }
+    ],
+    "text": "Marketing Manager",
+    "country": "AE",
+    "workplaceType": "hybrid",
+    "opening": "<div>Globex Systems provides managed IT services to mid-sized companies in India and the UAE.</div>",
+    "openingPlain": "Globex Systems provides managed IT services to mid-sized companies in India and the UAE.",
+    "descriptionBody": "<div>Plan and run campaigns, events and partner marketing for the Gulf region.</div>",
+    "descriptionBodyPlain": "Plan and run campaigns, events and partner marketing for the Gulf region.",
+    "hostedUrl": "https://jobs.lever.co/globexsystems/7a1c2e54-3b6d-4f80-9a21-5c0e8d7f1a04",
+    "applyUrl": "https://jobs.lever.co/globexsystems/7a1c2e54-3b6d-4f80-9a21-5c0e8d7f1a04/apply"
+  }
+]

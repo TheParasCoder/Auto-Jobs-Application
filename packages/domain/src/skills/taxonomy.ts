@@ -1,0 +1,390 @@
+export const SKILL_CATEGORIES = [
+  'it-support',
+  'systems',
+  'networking',
+  'av',
+  'cloud',
+  'security',
+  'devops',
+  'software',
+  'data',
+  'office',
+  'practice',
+  'certification',
+] as const;
+export type SkillCategory = (typeof SKILL_CATEGORIES)[number];
+
+export interface Skill {
+  /** Canonical id: lower-case kebab, stable (stored in profiles, answers and match results). */
+  id: string;
+  label: string;
+  /** Matched case-insensitively on token boundaries. The label itself is always matched too. */
+  aliases: readonly string[];
+  /** Matched only with exactly this casing ("Excel" the product, not "excel" the verb). */
+  caseSensitiveAliases: readonly string[];
+  category: SkillCategory;
+}
+
+type Row = readonly [id: string, label: string, ...aliases: string[]];
+
+/**
+ * One taxonomy row: id, label, then aliases. An alias starting with `=` is case-sensitive.
+ * A label that is also listed as `=Label` is matched case-sensitively only.
+ */
+function rows(category: SkillCategory, list: readonly Row[]): Skill[] {
+  return list.map(([id, label, ...rest]) => ({
+    id,
+    label,
+    category,
+    aliases: rest.filter((alias) => !alias.startsWith('=')),
+    caseSensitiveAliases: rest.filter((alias) => alias.startsWith('=')).map((alias) => alias.slice(1)),
+  }));
+}
+
+// prettier-ignore
+const IT_SUPPORT = rows('it-support', [
+  ['helpdesk', 'Helpdesk Support', 'helpdesk', 'help desk', 'service desk', 'desktop support', 'it support', 'technical support', 'end user support', 'l1 support', 'l2 support', 'it helpdesk'],
+  ['ticketing', 'Ticketing Systems', 'ticketing', 'ticketing system', 'ticketing tools', 'ticket management'],
+  ['servicenow', 'ServiceNow', 'service now', 'snow itsm'],
+  ['jira', 'Jira', 'jira service management', 'jira service desk', 'atlassian jira'],
+  ['zendesk', 'Zendesk'],
+  ['freshservice', 'Freshservice', 'freshdesk'],
+  ['manageengine', 'ManageEngine', 'manage engine', 'servicedesk plus'],
+  ['bmc-remedy', 'BMC Remedy', '=Remedy', 'bmc helix'],
+  ['remote-support', 'Remote Support Tools', 'remote support', 'remote desktop', 'rdp', 'teamviewer', 'anydesk', 'remote assistance', 'remote troubleshooting'],
+  ['hardware-troubleshooting', 'Hardware Troubleshooting', 'pc hardware', 'hardware repair', 'desktop hardware', 'laptop repair', 'hardware support', 'hardware maintenance'],
+  ['printers', 'Printer Support', 'printers', 'printer', 'print server', 'printer troubleshooting'],
+  ['os-deployment', 'OS Imaging and Deployment', 'os imaging', 'disk imaging', 'os deployment', 'wds', 'mdt', 'autopilot', 'windows autopilot'],
+  ['mdm', 'Mobile Device Management', 'mdm', 'jamf', 'workspace one', 'airwatch', 'mobileiron'],
+  ['intune', 'Microsoft Intune', 'intune', 'endpoint manager', 'microsoft endpoint manager'],
+  ['sccm', 'SCCM', 'mecm', 'configuration manager', 'system center configuration manager', 'system center'],
+  ['asset-management', 'IT Asset Management', 'asset management', 'itam', 'it inventory', 'inventory management'],
+  ['patch-management', 'Patch Management', 'patching', 'wsus', 'windows updates'],
+  ['backup', 'Backup and Recovery', 'backup', 'backups', 'veeam', 'acronis', 'disaster recovery', 'backup and restore', 'commvault'],
+  ['user-training', 'End-User Training', 'user training', 'end user training', 'it training', 'user onboarding'],
+  ['troubleshooting', 'Troubleshooting', 'root cause analysis', 'problem solving', 'fault finding'],
+]);
+
+// prettier-ignore
+const SYSTEMS = rows('systems', [
+  ['active-directory', 'Active Directory', 'ad ds', '=AD', 'active directory domain services'],
+  ['group-policy', 'Group Policy', 'gpo', 'gpos', 'group policies', 'group policy objects'],
+  ['entra-id', 'Microsoft Entra ID', 'azure ad', 'azure active directory', 'entra id', 'entra', '=AAD'],
+  ['windows', 'Windows', 'microsoft windows', 'win10', 'win11', 'windows os'],
+  ['windows-server', 'Windows Server', 'win server', 'windows servers', 'microsoft windows server'],
+  ['macos', 'macOS', 'mac os', 'mac os x', 'os x', 'osx'],
+  ['linux', 'Linux', 'ubuntu', 'debian', 'centos', 'red hat', 'redhat', 'rhel', 'rocky linux', 'suse'],
+  ['unix', 'Unix', 'solaris', 'aix'],
+  ['microsoft-365', 'Microsoft 365', 'office 365', 'o365', 'm365', 'ms 365', 'microsoft office 365', 'office365', 'microsoft365'],
+  ['exchange', 'Microsoft Exchange', 'exchange server', 'exchange online', 'ms exchange'],
+  ['sharepoint', 'SharePoint', 'sharepoint online', 'share point'],
+  ['vmware', 'VMware', 'vsphere', 'esxi', 'vcenter', 'vmware horizon', 'vmware esxi'],
+  ['hyper-v', 'Hyper-V', 'hyperv', 'microsoft hyper-v'],
+  ['citrix', 'Citrix', 'xenapp', 'xendesktop', 'citrix virtual apps'],
+  ['vdi', 'Virtual Desktop Infrastructure', 'vdi', 'virtual desktops', 'azure virtual desktop', 'virtual desktop'],
+  ['virtualization', 'Virtualization', 'virtualisation', 'virtual machines', 'proxmox', 'kvm'],
+  ['storage', 'Storage Systems', '=SAN', '=NAS', 'storage area network', 'netapp', 'synology', 'storage administration', 'dell emc'],
+  ['powershell', 'PowerShell', 'power shell', 'powershell scripting'],
+  ['bash', 'Bash', 'shell scripting', 'bash scripting', 'shell script', 'shell scripts'],
+  ['system-administration', 'System Administration', 'systems administration', 'sysadmin', 'server administration', 'server management', 'server maintenance'],
+  ['web-servers', 'Web Servers', 'nginx', 'apache http server', 'apache tomcat', 'tomcat', 'iis'],
+]);
+
+// prettier-ignore
+const NETWORKING = rows('networking', [
+  ['tcp-ip', 'TCP/IP', 'tcpip', 'tcp', 'udp'],
+  ['dns', 'DNS', 'domain name system'],
+  ['dhcp', 'DHCP'],
+  ['vpn', 'VPN', 'vpns', 'ipsec', 'ipsec vpn', 'ssl vpn', 'site-to-site vpn', 'anyconnect', 'globalprotect', 'remote access vpn'],
+  ['firewalls', 'Firewalls', 'firewall', 'firewall management', 'ngfw', 'firewall rules', 'firewall policies'],
+  ['wifi', 'Wi-Fi', 'wifi', 'wireless networking', 'wireless lan', 'wlan', '802.11', 'wireless networks', 'wireless access points', 'access points'],
+  ['lan-wan', 'LAN/WAN', 'lan', 'wan', 'local area network', 'wide area network'],
+  ['sd-wan', 'SD-WAN', 'sdwan'],
+  ['routing', 'Routing', 'routing protocols', 'static routing', 'eigrp', 'routers', 'routing and switching'],
+  ['bgp', 'BGP', 'border gateway protocol'],
+  ['ospf', 'OSPF'],
+  ['mpls', 'MPLS'],
+  ['switching', 'Switching', 'switches', 'network switches', 'spanning tree', 'stp', 'layer 2', 'layer 3'],
+  ['vlan', 'VLAN', 'vlans', 'vlan configuration'],
+  ['cisco', 'Cisco', 'cisco ios', '=Catalyst', 'cisco catalyst', 'cisco nexus', 'cisco asa', 'cisco routers', 'cisco switches'],
+  ['cisco-meraki', 'Cisco Meraki', 'meraki'],
+  ['fortinet', 'Fortinet', 'fortigate', 'fortios', 'fortimanager', 'fortianalyzer', 'fortiswitch', 'fortiap', 'forticlient'],
+  ['palo-alto', 'Palo Alto Networks', 'palo alto', 'pan-os', 'panos', 'palo alto firewall', 'palo alto firewalls'],
+  ['juniper', 'Juniper', 'junos', 'juniper srx', 'juniper networks'],
+  ['aruba', 'Aruba', 'aruba networks', 'hpe aruba', 'clearpass'],
+  ['ubiquiti', 'Ubiquiti', 'unifi'],
+  ['mikrotik', 'MikroTik', 'routeros'],
+  ['check-point', 'Check Point', 'checkpoint', 'checkpoint firewall'],
+  ['f5', 'F5 BIG-IP', 'f5', 'big-ip', 'f5 ltm'],
+  ['load-balancing', 'Load Balancing', 'load balancer', 'load balancers', 'haproxy'],
+  ['network-monitoring', 'Network Monitoring', 'solarwinds', 'prtg', 'snmp', 'nagios', 'zabbix', 'netflow'],
+  ['wireshark', 'Wireshark', 'packet capture', 'packet analysis', 'tcpdump'],
+  ['voip', 'VoIP', 'sip', 'ip telephony', 'cucm', 'cisco call manager', 'ip pbx', 'pbx', 'avaya', '3cx', 'ip phones'],
+  ['network-troubleshooting', 'Network Troubleshooting', 'network support', 'network diagnostics'],
+  ['network-administration', 'Network Administration', 'network management', 'network operations', 'noc', 'network infrastructure'],
+  ['structured-cabling', 'Structured Cabling', 'cabling', 'cat6', 'fiber optic', 'fibre optic', 'fiber optics', 'patch panels', 'network cabling'],
+  ['qos', 'QoS', 'quality of service'],
+  ['nac', 'Network Access Control', 'nac', '802.1x', 'cisco ise'],
+  ['radius', 'RADIUS', 'tacacs', 'tacacs+'],
+  ['ipv6', 'IPv6'],
+  ['subnetting', 'Subnetting', 'ip addressing', 'ip address management', 'ipam'],
+  ['nat', 'NAT', '=NAT', 'network address translation'],
+  ['network-design', 'Network Design', 'network architecture', 'network planning'],
+]);
+
+// prettier-ignore
+const AV = rows('av', [
+  ['av-systems', 'AV Systems', 'audio visual', 'audiovisual', 'av equipment', 'av support', 'av integration', 'av installation', 'a/v', 'av technology', 'audio visual systems'],
+  ['crestron', 'Crestron', 'crestron simpl', 'simpl windows', 'crestron nvx', 'crestron flex', 'crestron toolbox'],
+  ['extron', 'Extron'],
+  ['biamp', 'Biamp', 'tesira', 'biamp tesira'],
+  ['q-sys', 'Q-SYS', 'qsys', 'qsc', 'q-sys designer'],
+  ['dante', 'Dante', '=Dante', 'dante audio', 'dante certified', 'dante certification', 'audinate'],
+  ['amx', 'AMX', 'netlinx'],
+  ['kramer', 'Kramer', 'kramer control'],
+  ['shure', 'Shure', 'shure mxa'],
+  ['zoom-rooms', 'Zoom Rooms', 'zoom room'],
+  ['teams-rooms', 'Microsoft Teams Rooms', 'teams rooms', 'teams room', '=MTR'],
+  ['cisco-webex', 'Cisco Webex', 'webex', 'webex rooms', 'telepresence', 'cisco telepresence'],
+  ['polycom', 'Poly', '=Poly', 'polycom', 'poly studio'],
+  ['logitech-rooms', 'Logitech Rooms', 'logitech rally', 'logitech tap', 'logitech room solutions'],
+  ['video-conferencing', 'Video Conferencing', 'videoconferencing', 'video conference', 'vc systems', 'vtc', 'conference room systems', 'meeting room technology'],
+  ['digital-signage', 'Digital Signage', 'signage'],
+  ['audio-dsp', 'Audio DSP', 'dsp', 'digital signal processing', 'dsp programming'],
+  ['audio-systems', 'Audio Systems', 'audio mixing', 'mixing console', 'sound reinforcement', 'pa systems', 'live sound', 'microphones'],
+  ['projectors', 'Projection Systems', 'projector', 'projectors'],
+  ['video-walls', 'Video Walls', 'video wall', 'led wall', 'led walls', 'display systems'],
+  ['av-over-ip', 'AV over IP', 'avoip', 'sdvoe', 'ndi', 'nvx'],
+  ['av-signal', 'AV Signal Distribution', 'matrix switcher', 'matrix switchers', 'hdbaset', 'signal flow', 'hdmi'],
+  ['lighting-control', 'Lighting Control', 'lutron', 'dmx'],
+  ['live-events', 'Live Event Support', 'live events', 'event production', 'event support', 'event av'],
+  ['live-streaming', 'Live Streaming', 'webcasting', 'vmix', '=OBS', 'obs studio', 'broadcasting'],
+]);
+
+// prettier-ignore
+const CLOUD = rows('cloud', [
+  ['aws', 'AWS', 'amazon web services'],
+  ['aws-ec2', 'Amazon EC2', 'ec2'],
+  ['aws-s3', 'Amazon S3', 's3'],
+  ['aws-lambda', 'AWS Lambda', 'serverless'],
+  ['cloudformation', 'CloudFormation', 'aws cloudformation'],
+  ['azure', 'Microsoft Azure', 'azure'],
+  ['azure-devops', 'Azure DevOps', 'azure pipelines'],
+  ['gcp', 'Google Cloud', 'gcp', 'google cloud platform'],
+  ['cloudflare', 'Cloudflare'],
+  ['openstack', 'OpenStack'],
+  ['cloud-migration', 'Cloud Migration', 'cloud migrations', 'migration to cloud'],
+  ['cloud-infrastructure', 'Cloud Infrastructure', 'cloud computing', 'cloud services', 'cloud platforms'],
+]);
+
+// prettier-ignore
+const SECURITY = rows('security', [
+  ['cybersecurity', 'Cybersecurity', 'cyber security', 'information security', 'infosec', 'it security'],
+  ['network-security', 'Network Security'],
+  ['endpoint-security', 'Endpoint Security', 'endpoint protection', 'antivirus', 'edr', 'xdr', 'crowdstrike', 'sentinelone', 'microsoft defender', 'defender for endpoint', 'symantec', 'mcafee', 'kaspersky'],
+  ['sophos', 'Sophos', 'sophos xg', 'sophos firewall'],
+  ['siem', 'SIEM', 'qradar', 'microsoft sentinel', 'azure sentinel', 'log analysis'],
+  ['splunk', 'Splunk'],
+  ['soc', 'Security Operations', 'soc', 'security operations center', 'security operations centre', 'security monitoring'],
+  ['vulnerability-management', 'Vulnerability Management', 'vulnerability assessment', 'vulnerability scanning', 'nessus', 'qualys'],
+  ['penetration-testing', 'Penetration Testing', 'pen testing', 'pentest', 'pentesting', 'ethical hacking', 'burp suite', 'metasploit'],
+  ['incident-response', 'Incident Response', 'dfir', 'security incident response'],
+  ['iam', 'Identity and Access Management', 'iam', 'identity management', 'access management', 'sso', 'single sign-on', 'mfa', 'multi-factor authentication', '2fa'],
+  ['okta', 'Okta'],
+  ['zscaler', 'Zscaler'],
+  ['ids-ips', 'IDS/IPS', '=IDS', '=IPS', 'intrusion detection', 'intrusion prevention', 'snort', 'suricata'],
+  ['encryption', 'Encryption and PKI', 'encryption', 'pki', 'tls', 'ssl', 'ssl certificates', 'cryptography', 'bitlocker'],
+  ['dlp', 'Data Loss Prevention', 'dlp'],
+  ['iso-27001', 'ISO 27001', 'iso27001', 'iso/iec 27001'],
+  ['nist', 'NIST', 'nist csf', 'nist 800-53'],
+  ['pci-dss', 'PCI DSS', 'pci'],
+  ['gdpr', 'GDPR'],
+  ['soc2', 'SOC 2', 'soc2'],
+  ['security-compliance', 'Security Compliance', 'compliance audits', 'security audits', 'risk assessment', 'grc'],
+]);
+
+// prettier-ignore
+const DEVOPS = rows('devops', [
+  ['docker', 'Docker', 'containers', 'containerization', 'containerisation', 'docker compose'],
+  ['kubernetes', 'Kubernetes', 'k8s', 'eks', 'aks', 'gke', 'openshift', '=Helm'],
+  ['terraform', 'Terraform', 'infrastructure as code', 'iac'],
+  ['ansible', 'Ansible'],
+  ['config-management', 'Configuration Management', 'puppet', '=Chef', 'saltstack'],
+  ['jenkins', 'Jenkins'],
+  ['ci-cd', 'CI/CD', 'cicd', 'continuous integration', 'continuous delivery', 'continuous deployment', 'github actions', 'gitlab ci', 'build pipelines'],
+  ['git', 'Git', 'github', 'gitlab', 'bitbucket', 'version control', 'source control'],
+  ['observability', 'Monitoring and Observability', 'observability', 'prometheus', 'grafana', 'datadog', 'new relic', 'elk', 'elk stack'],
+  ['sre', 'Site Reliability Engineering', 'site reliability', 'sre'],
+  ['devops', 'DevOps', 'devsecops', 'dev ops'],
+]);
+
+// prettier-ignore
+const SOFTWARE = rows('software', [
+  ['javascript', 'JavaScript', 'js', 'ecmascript', 'es6'],
+  ['typescript', 'TypeScript'],
+  ['python', 'Python', 'python3'],
+  ['java', 'Java', 'core java', 'j2ee', 'java ee', 'java se'],
+  ['csharp', 'C#', 'c sharp', 'csharp'],
+  ['cpp', 'C++', 'cpp'],
+  ['c-lang', 'C', 'c programming', 'c language', 'embedded c', 'ansi c'],
+  ['dotnet', '.NET', 'dotnet', 'dot net', 'asp.net', '.net core', '.net framework'],
+  ['go', 'Go', 'golang', 'go lang', 'go programming'],
+  ['rust', 'Rust', '=Rust', 'rustlang'],
+  ['php', 'PHP'],
+  ['ruby', 'Ruby', '=Ruby', 'ruby on rails', '=Rails'],
+  ['swift', 'Swift', '=Swift', 'swiftui'],
+  ['kotlin', 'Kotlin'],
+  ['scala', 'Scala'],
+  ['perl', 'Perl'],
+  ['flutter', 'Flutter', '=Dart'],
+  ['react', 'React', '=React', 'reactjs', 'react.js', 'react hooks', 'redux'],
+  ['react-native', 'React Native'],
+  ['angular', 'Angular', 'angularjs'],
+  ['vue', 'Vue.js', 'vue', 'vuejs'],
+  ['nodejs', 'Node.js', 'nodejs'],
+  ['express', 'Express.js', 'expressjs'],
+  ['nextjs', 'Next.js', 'nextjs'],
+  ['nestjs', 'NestJS', 'nest.js'],
+  ['django', 'Django'],
+  ['flask', 'Flask', '=Flask'],
+  ['fastapi', 'FastAPI'],
+  ['spring', 'Spring Boot', 'springboot', 'spring framework', 'spring mvc'],
+  ['laravel', 'Laravel'],
+  ['html', 'HTML', 'html5'],
+  ['css', 'CSS', 'css3', 'sass', 'scss', 'tailwind', 'tailwind css', '=Bootstrap'],
+  ['rest-api', 'REST APIs', 'rest api', 'restful', 'restful apis', 'restful api', '=REST', 'api development', 'api integration'],
+  ['graphql', 'GraphQL'],
+  ['grpc', 'gRPC'],
+  ['microservices', 'Microservices', 'microservice', 'micro-services'],
+  ['sql', 'SQL', 't-sql', 'tsql', 'pl/sql', 'plsql', 'sql queries'],
+  ['mysql', 'MySQL', 'mariadb'],
+  ['postgresql', 'PostgreSQL', 'postgres', 'psql'],
+  ['mssql', 'Microsoft SQL Server', 'sql server', 'ms sql', 'mssql', 'ms sql server'],
+  ['oracle-db', 'Oracle Database', 'oracle', 'oracle db'],
+  ['mongodb', 'MongoDB', 'mongo'],
+  ['redis', 'Redis'],
+  ['elasticsearch', 'Elasticsearch', 'elastic search', 'opensearch'],
+  ['kafka', 'Apache Kafka', 'kafka'],
+  ['rabbitmq', 'RabbitMQ'],
+  ['android', 'Android', 'android development'],
+  ['ios', 'iOS', '=iOS', 'ios development'],
+  ['test-automation', 'Test Automation', 'automation testing', 'automated testing', 'test automation framework'],
+  ['selenium', 'Selenium', 'selenium webdriver'],
+  ['playwright', 'Playwright'],
+  ['cypress', 'Cypress', '=Cypress', 'cypress.io'],
+  ['manual-testing', 'Manual Testing', 'software testing', 'qa testing', 'quality assurance', 'test cases', 'test plans', 'regression testing'],
+  ['api-testing', 'API Testing', 'postman'],
+  ['performance-testing', 'Performance Testing', 'load testing', 'jmeter'],
+  ['unit-testing', 'Unit Testing', 'junit', '=Jest', 'pytest', 'tdd', 'test-driven development'],
+  ['embedded', 'Embedded Systems', 'embedded software', 'firmware', 'rtos'],
+  ['system-design', 'System Design', 'software architecture', 'distributed systems', 'design patterns'],
+]);
+
+// prettier-ignore
+const DATA = rows('data', [
+  ['data-analysis', 'Data Analysis', 'data analytics', 'data analyst'],
+  ['power-bi', 'Power BI', 'powerbi', 'dax'],
+  ['tableau', 'Tableau'],
+  ['looker', 'Looker', 'looker studio', 'google data studio'],
+  ['data-visualization', 'Data Visualization', 'data visualisation', 'dashboards', 'dashboarding'],
+  ['etl', 'ETL', 'elt', 'data pipelines', 'data pipeline', 'data integration'],
+  ['data-warehousing', 'Data Warehousing', 'data warehouse', 'dwh', 'redshift', 'data modeling', 'data modelling'],
+  ['snowflake', 'Snowflake'],
+  ['bigquery', 'BigQuery'],
+  ['databricks', 'Databricks'],
+  ['spark', 'Apache Spark', '=Spark', 'pyspark'],
+  ['hadoop', 'Hadoop', 'hdfs', '=Hive'],
+  ['airflow', 'Apache Airflow', 'airflow'],
+  ['dbt', 'dbt'],
+  ['pandas', 'pandas', 'numpy'],
+  ['r-lang', 'R', 'r programming', 'r language', 'rstudio'],
+  ['machine-learning', 'Machine Learning', '=ML', 'scikit-learn', 'sklearn', 'predictive modeling', 'predictive modelling'],
+  ['deep-learning', 'Deep Learning', 'neural networks', 'keras'],
+  ['tensorflow', 'TensorFlow'],
+  ['pytorch', 'PyTorch'],
+  ['nlp', 'Natural Language Processing', 'nlp'],
+  ['generative-ai', 'Generative AI', 'genai', 'llm', 'llms', 'large language models', 'prompt engineering'],
+  ['statistics', 'Statistics', 'statistical analysis', 'statistical modeling', 'statistical modelling'],
+  ['database-administration', 'Database Administration', 'dba', 'database management', 'database tuning'],
+]);
+
+// prettier-ignore
+const OFFICE = rows('office', [
+  ['ms-office', 'Microsoft Office', 'ms office', 'office suite', 'microsoft office suite'],
+  ['excel', 'Microsoft Excel', '=Excel', 'ms excel', 'advanced excel', 'pivot tables', 'vlookup'],
+  ['word', 'Microsoft Word', 'ms word'],
+  ['powerpoint', 'Microsoft PowerPoint', 'powerpoint', 'ms powerpoint'],
+  ['outlook', 'Microsoft Outlook', '=Outlook', 'ms outlook'],
+  ['teams', 'Microsoft Teams', 'ms teams'],
+  ['onedrive', 'OneDrive', 'one drive'],
+  ['google-workspace', 'Google Workspace', 'g suite', 'gsuite', 'google apps'],
+  ['slack', 'Slack', '=Slack'],
+  ['zoom', 'Zoom', '=Zoom', 'zoom meetings'],
+  ['visio', 'Microsoft Visio', 'visio', 'ms visio'],
+  ['ms-project', 'Microsoft Project', 'ms project'],
+  ['confluence', 'Confluence'],
+  ['trello', 'Trello'],
+  ['asana', 'Asana'],
+  ['salesforce', 'Salesforce', 'sfdc'],
+  ['sap', 'SAP', '=SAP', 'sap erp', 'sap s/4hana'],
+  ['crm', 'CRM Systems', 'crm', 'hubspot', 'dynamics 365', 'microsoft dynamics'],
+  ['figma', 'Figma'],
+  ['data-entry', 'Data Entry'],
+]);
+
+// prettier-ignore
+const PRACTICE = rows('practice', [
+  ['itil', 'ITIL', 'itil v3', 'itil v4', 'itil foundation', 'itsm', 'it service management'],
+  ['incident-management', 'Incident Management', 'problem management', 'major incident management'],
+  ['change-management', 'Change Management', 'change control'],
+  ['sla-management', 'SLA Management', 'sla', 'slas', 'service level agreements'],
+  ['agile', 'Agile', 'agile methodologies', 'agile methodology', 'kanban'],
+  ['scrum', 'Scrum', 'scrum master', 'sprint planning'],
+  ['project-management', 'Project Management', 'project planning', 'project coordination', 'project delivery'],
+  ['product-management', 'Product Management', 'product roadmap', 'roadmapping', 'product strategy'],
+  ['business-analysis', 'Business Analysis', 'requirements gathering', 'requirement gathering', 'business requirements'],
+  ['stakeholder-management', 'Stakeholder Management', 'stakeholder engagement'],
+  ['vendor-management', 'Vendor Management', 'vendor coordination', 'supplier management'],
+  ['technical-documentation', 'Technical Documentation', 'technical writing', 'documentation', 'knowledge base', 'sops'],
+  ['customer-service', 'Customer Service', 'customer support', 'client support', 'customer success'],
+  ['ux-design', 'UX Design', 'ux', 'user experience', 'ui/ux', 'user research', 'wireframing', 'wireframes'],
+  ['team-leadership', 'Team Leadership', 'team management', 'people management', 'mentoring'],
+]);
+
+// prettier-ignore
+const CERTIFICATIONS = rows('certification', [
+  ['ccna', 'CCNA', 'cisco certified network associate'],
+  ['ccnp', 'CCNP', 'cisco certified network professional'],
+  ['ccie', 'CCIE'],
+  ['fortinet-nse', 'Fortinet NSE', 'nse 4', 'nse4', 'nse 5', 'nse 6', 'nse 7', 'nse certified', 'fortinet certified'],
+  ['pcnse', 'PCNSE', 'pcnsa'],
+  ['jncia', 'Juniper JNCIA', 'jncia', 'jncis', 'jncip'],
+  ['comptia-a-plus', 'CompTIA A+', 'a+ certified', 'a+ certification'],
+  ['comptia-network-plus', 'CompTIA Network+', 'network+'],
+  ['comptia-security-plus', 'CompTIA Security+', 'security+'],
+  ['microsoft-certified', 'Microsoft Certified', 'mcsa', 'mcse', 'az-104', 'az-900', 'ms-900', 'md-102', 'azure administrator associate'],
+  ['aws-certified', 'AWS Certified', 'aws solutions architect associate', 'aws certified solutions architect', 'aws cloud practitioner'],
+  ['cissp', 'CISSP'],
+  ['ceh', 'CEH', 'certified ethical hacker'],
+  ['cism', 'CISM', 'cisa'],
+  ['pmp', 'PMP', 'project management professional', 'prince2'],
+  ['avixa-cts', 'AVIXA CTS', '=CTS', 'cts-d', 'cts-i', 'certified technology specialist'],
+  ['rhce', 'Red Hat Certified', 'rhce', 'rhcsa'],
+  ['cka', 'Certified Kubernetes Administrator', 'cka', 'ckad'],
+]);
+
+/** The curated skill taxonomy. Ids are stable; add entries, never rename them. */
+export const SKILLS: readonly Skill[] = [
+  ...IT_SUPPORT,
+  ...SYSTEMS,
+  ...NETWORKING,
+  ...AV,
+  ...CLOUD,
+  ...SECURITY,
+  ...DEVOPS,
+  ...SOFTWARE,
+  ...DATA,
+  ...OFFICE,
+  ...PRACTICE,
+  ...CERTIFICATIONS,
+];

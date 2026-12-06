@@ -1,1 +1,647 @@
-export {};
+// The route table without schemas: what the extension (and anything else that must not bundle Zod)
+// needs to call the API. Ids are the keys of `routes` in ./routes. This module imports types only.
+// The browser-facing sign-in pages (/v1/auth/<provider>/start|callback) are deliberately NOT here:
+// the production extension bundle must not contain the dev sign-in path; `authProviders` returns
+// the start path of each provider the server really offers.
+import type { HttpMethod, IdempotencyMode, RouteAuth, RouteKind } from './enums';
+
+export type RouteSuccessStatus = 200 | 201 | 202 | 204;
+
+export interface RouteMeta {
+  readonly id: string;
+  readonly method: HttpMethod;
+  /** Fastify-style path with `:param` segments, including the `/v1` prefix. */
+  readonly path: string;
+  readonly auth: RouteAuth;
+  /** `json`: JSON in and out. `multipart`: one file part in, JSON out. `download`: a file out. */
+  readonly kind: RouteKind;
+  readonly successStatus: RouteSuccessStatus;
+  /** `required`: the request must carry an `Idempotency-Key` header (16-128 url-safe chars). */
+  readonly idempotencyKey: IdempotencyMode;
+}
+
+export const ROUTE_META = {
+  meta: {
+    id: 'meta',
+    method: 'GET',
+    path: '/v1/meta',
+    auth: 'none',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  authProviders: {
+    id: 'authProviders',
+    method: 'GET',
+    path: '/v1/auth/providers',
+    auth: 'none',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  authRedeem: {
+    id: 'authRedeem',
+    method: 'POST',
+    path: '/v1/auth/redeem',
+    auth: 'none',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  authRefresh: {
+    id: 'authRefresh',
+    method: 'POST',
+    path: '/v1/auth/refresh',
+    auth: 'none',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  authLogout: {
+    id: 'authLogout',
+    method: 'POST',
+    path: '/v1/auth/logout',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 204,
+    idempotencyKey: 'none',
+  },
+  authRevokeAll: {
+    id: 'authRevokeAll',
+    method: 'POST',
+    path: '/v1/auth/revoke-all',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 204,
+    idempotencyKey: 'none',
+  },
+  me: {
+    id: 'me',
+    method: 'GET',
+    path: '/v1/me',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  resumeUpload: {
+    id: 'resumeUpload',
+    method: 'POST',
+    path: '/v1/resumes',
+    auth: 'session',
+    kind: 'multipart',
+    successStatus: 202,
+    idempotencyKey: 'none',
+  },
+  resumeList: {
+    id: 'resumeList',
+    method: 'GET',
+    path: '/v1/resumes',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  resumeGet: {
+    id: 'resumeGet',
+    method: 'GET',
+    path: '/v1/resumes/:resumeId',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  resumeExtraction: {
+    id: 'resumeExtraction',
+    method: 'GET',
+    path: '/v1/resumes/:resumeId/extraction',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  resumeSelect: {
+    id: 'resumeSelect',
+    method: 'POST',
+    path: '/v1/resumes/:resumeId/select',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  resumeReparse: {
+    id: 'resumeReparse',
+    method: 'POST',
+    path: '/v1/resumes/:resumeId/reparse',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 202,
+    idempotencyKey: 'none',
+  },
+  resumeDelete: {
+    id: 'resumeDelete',
+    method: 'DELETE',
+    path: '/v1/resumes/:resumeId',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 204,
+    idempotencyKey: 'none',
+  },
+  resumeDownload: {
+    id: 'resumeDownload',
+    method: 'GET',
+    path: '/v1/resumes/:resumeId/download',
+    auth: 'session',
+    kind: 'download',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  profileGet: {
+    id: 'profileGet',
+    method: 'GET',
+    path: '/v1/profile',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  profileSaveDraft: {
+    id: 'profileSaveDraft',
+    method: 'PUT',
+    path: '/v1/profile/draft',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  profileApplyProposal: {
+    id: 'profileApplyProposal',
+    method: 'POST',
+    path: '/v1/profile/proposals/:extractionId/apply',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  profileDismissProposal: {
+    id: 'profileDismissProposal',
+    method: 'POST',
+    path: '/v1/profile/proposals/:extractionId/dismiss',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 204,
+    idempotencyKey: 'none',
+  },
+  profileApprove: {
+    id: 'profileApprove',
+    method: 'POST',
+    path: '/v1/profile/approve',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  profileKit: {
+    id: 'profileKit',
+    method: 'GET',
+    path: '/v1/profile/kit',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  profileSuggestedTitles: {
+    id: 'profileSuggestedTitles',
+    method: 'GET',
+    path: '/v1/profile/suggested-titles',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  preferencesGet: {
+    id: 'preferencesGet',
+    method: 'GET',
+    path: '/v1/preferences',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  preferencesPut: {
+    id: 'preferencesPut',
+    method: 'PUT',
+    path: '/v1/preferences',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  answersList: {
+    id: 'answersList',
+    method: 'GET',
+    path: '/v1/answers',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  answerPut: {
+    id: 'answerPut',
+    method: 'PUT',
+    path: '/v1/answers',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  answerDelete: {
+    id: 'answerDelete',
+    method: 'DELETE',
+    path: '/v1/answers/:answerId',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 204,
+    idempotencyKey: 'none',
+  },
+  questionnaireGet: {
+    id: 'questionnaireGet',
+    method: 'GET',
+    path: '/v1/questionnaire',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  questionnaireComplete: {
+    id: 'questionnaireComplete',
+    method: 'POST',
+    path: '/v1/questionnaire/complete',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  portalsList: {
+    id: 'portalsList',
+    method: 'GET',
+    path: '/v1/portals',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  sourcesList: {
+    id: 'sourcesList',
+    method: 'GET',
+    path: '/v1/sources',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  searchStart: {
+    id: 'searchStart',
+    method: 'POST',
+    path: '/v1/searches',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 202,
+    idempotencyKey: 'required',
+  },
+  searchGet: {
+    id: 'searchGet',
+    method: 'GET',
+    path: '/v1/searches/:runId',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  searchLatest: {
+    id: 'searchLatest',
+    method: 'GET',
+    path: '/v1/searches/latest',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  searchResults: {
+    id: 'searchResults',
+    method: 'GET',
+    path: '/v1/searches/:runId/results',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  jobGet: {
+    id: 'jobGet',
+    method: 'GET',
+    path: '/v1/jobs/:jobId',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  jobImportManual: {
+    id: 'jobImportManual',
+    method: 'POST',
+    path: '/v1/jobs/manual',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 201,
+    idempotencyKey: 'required',
+  },
+  jobSetRouteLabel: {
+    id: 'jobSetRouteLabel',
+    method: 'PUT',
+    path: '/v1/jobs/:jobId/route-label',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  jobMerge: {
+    id: 'jobMerge',
+    method: 'POST',
+    path: '/v1/jobs/:jobId/merge',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 204,
+    idempotencyKey: 'none',
+  },
+  jobUnmerge: {
+    id: 'jobUnmerge',
+    method: 'DELETE',
+    path: '/v1/jobs/:jobId/merge',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 204,
+    idempotencyKey: 'none',
+  },
+  jobDismissDuplicate: {
+    id: 'jobDismissDuplicate',
+    method: 'POST',
+    path: '/v1/jobs/:jobId/dismiss-duplicate',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 204,
+    idempotencyKey: 'none',
+  },
+  countersGet: {
+    id: 'countersGet',
+    method: 'GET',
+    path: '/v1/counters',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  applicationCreate: {
+    id: 'applicationCreate',
+    method: 'POST',
+    path: '/v1/applications',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'required',
+  },
+  applicationList: {
+    id: 'applicationList',
+    method: 'GET',
+    path: '/v1/applications',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  applicationGet: {
+    id: 'applicationGet',
+    method: 'GET',
+    path: '/v1/applications/:applicationId',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  applicationPrepareDraft: {
+    id: 'applicationPrepareDraft',
+    method: 'POST',
+    path: '/v1/applications/:applicationId/draft',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  applicationAnswer: {
+    id: 'applicationAnswer',
+    method: 'PUT',
+    path: '/v1/applications/:applicationId/draft/answers/:questionId',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  applicationHandoff: {
+    id: 'applicationHandoff',
+    method: 'POST',
+    path: '/v1/applications/:applicationId/handoff',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  applicationManualReport: {
+    id: 'applicationManualReport',
+    method: 'POST',
+    path: '/v1/applications/:applicationId/manual-report',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'required',
+  },
+  applicationSkip: {
+    id: 'applicationSkip',
+    method: 'POST',
+    path: '/v1/applications/:applicationId/skip',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  applicationRestore: {
+    id: 'applicationRestore',
+    method: 'POST',
+    path: '/v1/applications/:applicationId/restore',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  applicationReconcile: {
+    id: 'applicationReconcile',
+    method: 'POST',
+    path: '/v1/applications/:applicationId/reconcile',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  applicationEvents: {
+    id: 'applicationEvents',
+    method: 'GET',
+    path: '/v1/applications/:applicationId/events',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  applicationReceipt: {
+    id: 'applicationReceipt',
+    method: 'GET',
+    path: '/v1/applications/:applicationId/receipt',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  autoRunPreview: {
+    id: 'autoRunPreview',
+    method: 'POST',
+    path: '/v1/auto-runs/preview',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  autoRunStart: {
+    id: 'autoRunStart',
+    method: 'POST',
+    path: '/v1/auto-runs',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 201,
+    idempotencyKey: 'required',
+  },
+  autoRunCurrent: {
+    id: 'autoRunCurrent',
+    method: 'GET',
+    path: '/v1/auto-runs/current',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  autoRunGet: {
+    id: 'autoRunGet',
+    method: 'GET',
+    path: '/v1/auto-runs/:runId',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  autoRunPause: {
+    id: 'autoRunPause',
+    method: 'POST',
+    path: '/v1/auto-runs/:runId/pause',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  autoRunResume: {
+    id: 'autoRunResume',
+    method: 'POST',
+    path: '/v1/auto-runs/:runId/resume',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  autoRunStop: {
+    id: 'autoRunStop',
+    method: 'POST',
+    path: '/v1/auto-runs/:runId/stop',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  autoRunEvents: {
+    id: 'autoRunEvents',
+    method: 'GET',
+    path: '/v1/auto-runs/:runId/events',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  policyGet: {
+    id: 'policyGet',
+    method: 'GET',
+    path: '/v1/policy',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  accountExport: {
+    id: 'accountExport',
+    method: 'GET',
+    path: '/v1/account/export',
+    auth: 'session',
+    kind: 'download',
+    successStatus: 200,
+    idempotencyKey: 'none',
+  },
+  accountDelete: {
+    id: 'accountDelete',
+    method: 'DELETE',
+    path: '/v1/account',
+    auth: 'session',
+    kind: 'json',
+    successStatus: 204,
+    idempotencyKey: 'none',
+  },
+} as const satisfies Record<string, RouteMeta>;
+
+export type RouteId = keyof typeof ROUTE_META;
+
+export const ROUTE_IDS = Object.keys(ROUTE_META) as readonly RouteId[];
+
+/** Operational endpoints outside `/v1` (no auth, not part of the typed route table). */
+export const HEALTH_PATH = '/healthz';
+export const READY_PATH = '/readyz';
+
+export type PathParamValue = string | number;
+
+const PATH_PARAM = /:([A-Za-z][A-Za-z0-9]*)/g;
+
+/** The `:param` names of a route path, in order. */
+export function pathParamNames(path: string): string[] {
+  return Array.from(path.matchAll(PATH_PARAM), (match) => match[1] ?? '');
+}
+
+/**
+ * Fills the `:param` segments of a route path. Values are percent-encoded, so an id can never add
+ * a path segment or a query string. Throws when a parameter is missing or empty.
+ */
+export function buildPath(path: string, params: Readonly<Record<string, PathParamValue>> = {}): string {
+  return path.replace(PATH_PARAM, (_segment, name: string) => {
+    const value = Object.hasOwn(params, name) ? params[name] : undefined;
+    if (value === undefined || value === '') {
+      throw new Error(`Missing path parameter "${name}" for ${path}`);
+    }
+    return encodeURIComponent(String(value));
+  });
+}
+
+/** The `Idempotency-Key` header format: 16 to 128 url-safe characters. */
+export const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
+
+export function isIdempotencyKey(value: string): boolean {
+  return IDEMPOTENCY_KEY_PATTERN.test(value);
+}

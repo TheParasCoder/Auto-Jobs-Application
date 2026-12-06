@@ -1,0 +1,36 @@
+# Keeps the image build context small and the layer cache stable (context = repository root).
+.git
+.github
+.claude
+.vscode
+.idea
+
+**/node_modules
+**/dist
+**/coverage
+**/test-results
+**/playwright-report
+**/blob-report
+**/.data
+**/.tmp
+**/*.log
+**/*.tsbuildinfo
+
+# Never send secrets to the builder.
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+
+# Not part of the server image. A filtered `pnpm install --frozen-lockfile` works without these projects,
+# so extension-only and test-only commits reuse every cached layer.
+apps/extension
+e2e
+docs
+**/*.md
+
+# Deployment files change often and are not needed inside the image (the Dockerfile itself is read separately).
+deploy/*
+!deploy/check-externals.mjs
+docker-compose.yml
