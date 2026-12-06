@@ -1,0 +1,268 @@
+# deploy/compose.prod.yml - the whole stack on one small VM (2 vCPU, ~900 MB RAM + swap, 8 GB disk).
+#
+# Started only through deploy/server/release.sh (or /opt/jaa/bin/jaa-compose for manual commands):
+#   JAA_IMAGE=ghcr.io/<owner>/<repo>/app JAA_VERSION=<commit sha> \
+#     docker compose --project-name jaa --env-file /opt/jaa/.env -f compose.prod.yml [--profile staging] up -d
+#
+# Interpolated variables:
+#   JAA_IMAGE, JAA_VERSION               from /opt/jaa/deploy.env and the release being deployed
+#   JAA_ROOT                             data root on the host (default /opt/jaa)
+#   everything else                      from /opt/jaa/.env (template: deploy/env.example)
+#
+# Written for Docker Compose v2.40 (the version on the server); no newer syntax.
+
+# FIXED project name: every release lives in its own directory, and without this Compose would derive a new
+# project (new containers, new networks) from each directory name.
+name: jaa
+
+x-app: &app
+  image: ${JAA_IMAGE:?set JAA_IMAGE in /opt/jaa/deploy.env}:${JAA_VERSION:?JAA_VERSION is set by release.sh}
+  # tini as PID 1: forwards SIGTERM to node and reaps zombies (the CV parser child).
+  init: true
+  restart: unless-stopped
+  # The image runs as uid 1000 ("node"). The bundles never write to their own file system.
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  volumes:
+    # Operator-provided files (for example the approved boards file), read-only.
+    - ${JAA_ROOT:-/opt/jaa}/config:/config:ro
+
+# Secrets and site settings live on the server only (root:root 0600) and never in git.
+x-env-file: &env-file
+  - ${JAA_ROOT:-/opt/jaa}/.env
+
+# Values that describe this Compose topology rather than the site: fixed here so they cannot drift from the
+# service definitions below. They override the same keys in /opt/jaa/.env.
+x-app-env: &app-env
+  NODE_ENV: production
+  GIT_SHA: ${JAA_VERSION:?}
+  DATABASE_URL: postgres://jaa:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in /opt/jaa/.env}@postgres:5432/jaa
+  STORAGE_DRIVER: s3
+  S3_ENDPOINT: http://objectstore:7070
+  S3_REGION: ${S3_REGION:-us-east-1}
+  S3_FORCE_PATH_STYLE: 'true'
+
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+      # HTTP/3
+      - '443:443/udp'
+    environment:
+      # A host name (automatic HTTPS) or ":80" (plain HTTP). See deploy/Caddyfile.
+      JAA_SITE_ADDRESS: ${JAA_SITE_ADDRESS:?set JAA_SITE_ADDRESS in /opt/jaa/.env}
+      # Only "staging" switches on the /fixtures/* route.
+      APP_ENV: ${APP_ENV:?set APP_ENV in /opt/jaa/.env}
+      # Request body cap; keep it slightly above MAX_CV_BYTES.
+      JAA_MAX_BODY: ${JAA_MAX_BODY:-11MB}
+      GOMEMLIMIT: 64MiB
+    volumes:
+      # release.sh copies the release's Caddyfile here, so the mount path does not change between releases.
+      - ${JAA_ROOT:-/opt/jaa}/caddy/etc:/etc/caddy:ro
+      # Certificates and the ACME account: must persist, or every restart requests a new certificate.
+      - ${JAA_ROOT:-/opt/jaa}/caddy/data:/data
+      - ${JAA_ROOT:-/opt/jaa}/caddy/config:/config
+    depends_on:
+      - api
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 96m
+
+  api:
+    <<: *app
+    command: ['node', '--enable-source-maps', 'apps/api/dist/main.mjs']
+    env_file: *env-file
+    environment:
+      <<: *app-env
+      PORT: '8787'
+      # Heap ceiling = old space + 3 x semi space = 216 MB. Both flags are needed: with only the first one
+      # V8's limit would be above the container limit and the kernel would kill the process instead.
+      NODE_OPTIONS: --max-old-space-size=192 --max-semi-space-size=8
+    depends_on:
+      postgres:
+        condition: service_healthy
+      objectstore:
+        condition: service_healthy
+    ports:
+      # Loopback only: the deploy health check and SSH tunnels. The internet goes through caddy.
+      - '127.0.0.1:8787:8787'
+    healthcheck:
+      # Slim images have no curl or wget: probe with Node's fetch.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8787/readyz').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    mem_limit: 288m
+    stop_grace_period: 20s
+
+  worker:
+    <<: *app
+    command: ['node', '--enable-source-maps', 'apps/worker/dist/main.mjs']
+    env_file: *env-file
+    environment:
+      <<: *app-env
+      NODE_OPTIONS: --max-old-space-size=192 --max-semi-space-size=8
+    depends_on:
+      postgres:
+        condition: service_healthy
+      objectstore:
+        condition: service_healthy
+    # Room for the worker heap plus the separately capped CV parser child.
+    mem_limit: 384m
+    # First to go when the host runs out of memory: jobs are retried from the queue.
+    oom_score_adj: 300
+    # Let the running job finish.
+    stop_grace_period: 60s
+
+  # One-off operator commands from the same image. Never started by `up`:
+  #   docker compose ... run --rm -T cli migrate        (release.sh, before every switch)
+  #   sudo /opt/jaa/bin/jaa-compose run --rm cli seed | boards:sync | grants:list | kill-switch:on ...
+  cli:
+    <<: *app
+    profiles:
+      - ops
+    restart: 'no'
+    entrypoint: ['node', '--enable-source-maps', 'apps/api/dist/cli.mjs']
+    command: ['--help']
+    env_file: *env-file
+    environment:
+      <<: *app-env
+      NODE_OPTIONS: --max-old-space-size=128 --max-semi-space-size=8
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 192m
+
+  # The owned sample employer and the fixture job feeds. Staging only: release.sh adds `--profile staging`
+  # when APP_ENV=staging and removes the container otherwise.
+  fixtures:
+    <<: *app
+    profiles:
+      - staging
+    command: ['node', '--enable-source-maps', 'fixtures/dist/server.mjs']
+    # No env_file: this service gets no database, storage or sign-in secrets.
+    environment:
+      NODE_ENV: production
+      APP_ENV: ${APP_ENV:?}
+      SAMPLE_EMPLOYER_API_KEY: ${SAMPLE_EMPLOYER_API_KEY:-}
+      GIT_SHA: ${JAA_VERSION:?}
+      HOST: 0.0.0.0
+      PORT: '8790'
+      # The address browsers use for this server: caddy strips the /fixtures prefix before proxying.
+      FIXTURES_PUBLIC_URL: ${PUBLIC_API_ORIGIN:-}/fixtures
+      NODE_OPTIONS: --max-old-space-size=96 --max-semi-space-size=4
+    expose:
+      - '8790'
+    mem_limit: 128m
+
+  postgres:
+    image: postgres:19.0-alpine
+    restart: unless-stopped
+    # Every flag was checked against the PostgreSQL 19.0 catalog (pg_settings). An unknown -c name stops the
+    # server from starting, so re-check when the major version changes.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - max_connections=30
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - effective_cache_size=192MB
+      - -c
+      - max_wal_size=256MB
+      - -c
+      - min_wal_size=64MB
+      - -c
+      - max_worker_processes=4
+      - -c
+      - max_parallel_workers=0
+      - -c
+      - max_parallel_workers_per_gather=0
+      - -c
+      - max_parallel_maintenance_workers=0
+      - -c
+      - autovacuum_max_workers=1
+      - -c
+      - autovacuum_work_mem=16MB
+      - -c
+      - jit=off
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - idle_in_transaction_session_timeout=60s
+      - -c
+      - log_min_duration_statement=500ms
+    environment:
+      POSTGRES_USER: jaa
+      POSTGRES_DB: jaa
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in /opt/jaa/.env}
+    volumes:
+      # PostgreSQL 18+ images: mount the PARENT directory (PGDATA is /var/lib/postgresql/19/docker).
+      - ${JAA_ROOT:-/opt/jaa}/data/postgres:/var/lib/postgresql
+    # Never published: reachable only on the Compose network. The entrypoint starts as root to prepare the
+    # data directory and then runs the server as the unprivileged "postgres" user.
+    expose:
+      - '5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U jaa -d jaa']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    # Last to be killed when the host runs out of memory.
+    oom_score_adj: -500
+    stop_grace_period: 60s
+
+  # S3-compatible storage for CV files: versitygw with its POSIX backend (objects are plain files with
+  # metadata in extended attributes, so the data directory must be backed up with xattrs).
+  objectstore:
+    image: versity/versitygw:v1.11.0
+    restart: unless-stopped
+    environment:
+      ROOT_ACCESS_KEY: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID in /opt/jaa/.env}
+      ROOT_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY in /opt/jaa/.env}
+      VGW_BACKEND: posix
+      VGW_BACKEND_ARG: /data
+      VGW_REGION: ${S3_REGION:-us-east-1}
+      VGW_HEALTH: /health
+      VGW_FSYNC: 'true'
+      GOMEMLIMIT: 96MiB
+    volumes:
+      - ${JAA_ROOT:-/opt/jaa}/data/objects:/data
+    # Never published: it has no server-side timeouts and must stay off the public network.
+    expose:
+      - '7070'
+    healthcheck:
+      # The health route answers GET only, so no `wget --spider`.
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:7070/health']
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m

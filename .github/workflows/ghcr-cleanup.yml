@@ -1,0 +1,40 @@
+# Weekly housekeeping of the application image on GHCR. Storage is free for public packages; this only keeps
+# the version list short. The deployed commit and the one before it are always among the newest tags.
+name: ghcr-cleanup
+
+on:
+  schedule:
+    - cron: '17 4 * * 0'
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Only report what would be deleted
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# The action must not run twice against the same package.
+concurrency:
+  group: ghcr-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: delete old image versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - name: Package name (lower case, without the owner)
+        id: pkg
+        run: echo "name=${GITHUB_REPOSITORY#*/}/app" | tr '[:upper:]' '[:lower:]' >> "$GITHUB_OUTPUT"
+      - uses: dataaxiom/ghcr-cleanup-action@v1
+        with:
+          packages: ${{ steps.pkg.outputs.name }}
+          # Images are tagged with the commit sha only: keep the newest 20.
+          keep-n-tagged: 20
+          delete-untagged: true
+          dry-run: ${{ inputs.dry-run || false }}

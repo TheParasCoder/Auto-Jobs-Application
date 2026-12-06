@@ -1,0 +1,13 @@
+# /etc/systemd/system/jaa-deploy.timer - installed by deploy/server/bootstrap.sh
+[Unit]
+Description=Job Application Assistant: look for a new commit to deploy every minute
+
+[Timer]
+OnBootSec=45s
+# Counted from the start of the previous run. While a run is still active systemd does not start a second one.
+OnUnitActiveSec=60s
+# The default accuracy is one minute, which would let the checks drift.
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

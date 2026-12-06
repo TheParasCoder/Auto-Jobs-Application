@@ -1,0 +1,41 @@
+{
+  "_comment": "Operator format for REAL employer job boards. Copy this file (for example to config/boards.json), replace the placeholders and point OPERATOR_BOARDS_FILE at the copy. Every entry below is a placeholder: this repository ships no real employer board. Allowed use must be confirmed per board: before setting enabled to true, check that the employer and the provider permit reading that board's public listing, then record when you confirmed it (allowedUse.confirmedAt, ISO-8601 UTC) and on what basis (allowedUse.note). A board without a confirmation date must stay disabled. provider is greenhouse, lever or ashby; tenant is the Greenhouse board token, the Lever site name or the Ashby job-board name; region is only used by Lever (us or eu) and is null otherwise; refreshIntervalSeconds must be at least 3600 (the default is 21600, six hours).",
+  "boards": [
+    {
+      "provider": "greenhouse",
+      "tenant": "your-greenhouse-board-token",
+      "companyName": "Example Employer One",
+      "region": null,
+      "enabled": false,
+      "allowedUse": {
+        "confirmedAt": null,
+        "note": "Placeholder. Example of a real note: 'Public Job Board API; written permission from the employer's talent team, ticket OPS-000.'"
+      },
+      "refreshIntervalSeconds": 21600
+    },
+    {
+      "provider": "lever",
+      "tenant": "your-lever-site",
+      "companyName": "Example Employer Two",
+      "region": "us",
+      "enabled": false,
+      "allowedUse": {
+        "confirmedAt": null,
+        "note": "Placeholder. Describe who confirmed that this board may be read and where the evidence is kept."
+      },
+      "refreshIntervalSeconds": 21600
+    },
+    {
+      "provider": "ashby",
+      "tenant": "your-ashby-job-board-name",
+      "companyName": "Example Employer Three",
+      "region": null,
+      "enabled": false,
+      "allowedUse": {
+        "confirmedAt": null,
+        "note": "Placeholder. Describe who confirmed that this board may be read and where the evidence is kept."
+      },
+      "refreshIntervalSeconds": 21600
+    }
+  ]
+}

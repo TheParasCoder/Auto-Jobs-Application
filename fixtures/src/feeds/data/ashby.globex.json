@@ -1,0 +1,67 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "id": "c58e1b7d-92a3-4d6f-b014-7e3f5a8c2d01",
+      "title": "IT Support Engineer",
+      "department": "Managed Services",
+      "team": "Service Desk",
+      "employmentType": "FullTime",
+      "location": "Dubai",
+      "shouldDisplayCompensationOnJobPostings": false,
+      "secondaryLocations": [],
+      "publishedAt": "2026-11-17T08:05:27.119+00:00",
+      "isListed": true,
+      "isRemote": false,
+      "workplaceType": "OnSite",
+      "address": {
+        "postalAddress": {
+          "addressRegion": "Dubai",
+          "addressCountry": "United Arab Emirates",
+          "addressLocality": "Dubai"
+        }
+      },
+      "jobUrl": "https://jobs.ashbyhq.com/globex/c58e1b7d-92a3-4d6f-b014-7e3f5a8c2d01",
+      "applyUrl": "https://jobs.ashbyhq.com/globex/c58e1b7d-92a3-4d6f-b014-7e3f5a8c2d01/application",
+      "descriptionHtml": "<p>Globex Systems provides managed IT services to mid-sized companies in India and the UAE.</p><p>Support the staff of our Dubai customers: Active Directory, Microsoft 365, Windows Server and office Wi-Fi, following ITIL practice.</p><p><strong>You have:</strong> 3+ years of IT support experience.</p>",
+      "descriptionPlain": "Globex Systems provides managed IT services to mid-sized companies in India and the UAE.\n\nSupport the staff of our Dubai customers: Active Directory, Microsoft 365, Windows Server and office Wi-Fi, following ITIL practice.\n\nYou have: 3+ years of IT support experience.",
+      "compensation": {
+        "compensationTierSummary": null,
+        "scrapeableCompensationSalarySummary": null,
+        "compensationTiers": [],
+        "summaryComponents": []
+      }
+    },
+    {
+      "id": "c58e1b7d-92a3-4d6f-b014-7e3f5a8c2d02",
+      "title": "Network Administrator",
+      "department": "Managed Services",
+      "team": "Network Operations",
+      "employmentType": "FullTime",
+      "location": "Dubai",
+      "shouldDisplayCompensationOnJobPostings": false,
+      "secondaryLocations": [],
+      "publishedAt": "2026-11-21T12:10:00.000+00:00",
+      "isListed": true,
+      "isRemote": false,
+      "workplaceType": "OnSite",
+      "address": {
+        "postalAddress": {
+          "addressRegion": "Dubai",
+          "addressCountry": "United Arab Emirates",
+          "addressLocality": "Dubai"
+        }
+      },
+      "jobUrl": "https://jobs.ashbyhq.com/globex/c58e1b7d-92a3-4d6f-b014-7e3f5a8c2d02",
+      "applyUrl": "https://jobs.lever.co/globexsystems/7a1c2e54-3b6d-4f80-9a21-5c0e8d7f1a03/apply?utm_source=ashby",
+      "descriptionHtml": "<p>Run the day-to-day network of our Dubai data centre customers: Cisco switching, Fortinet FortiGate firewalls, VPN tunnels, DNS and DHCP.</p><p>Applications for this role are collected on our main careers board.</p><p><strong>You have:</strong> minimum 3 years of network administration experience.</p>",
+      "descriptionPlain": "Run the day-to-day network of our Dubai data centre customers: Cisco switching, Fortinet FortiGate firewalls, VPN tunnels, DNS and DHCP.\n\nApplications for this role are collected on our main careers board.\n\nYou have: minimum 3 years of network administration experience.",
+      "compensation": {
+        "compensationTierSummary": null,
+        "scrapeableCompensationSalarySummary": null,
+        "compensationTiers": [],
+        "summaryComponents": []
+      }
+    }
+  ]
+}

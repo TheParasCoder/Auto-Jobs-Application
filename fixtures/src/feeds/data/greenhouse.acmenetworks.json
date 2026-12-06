@@ -1,0 +1,255 @@
+{
+  "jobs": [
+    {
+      "absolute_url": "https://job-boards.greenhouse.io/acmenetworks/jobs/4012345101?gh_jid=4012345101",
+      "data_compliance": [
+        {
+          "type": "gdpr",
+          "requires_consent": false,
+          "requires_processing_consent": false,
+          "requires_retention_consent": false,
+          "retention_period": null,
+          "demographic_data_consent_applies": false
+        }
+      ],
+      "internal_job_id": 4001122101,
+      "location": {
+        "name": "Dubai, UAE"
+      },
+      "metadata": [
+        {
+          "id": 5001001101,
+          "name": "Employment Type",
+          "value": "Full-time",
+          "value_type": "single_select"
+        }
+      ],
+      "id": 4012345101,
+      "updated_at": "2026-11-27T04:12:09-05:00",
+      "requisition_id": "REQ-1042",
+      "title": "Network Engineer",
+      "company_name": "Acme Networks",
+      "first_published": "2026-11-12T03:30:44-05:00",
+      "language": "en",
+      "application_deadline": null,
+      "content": "&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;Acme Networks designs, builds and runs enterprise networks for customers in India and the Gulf region.&lt;/p&gt;&lt;/div&gt;&lt;h2&gt;What you will do&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;Operate Fortinet FortiGate firewalls &amp;amp; site-to-site VPN tunnels for enterprise customers&lt;/li&gt;&lt;li&gt;Configure Cisco switching, VLANs and Wi-Fi for new office builds&lt;/li&gt;&lt;li&gt;Troubleshoot TCP/IP, DNS and DHCP faults raised by the service desk&lt;/li&gt;&lt;/ul&gt;&lt;h2&gt;What we are looking for&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;4+ years of hands-on network engineering experience&lt;/li&gt;&lt;li&gt;CCNA or Fortinet NSE 4 certification&lt;/li&gt;&lt;li&gt;Willingness to relocate to Dubai; visa sponsorship is available&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;This is a full-time, on-site role in Dubai.&lt;/p&gt;",
+      "departments": [
+        {
+          "id": 4050001101,
+          "name": "Network Engineering",
+          "child_ids": [],
+          "parent_id": null
+        }
+      ],
+      "offices": [
+        {
+          "id": 4060001101,
+          "name": "Dubai",
+          "location": "Dubai, United Arab Emirates",
+          "child_ids": [],
+          "parent_id": 4060000101
+        }
+      ]
+    },
+    {
+      "absolute_url": "https://boards.greenhouse.io/acmenetworks/jobs/4012345102",
+      "data_compliance": [
+        {
+          "type": "gdpr",
+          "requires_consent": false,
+          "requires_processing_consent": false,
+          "requires_retention_consent": false,
+          "retention_period": null,
+          "demographic_data_consent_applies": false
+        }
+      ],
+      "internal_job_id": 4001122102,
+      "location": {
+        "name": "Abu Dhabi, UAE"
+      },
+      "metadata": [
+        {
+          "id": 5001001102,
+          "name": "Employment Type",
+          "value": "Full-time",
+          "value_type": "single_select"
+        }
+      ],
+      "id": 4012345102,
+      "updated_at": "2026-11-30T02:45:10-05:00",
+      "requisition_id": "ACME-IT-2026-031",
+      "title": "IT Support Engineer",
+      "company_name": "Acme Networks",
+      "first_published": "2026-11-18T05:02:31-05:00",
+      "language": "en",
+      "application_deadline": null,
+      "content": "&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;Acme Networks designs, builds and runs enterprise networks for customers in India and the Gulf region.&lt;/p&gt;&lt;/div&gt;&lt;p&gt;You will be the first point of contact for 300 staff in our Abu Dhabi office.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Administer Active Directory and Microsoft 365 accounts&lt;/li&gt;&lt;li&gt;Support Windows Server file and print services&lt;/li&gt;&lt;li&gt;Resolve Wi-Fi, VPN and DNS issues following ITIL incident practice&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;strong&gt;Requirements:&lt;/strong&gt; 3+ years in an IT support or service desk role.&lt;/p&gt;",
+      "departments": [
+        {
+          "id": 4050002101,
+          "name": "IT Operations",
+          "child_ids": [],
+          "parent_id": null
+        }
+      ],
+      "offices": [
+        {
+          "id": 4060002101,
+          "name": "Abu Dhabi",
+          "location": "Abu Dhabi, United Arab Emirates",
+          "child_ids": [],
+          "parent_id": 4060000101
+        }
+      ]
+    },
+    {
+      "absolute_url": "https://careers.acmenetworks.example/open-roles?gh_jid=4012345103",
+      "data_compliance": [
+        {
+          "type": "gdpr",
+          "requires_consent": false,
+          "requires_processing_consent": false,
+          "requires_retention_consent": false,
+          "retention_period": null,
+          "demographic_data_consent_applies": false
+        }
+      ],
+      "internal_job_id": 4001122103,
+      "location": {
+        "name": "Bengaluru, India"
+      },
+      "metadata": [
+        {
+          "id": 5001001103,
+          "name": "Employment Type",
+          "value": "Full-time",
+          "value_type": "single_select"
+        }
+      ],
+      "id": 4012345103,
+      "updated_at": "2026-11-25T08:20:00-05:00",
+      "requisition_id": "ACME-SEC-2026-007",
+      "title": "Senior Network Security Engineer",
+      "company_name": "Acme Networks",
+      "first_published": "2026-10-21T06:15:27-04:00",
+      "language": "en",
+      "application_deadline": "2026-12-31T23:59:00-05:00",
+      "content": "&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;Acme Networks designs, builds and runs enterprise networks for customers in India and the Gulf region.&lt;/p&gt;&lt;/div&gt;&lt;h2&gt;The role&lt;/h2&gt;&lt;p&gt;Lead the firewall and remote-access practice in our Bengaluru network operations centre. Hybrid: three days a week in the office.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Design Fortinet FortiGate and VPN architectures&lt;/li&gt;&lt;li&gt;Review Cisco switching and TCP/IP designs for security gaps&lt;/li&gt;&lt;li&gt;Mentor junior engineers&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;strong&gt;Requirements:&lt;/strong&gt; 6+ years in network security. Salary range: &amp;#8377;28,00,000 &amp;ndash; &amp;#8377;36,00,000 per year.&lt;/p&gt;",
+      "departments": [
+        {
+          "id": 4050003101,
+          "name": "Security",
+          "child_ids": [],
+          "parent_id": 4050001101
+        }
+      ],
+      "offices": [
+        {
+          "id": 4060003101,
+          "name": "Bengaluru",
+          "location": "Bengaluru, Karnataka, India",
+          "child_ids": [],
+          "parent_id": null
+        }
+      ]
+    },
+    {
+      "absolute_url": "https://careers.acmenetworks.example/open-roles?gh_jid=4012345104",
+      "data_compliance": [
+        {
+          "type": "gdpr",
+          "requires_consent": false,
+          "requires_processing_consent": false,
+          "requires_retention_consent": false,
+          "retention_period": null,
+          "demographic_data_consent_applies": false
+        }
+      ],
+      "internal_job_id": 4001122104,
+      "location": {
+        "name": "Dubai, UAE"
+      },
+      "metadata": null,
+      "id": 4012345104,
+      "updated_at": "2026-12-01T03:40:05-05:00",
+      "requisition_id": null,
+      "title": "AV Support Engineer",
+      "company_name": "Acme Networks",
+      "first_published": "2026-11-20T02:11:39-05:00",
+      "language": "en",
+      "application_deadline": null,
+      "content": "&lt;p&gt;Keep the meeting rooms of our Dubai customers working.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Install and support Crestron control systems and Zoom Rooms&lt;/li&gt;&lt;li&gt;Work with the network team on Wi-Fi and DHCP for AV devices&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;strong&gt;Requirements:&lt;/strong&gt; 2+ years of audio-visual support experience.&lt;/p&gt;",
+      "departments": [
+        {
+          "id": 4050004101,
+          "name": "Workplace Technology",
+          "child_ids": [],
+          "parent_id": null
+        }
+      ],
+      "offices": [
+        {
+          "id": 4060001101,
+          "name": "Dubai",
+          "location": "Dubai, United Arab Emirates",
+          "child_ids": [],
+          "parent_id": 4060000101
+        }
+      ]
+    },
+    {
+      "absolute_url": "https://job-boards.greenhouse.io/acmenetworks/jobs/4012345105?gh_jid=4012345105",
+      "data_compliance": [
+        {
+          "type": "gdpr",
+          "requires_consent": false,
+          "requires_processing_consent": false,
+          "requires_retention_consent": false,
+          "retention_period": null,
+          "demographic_data_consent_applies": false
+        }
+      ],
+      "internal_job_id": 4001122105,
+      "location": {
+        "name": "Abu Dhabi, UAE"
+      },
+      "metadata": [
+        {
+          "id": 5001001105,
+          "name": "Employment Type",
+          "value": "Full-time",
+          "value_type": "single_select"
+        }
+      ],
+      "id": 4012345105,
+      "updated_at": "2026-11-22T07:05:51-05:00",
+      "requisition_id": "ACME-FIN-2026-012",
+      "title": "Accountant",
+      "company_name": "Acme Networks",
+      "first_published": "2026-11-22T07:05:51-05:00",
+      "language": "en",
+      "application_deadline": null,
+      "content": "&lt;p&gt;Prepare monthly management accounts, reconcile bank statements and support the annual audit.&lt;/p&gt;&lt;p&gt;&lt;strong&gt;Requirements:&lt;/strong&gt; 3+ years in accounts payable and general ledger work; a professional accounting qualification.&lt;/p&gt;",
+      "departments": [
+        {
+          "id": 4050005101,
+          "name": "Finance",
+          "child_ids": [],
+          "parent_id": null
+        }
+      ],
+      "offices": [
+        {
+          "id": 4060002101,
+          "name": "Abu Dhabi",
+          "location": "Abu Dhabi, United Arab Emirates",
+          "child_ids": [],
+          "parent_id": 4060000101
+        }
+      ]
+    }
+  ],
+  "meta": {
+    "total": 5
+  }
+}

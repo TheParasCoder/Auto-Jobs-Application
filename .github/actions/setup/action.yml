@@ -1,0 +1,16 @@
+name: Set up the workspace
+description: Installs pnpm (version from "packageManager"), Node.js (version from .node-version) and the dependencies.
+
+runs:
+  using: composite
+  steps:
+    # Reads the pnpm version from "packageManager" in package.json. No Corepack.
+    - uses: pnpm/action-setup@v6
+    # After pnpm/action-setup, so that `cache: pnpm` finds the store.
+    - uses: actions/setup-node@v7
+      with:
+        node-version-file: .node-version
+        cache: pnpm
+    - name: Install dependencies
+      shell: bash
+      run: node scripts/ci-step.mjs "install dependencies" -- pnpm install --frozen-lockfile

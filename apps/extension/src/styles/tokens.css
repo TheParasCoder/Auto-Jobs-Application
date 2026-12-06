@@ -1,0 +1,87 @@
+/* Design tokens. Light is the default; dark follows the system setting. Every text/background pair
+   below meets WCAG AA contrast (4.5:1 for text, 3:1 for control borders and focus rings). */
+:root {
+  color-scheme: light dark;
+
+  --jaa-font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --jaa-font-mono: ui-monospace, 'Cascadia Mono', Consolas, 'Liberation Mono', monospace;
+  --jaa-text-sm: 0.8125rem;
+  --jaa-text-md: 0.875rem;
+  --jaa-text-lg: 1rem;
+  --jaa-text-xl: 1.125rem;
+  --jaa-line: 1.45;
+
+  --jaa-space-1: 0.25rem;
+  --jaa-space-2: 0.5rem;
+  --jaa-space-3: 0.75rem;
+  --jaa-space-4: 1rem;
+  --jaa-space-5: 1.5rem;
+  --jaa-space-6: 2rem;
+  --jaa-radius: 6px;
+  --jaa-radius-lg: 10px;
+  --jaa-target: 2.25rem; /* minimum height of a click target */
+
+  --jaa-bg: #ffffff;
+  --jaa-surface: #f5f6f8;
+  --jaa-surface-raised: #ffffff;
+  --jaa-border: #c9ced6;
+  --jaa-border-strong: #6b7280;
+  --jaa-text: #16191d;
+  --jaa-text-muted: #4b5563;
+  --jaa-accent: #1d4ed8;
+  --jaa-accent-hover: #1e40af;
+  --jaa-on-accent: #ffffff;
+  --jaa-focus: #1d4ed8;
+  --jaa-backdrop: rgb(15 23 42 / 55%);
+
+  --jaa-info-bg: #e8f0fe;
+  --jaa-info-text: #173a8c;
+  --jaa-info-border: #9db8f2;
+  --jaa-success-bg: #e3f4e8;
+  --jaa-success-text: #14532d;
+  --jaa-success-border: #86c79a;
+  --jaa-warning-bg: #fdf1d3;
+  --jaa-warning-text: #6b3d00;
+  --jaa-warning-border: #d9a441;
+  --jaa-danger-bg: #fde8e8;
+  --jaa-danger-text: #8f1d1d;
+  --jaa-danger-border: #e39a9a;
+  --jaa-danger: #b42318;
+  --jaa-danger-hover: #8f1d1d;
+  --jaa-neutral-bg: #e9ebef;
+  --jaa-neutral-text: #2c333d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --jaa-bg: #14171c;
+    --jaa-surface: #1c2027;
+    --jaa-surface-raised: #232831;
+    --jaa-border: #3b4350;
+    --jaa-border-strong: #8e99a8;
+    --jaa-text: #eef0f3;
+    --jaa-text-muted: #b3bcc8;
+    --jaa-accent: #8ab4ff;
+    --jaa-accent-hover: #a9c7ff;
+    --jaa-on-accent: #0b1b3d;
+    --jaa-focus: #a9c7ff;
+    --jaa-backdrop: rgb(0 0 0 / 65%);
+
+    --jaa-info-bg: #16284d;
+    --jaa-info-text: #cfe0ff;
+    --jaa-info-border: #35549a;
+    --jaa-success-bg: #12301d;
+    --jaa-success-text: #c4efd1;
+    --jaa-success-border: #2f7a48;
+    --jaa-warning-bg: #3a2a06;
+    --jaa-warning-text: #ffe2a6;
+    --jaa-warning-border: #8f6a14;
+    --jaa-danger-bg: #3d1414;
+    --jaa-danger-text: #ffd0d0;
+    --jaa-danger-border: #9a3a3a;
+    --jaa-danger: #ff9b93;
+    --jaa-danger-hover: #ffb9b3;
+    --jaa-neutral-bg: #2b313b;
+    --jaa-neutral-text: #dde2e9;
+  }
+}

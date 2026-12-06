@@ -15,7 +15,10 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "generate:cv": "tsx scripts/generate-cv.ts",
+    "start": "tsx src/server/main.ts",
+    "build": "node scripts/build.mjs"
   },
   "dependencies": {
     "@jaa/contracts": "workspace:*",

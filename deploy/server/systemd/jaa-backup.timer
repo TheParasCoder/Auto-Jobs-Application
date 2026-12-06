@@ -1,0 +1,12 @@
+# /etc/systemd/system/jaa-backup.timer - installed by deploy/server/bootstrap.sh
+[Unit]
+Description=Job Application Assistant: nightly database dump
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 UTC
+RandomizedDelaySec=10min
+# Run a missed backup after the machine was off at the scheduled time.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

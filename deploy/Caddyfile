@@ -1,0 +1,75 @@
+# deploy/Caddyfile - TLS termination and reverse proxy in front of the API.
+#
+# Environment (set by deploy/compose.prod.yml from /opt/jaa/.env):
+#   JAA_SITE_ADDRESS   what Caddy serves:
+#                        api.example.com          a host name: automatic HTTPS (Let's Encrypt), HTTP redirects to HTTPS
+#                        203-0-113-7.sslip.io     the same, for a server that has no domain name yet
+#                        :80                      plain HTTP only, no certificate
+#   APP_ENV            "staging" switches on /fixtures/* (sample employer + fixture feeds); anything else leaves it off
+#   JAA_MAX_BODY       request body cap, slightly above the CV upload limit (MAX_CV_BYTES, 10 MB by default)
+#
+# `{$NAME:default}` is replaced with the environment value before the file is parsed.
+# There is deliberately no contact address here: ACME works without one. An operator who wants expiry
+# notices and the ZeroSSL fallback issuer can add an `email` line to the global options block in a commit
+# of their own fork, or accept the default.
+{
+	servers {
+		timeouts {
+			read_header 10s
+			read_body_idle 30s
+			idle 2m
+		}
+	}
+}
+
+{$JAA_SITE_ADDRESS:localhost} {
+	encode zstd gzip
+
+	# Oversized uploads are answered with 413 here, before they reach Node.
+	request_body {
+		max_size {$JAA_MAX_BODY:11MB}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		-Server
+	}
+
+	# Staging only: the owned sample employer and the fixture feeds, with the /fixtures prefix stripped.
+	# In production the expression is false, so these paths fall through to the API (which answers 404).
+	@fixtures {
+		path /fixtures /fixtures/*
+		expression `"{$APP_ENV:production}" == "staging"`
+	}
+	handle @fixtures {
+		uri strip_prefix /fixtures
+		reverse_proxy fixtures:8790 {
+			transport http {
+				dial_timeout 2s
+				response_header_timeout 30s
+			}
+		}
+	}
+
+	handle {
+		# Default only: the API may send its own policy (for example for the sign-in result page).
+		header ?Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+
+		reverse_proxy api:8787 {
+			# While the api container is being replaced, keep trying to connect for a few seconds instead of
+			# answering 502 (only requests that could not be sent yet are retried).
+			lb_try_duration 8s
+			transport http {
+				dial_timeout 2s
+				response_header_timeout 60s
+			}
+		}
+	}
+
+	# No access log on purpose: request lines can carry sign-in codes and client addresses. The API writes
+	# its own request log without personal data. Caddy still reports errors and certificate events on stderr.
+}

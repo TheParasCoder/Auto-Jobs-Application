@@ -7,6 +7,5 @@ playwright-report/
 test-results/
 packages/db/migrations/
 fixtures/cv/
-fixtures/feeds/data/
 .data/
 .tmp/

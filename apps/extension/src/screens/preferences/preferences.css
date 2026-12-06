@@ -1,0 +1,140 @@
+/* Preferences and answers screen. Uses the shell tokens; everything stacks at 320 px. */
+.jaa-pf-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.jaa-pf-group > legend {
+  padding: 0;
+}
+
+.jaa-pf-group[aria-invalid='true'] {
+  padding-left: var(--jaa-space-2);
+  border-left: 3px solid var(--jaa-danger);
+}
+
+.jaa-pf-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-1);
+  margin-top: var(--jaa-space-1);
+}
+
+.jaa-pf-reuse,
+.jaa-pf-add {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-2);
+  padding-top: var(--jaa-space-2);
+  border-top: 1px dashed var(--jaa-border);
+}
+
+.jaa-pf-add > .jaa-button {
+  align-self: flex-start;
+}
+
+.jaa-pf-duration,
+.jaa-pf-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: var(--jaa-space-2);
+}
+
+.jaa-pf-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jaa-space-2);
+}
+
+.jaa-pf-card-head > h4 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.jaa-pf-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jaa-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jaa-pf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jaa-space-1);
+  max-width: 100%;
+  padding-left: var(--jaa-space-2);
+  border: 1px solid var(--jaa-border-strong);
+  border-radius: 999px;
+  background: var(--jaa-surface);
+  overflow-wrap: anywhere;
+}
+
+.jaa-pf-chip__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--jaa-target);
+  min-height: var(--jaa-target);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: var(--jaa-text-lg);
+  cursor: pointer;
+}
+
+.jaa-pf-chip__remove:hover:not(:disabled) {
+  background: var(--jaa-neutral-bg);
+}
+
+.jaa-pf-chip__remove:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.jaa-pf-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-1);
+  margin: 0;
+  padding-left: var(--jaa-space-4);
+}
+
+.jaa-pf-suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jaa-space-2);
+}
+
+.jaa-pf-linkbutton {
+  min-height: var(--jaa-target);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--jaa-accent);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.jaa-pf-units {
+  margin: 0;
+  padding: var(--jaa-space-1) var(--jaa-space-2);
+  border-left: 3px solid var(--jaa-border-strong);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.jaa-pf-tabs .jaa-tabs {
+  padding-inline: 0;
+}
