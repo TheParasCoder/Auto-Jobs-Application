@@ -4,6 +4,7 @@ import {
   Badge,
   Banner,
   Button,
+  Disclosure,
   ErrorState,
   errorMessage,
   ExternalLink,
@@ -17,14 +18,22 @@ import { queryKey, useApiMutation, useApiQuery } from '../../state/api';
 import { setQueryData } from '../../state/query';
 import { useShell } from '../../state/shell';
 import { JobActionBar } from './JobActionBar';
-import { JobStatusBadge, MatchSummary, RouteBadge, SourceBadge } from './JobBadges';
+import { JobStatusBadge, MatchBadge, MatchSummary, RouteBadge, RouteChip, SourceBadge } from './JobBadges';
 import { checked, isJobDetail } from './shape';
-import { EMPLOYMENT_TYPE_LABEL, formatCompensation, MATCH_CLASS_LABEL, WORK_MODE_LABEL } from './labels';
+import {
+  companyInitial,
+  companyTone,
+  EMPLOYMENT_TYPE_LABEL,
+  formatCompensation,
+  WORK_MODE_LABEL,
+} from './labels';
 
 export interface JobDetailViewProps {
   jobId: string;
   /** The match of this job in the current search, when it was opened from the results. */
   match: MatchResult | null;
+  /** How many listings of this job were counted as one (from the results). */
+  aliasCount?: number;
   /** Display names by provider id (from the policy route). */
   providerNames: ReadonlyMap<string, string>;
   onBack: () => void;
@@ -35,7 +44,7 @@ export interface JobDetailViewProps {
 
 const LABEL_OPTIONS = [
   { value: 'unsure', label: 'Not sure' },
-  { value: 'native', label: 'Easy Apply (I apply on the site that lists it)' },
+  { value: 'native', label: 'Easy apply (I apply on the site that shows it)' },
   { value: 'external', label: 'Company site (it sends me to another site)' },
 ] as const;
 
@@ -63,12 +72,12 @@ function RouteLabelControl({
     if (!result.ok) return;
     setQueryData(queryKey('jobGet', { params: { jobId: job.id } }), result.data);
     onJobChanged(result.data);
-    announce(label === null ? 'Your label was removed' : 'Your label was saved');
+    announce(label === null ? 'Your note was removed' : 'Your note was saved');
   };
   return (
     <Select
-      label="Your label: how do you apply?"
-      hint="Changes only the Easy / on-site filter. A label never allows automatic submission."
+      label="Your note: how do you apply?"
+      hint="Only used by the Easy apply filter. We never send anything because of it."
       value={job.routeLabel ?? 'unsure'}
       onValueChange={(value) => void onChange(value)}
       options={LABEL_OPTIONS}
@@ -81,6 +90,7 @@ function RouteLabelControl({
 export function JobDetailView({
   jobId,
   match,
+  aliasCount = 1,
   providerNames,
   onBack,
   onApplication,
@@ -101,8 +111,8 @@ export function JobDetailView({
 
   const back = (
     <div>
-      <Button size="sm" onClick={onBack}>
-        <span aria-hidden="true">← </span>Back to results
+      <Button size="sm" variant="ghost" icon="arrow-left" onClick={onBack}>
+        Back to results
       </Button>
     </div>
   );
@@ -127,7 +137,6 @@ export function JobDetailView({
 
   const application = created ?? job.application;
   const pay = formatCompensation(job.compensation);
-  const classification = match === null ? null : MATCH_CLASS_LABEL[match.classification];
   const labelled = job.routeLabel !== null;
 
   return (
@@ -138,82 +147,51 @@ export function JobDetailView({
           {errorMessage(query.error)}
         </Banner>
       )}
-      <div className="jaa-stack jaa-stack--tight">
-        <h3 ref={headingRef} tabIndex={-1} className="jaa-fj-detail-title">
-          {job.title}
-        </h3>
-        <p>{job.company}</p>
+      <div className="jaa-fj-detail-head">
+        <div className="jaa-fj-job__top">
+          <span className={`jaa-fj-avatar jaa-fj-avatar--${companyTone(job.company)}`} aria-hidden="true">
+            {companyInitial(job.company)}
+          </span>
+          <div className="jaa-fj-job__head">
+            <h3 ref={headingRef} tabIndex={-1} className="jaa-fj-detail-title">
+              {job.title}
+            </h3>
+            <p className="jaa-fj-job__company">{job.company}</p>
+          </div>
+        </div>
         <div className="jaa-row">
-          {classification === null ? null : <Badge tone={classification.tone}>{classification.label}</Badge>}
-          <SourceBadge kind={job.sourceKind} />
+          {match === null ? null : <MatchBadge score={match.score} classification={match.classification} />}
+          <RouteChip route={job.route} />
           <JobStatusBadge status={job.status} />
+          <SourceBadge kind={job.sourceKind} />
+          {aliasCount > 1 ? (
+            <Badge title="The same job was listed more than once. We show it once.">
+              Listed {aliasCount} times
+            </Badge>
+          ) : null}
         </div>
       </div>
 
       {job.mergedIntoJobId === null ? null : (
         <Banner tone="info" title="You merged this job into another one">
-          It is shown and counted as part of that job.
+          It is shown as part of that job.
         </Banner>
       )}
       {job.status === 'expired' ? (
-        <Banner tone="danger" title="This posting has expired">
-          It was no longer listed by its source
-          {job.expiredAt === null ? '' : ` (${formatDate(job.expiredAt)})`}. Applying is disabled.
+        <Banner tone="warning" title="This job is closed">
+          It was taken down
+          {job.expiredAt === null ? '' : ` on ${formatDate(job.expiredAt)}`}. You can no longer apply.
         </Banner>
       ) : job.status === 'stale' ? (
-        <Banner tone="warning" title="This posting may be out of date">
-          Its source has not confirmed it recently (last seen {formatDateTime(job.lastSeenAt)}). It cannot
-          enter Auto Apply until the source is updated.
+        <Banner tone="warning" title="This job may be old">
+          Last seen {formatDateTime(job.lastSeenAt)}. It may already be filled.
         </Banner>
       ) : null}
 
-      <dl className="jaa-fj-facts">
-        <Fact term="Location">{job.locationText ?? 'Not stated'}</Fact>
-        <Fact term="Work mode">{job.workMode === null ? 'Not stated' : WORK_MODE_LABEL[job.workMode]}</Fact>
-        <Fact term="Employment type">
-          {job.employmentType === null ? 'Not stated' : EMPLOYMENT_TYPE_LABEL[job.employmentType]}
-        </Fact>
-        <Fact term="Pay stated">{pay ?? 'Not stated'}</Fact>
-        {job.requisitionId === null ? null : <Fact term="Reference">{job.requisitionId}</Fact>}
-        <Fact term="Published">{job.publishedAt === null ? 'Not stated' : formatDate(job.publishedAt)}</Fact>
-        <Fact term="Last seen">{formatDateTime(job.lastSeenAt)}</Fact>
-      </dl>
-
-      <section className="jaa-stack jaa-stack--tight" aria-label="How to apply">
-        <h4>How to apply</h4>
-        <RouteBadge route={job.route} />
-        {labelled ? (
-          <p className="jaa-hint">
-            Without your label: <RouteBadge route={job.sourceRoute} />
-          </p>
-        ) : null}
-        <RouteLabelControl job={job} onJobChanged={onJobChanged} />
-        <ul className="jaa-fj-list jaa-fj-list--plain">
-          <li>
-            <ExternalLink href={job.originalUrl}>Open the posting</ExternalLink>
-          </li>
-          {/* An expired posting can still be read, but applying is disabled: no way to its form. */}
-          {job.status === 'expired' || job.applyUrl === null || job.applyUrl === job.originalUrl ? null : (
-            <li>
-              <ExternalLink href={job.applyUrl}>Open the application page</ExternalLink>
-            </li>
-          )}
-        </ul>
-        {job.status === 'expired' && job.applyUrl !== null ? (
-          <p className="jaa-hint">This posting has expired, so its application page is not offered.</p>
-        ) : null}
-      </section>
-
-      {match === null ? null : (
-        <section className="jaa-stack jaa-stack--tight" aria-label="Match">
-          <h4>Match with your profile</h4>
-          <MatchSummary match={match} heading="h5" />
-        </section>
-      )}
-
       <section className="jaa-stack jaa-stack--tight" aria-label="Actions">
-        <h4>Actions</h4>
+        <h4 className="jaa-visually-hidden">Actions</h4>
         <JobActionBar
+          layout="detail"
           jobId={job.id}
           jobTitle={job.title}
           jobStatus={job.status}
@@ -227,18 +205,67 @@ export function JobDetailView({
         />
       </section>
 
-      <section className="jaa-stack jaa-stack--tight" aria-label="Description">
+      <section className="jaa-fj-panel" aria-label="About the job">
+        <h4>About the job</h4>
+        <dl className="jaa-fj-facts">
+          <Fact term="Place">{job.locationText ?? 'Not stated'}</Fact>
+          <Fact term="Work">{job.workMode === null ? 'Not stated' : WORK_MODE_LABEL[job.workMode]}</Fact>
+          <Fact term="Job type">
+            {job.employmentType === null ? 'Not stated' : EMPLOYMENT_TYPE_LABEL[job.employmentType]}
+          </Fact>
+          <Fact term="Pay">{pay ?? 'Not stated'}</Fact>
+          {job.requisitionId === null ? null : <Fact term="Job number">{job.requisitionId}</Fact>}
+          <Fact term="Posted">{job.publishedAt === null ? 'Not stated' : formatDate(job.publishedAt)}</Fact>
+          <Fact term="Last seen">{formatDateTime(job.lastSeenAt)}</Fact>
+        </dl>
+      </section>
+
+      {match === null ? null : (
+        <section className="jaa-fj-panel" aria-label="Match">
+          <h4>How well it fits you</h4>
+          <MatchSummary match={match} heading="h5" />
+        </section>
+      )}
+
+      <section className="jaa-fj-panel" aria-label="How to apply">
+        <h4>How to apply</h4>
+        <RouteBadge route={job.route} />
+        <ul className="jaa-fj-list jaa-fj-list--plain">
+          <li>
+            <ExternalLink href={job.originalUrl}>Open the posting</ExternalLink>
+          </li>
+          {/* A closed posting can still be read, but applying is off: no way to its form. */}
+          {job.status === 'expired' || job.applyUrl === null || job.applyUrl === job.originalUrl ? null : (
+            <li>
+              <ExternalLink href={job.applyUrl}>Open the application page</ExternalLink>
+            </li>
+          )}
+        </ul>
+        {job.status === 'expired' && job.applyUrl !== null ? (
+          <p className="jaa-hint">This job is closed, so its application page is not offered.</p>
+        ) : null}
+        <Disclosure summary="Is this wrong?" hint="Tell us how you apply for this job.">
+          {labelled ? (
+            <p className="jaa-hint">
+              Without your note: <RouteBadge route={job.sourceRoute} />
+            </p>
+          ) : null}
+          <RouteLabelControl job={job} onJobChanged={onJobChanged} />
+        </Disclosure>
+      </section>
+
+      <section className="jaa-fj-panel" aria-label="Description">
         <h4>Description</h4>
         {job.descriptionText.trim() === '' ? (
-          <p className="jaa-hint">No description was provided.</p>
+          <p className="jaa-hint">No description was given.</p>
         ) : (
           <p className="jaa-fj-description">{job.descriptionText}</p>
         )}
       </section>
 
       {job.sources.length === 0 ? null : (
-        <section className="jaa-stack jaa-stack--tight" aria-label="Where it was found">
-          <h4>Where it was found</h4>
+        <section className="jaa-fj-panel" aria-label="Where it was found">
+          <h4>Where we found it</h4>
           <ul className="jaa-fj-list jaa-fj-list--plain">
             {job.sources.map((source) => (
               <li key={`${source.provider}|${source.tenant}|${source.sourceJobId}`}>

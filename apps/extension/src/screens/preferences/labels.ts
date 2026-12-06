@@ -53,8 +53,8 @@ export const PAY_PERIOD_LABELS: Readonly<Record<PayPeriod, string>> = {
 };
 
 export const PAY_BASIS_LABELS: Readonly<Record<PayBasis, string>> = {
-  gross: 'gross (before tax)',
-  net: 'net (after tax)',
+  gross: 'before tax (gross)',
+  net: 'after tax (net)',
 };
 
 export const PAY_COMPONENT_LABELS: Readonly<Record<PayComponent, string>> = {
@@ -63,19 +63,19 @@ export const PAY_COMPONENT_LABELS: Readonly<Record<PayComponent, string>> = {
 };
 
 export const REUSE_LABELS: Readonly<Record<ReusePermission, string>> = {
-  always: 'Reuse it without asking',
+  always: 'Use it without asking',
   ask_each_time: 'Ask me each time',
-  never: 'Never reuse it',
+  never: 'Never use it again',
 };
 
 export const ROUTE_FILTER_LABELS: Readonly<Record<RouteFilter, { label: string; hint: string }>> = {
   easy_onsite: {
-    label: 'Easy / on-site applications only',
-    hint: 'Only jobs you can apply to on the site that lists them. Jobs that send you to another site are hidden.',
+    label: 'Only easy jobs',
+    hint: 'Jobs you apply to on the same site. Others are hidden.',
   },
   all: {
-    label: 'All application types',
-    hint: 'Also shows jobs that send you to the employer’s own site to apply.',
+    label: 'All jobs',
+    hint: 'Also jobs where you apply on the company website.',
   },
 };
 
@@ -120,11 +120,22 @@ export function describeMoney(money: Money): string {
   return `${figure} ${PAY_PERIOD_LABELS[money.period]}${scaleHint(money)}, ${money.basis}, ${money.component}`;
 }
 
-export type QuestionnaireTab = 'targets' | 'answers' | 'rights' | 'rules';
+/** Where an open questionnaire item is answered on the "Your job wishes" step. */
+export type WishSection =
+  | 'titles'
+  | 'places'
+  | 'worktype'
+  | 'pay'
+  | 'notice'
+  | 'move'
+  | 'rights'
+  | 'more-experience'
+  | 'more-pay'
+  | 'more-start';
 
 export interface QuestionnaireItemText {
   label: string;
-  tab: QuestionnaireTab;
+  section: WishSection;
 }
 
 /** Plain words for a questionnaire item id (`work_authorization:AE`, `relocation:AE:Dubai`, ...). */
@@ -134,45 +145,38 @@ export function questionnaireItemText(id: string): QuestionnaireItemText {
   const where = country === undefined ? null : placeName({ country, city });
   switch (kind) {
     case 'target_titles':
-      return { label: 'Target job titles, or use the suggestions from your CV', tab: 'targets' };
+      return { label: 'The job you want', section: 'titles' };
     case 'target_locations':
-      return { label: 'At least one target location', tab: 'targets' };
+      return { label: 'Where you want to work', section: 'places' };
     case 'work_modes':
-      return { label: 'Work modes', tab: 'targets' };
+      return { label: 'Remote, hybrid or on-site', section: 'worktype' };
     case 'employment_types':
-      return { label: 'Employment types', tab: 'targets' };
+      return { label: 'Full-time, part-time or other', section: 'worktype' };
     case 'relocation':
       return where === null
-        ? { label: 'Whether you would relocate', tab: 'targets' }
-        : { label: `Relocation to ${where}`, tab: 'targets' };
+        ? { label: 'Whether you would move for a job', section: 'move' }
+        : { label: `Moving to ${where}`, section: 'move' };
     case 'experience_total':
-      return { label: 'Confirmed total experience', tab: 'answers' };
+      return { label: 'Your total work experience', section: 'more-experience' };
     case 'compensation_expected':
-      return { label: 'Expected pay', tab: 'answers' };
+      return { label: 'Expected salary', section: 'pay' };
     case 'compensation_current':
-      return { label: 'Current pay', tab: 'answers' };
+      return { label: 'Current salary', section: 'more-pay' };
     case 'notice_period':
-      return { label: 'Notice period', tab: 'answers' };
+      return { label: 'Notice period', section: 'notice' };
     case 'earliest_start':
-      return { label: 'Earliest start', tab: 'answers' };
+      return { label: 'When you can start', section: 'more-start' };
     case 'work_authorization':
       return {
-        label: `Work authorization${country === undefined ? '' : ` for ${countryName(country)}`}`,
-        tab: 'rights',
+        label: `Can you work in ${country === undefined ? 'this country' : countryName(country)}?`,
+        section: 'rights',
       };
     case 'sponsorship_required':
       return {
-        label: `Sponsorship need${country === undefined ? '' : ` for ${countryName(country)}`}`,
-        tab: 'rights',
+        label: `Visa needs for ${country === undefined ? 'this country' : countryName(country)}`,
+        section: 'rights',
       };
     default:
-      return { label: id, tab: 'targets' };
+      return { label: id, section: 'titles' };
   }
 }
-
-export const TAB_LABELS: Readonly<Record<QuestionnaireTab, string>> = {
-  targets: 'Job targets',
-  answers: 'Experience and pay',
-  rights: 'Work rights',
-  rules: 'Search rules',
-};

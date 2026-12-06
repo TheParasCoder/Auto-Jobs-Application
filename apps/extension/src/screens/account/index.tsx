@@ -1,6 +1,18 @@
-import { useState, type ReactNode } from 'react';
+// My account: a simple list. Email, sign out, sign out everywhere, download my data, delete the
+// account (with a typed confirmation), and the app details tucked away under "About this app".
+import { useId, useState, type ReactNode } from 'react';
 import { ACCOUNT_DELETE_CONFIRMATION } from '@jaa/contracts/enums';
-import { Banner, Button, Dialog, errorMessage, Field } from '../../components';
+import {
+  Banner,
+  Button,
+  Dialog,
+  Disclosure,
+  errorMessage,
+  Field,
+  Icon,
+  ScreenTitle,
+  type IconName,
+} from '../../components';
 import { api } from '../../lib/api-client';
 import { signOut, signOutEverywhere } from '../../lib/auth';
 import { API_ORIGIN, TARGET, VERSION } from '../../lib/config';
@@ -8,6 +20,7 @@ import { clearSession } from '../../lib/session-store';
 import { announce } from '../../state/announce';
 import { useShell } from '../../state/shell';
 import { safeFilename, saveBlob } from './save-file';
+import './account.css';
 
 const EXPORT_FALLBACK_NAME = 'job-application-assistant-export.json';
 
@@ -17,6 +30,52 @@ interface Problem {
   /** What was being attempted, as the title of the message. */
   title: string;
   error: unknown;
+}
+
+function Row({
+  icon,
+  label,
+  hint,
+  tone = 'default',
+  busy,
+  disabled,
+  onClick,
+}: {
+  icon: IconName;
+  label: string;
+  hint: string;
+  tone?: 'default' | 'danger';
+  busy: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}): ReactNode {
+  const id = useId();
+  return (
+    <li>
+      <button
+        type="button"
+        className={`jaa-ac-row jaa-ac-row--${tone}`}
+        aria-labelledby={`${id}-label`}
+        aria-describedby={`${id}-hint`}
+        aria-busy={busy || undefined}
+        disabled={disabled || busy}
+        onClick={onClick}
+      >
+        <span className="jaa-ac-row__icon">
+          {busy ? <span className="jaa-spinner" aria-hidden="true" /> : <Icon name={icon} size={20} />}
+        </span>
+        <span className="jaa-ac-row__text">
+          <span id={`${id}-label`} className="jaa-ac-row__label">
+            {label}
+          </span>
+          <span id={`${id}-hint`} className="jaa-ac-row__hint">
+            {hint}
+          </span>
+        </span>
+        <Icon name="chevron" size={18} className="jaa-ac-row__go" />
+      </button>
+    </li>
+  );
 }
 
 /**
@@ -32,8 +91,6 @@ export function AccountScreen(): ReactNode {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const [deleteError, setDeleteError] = useState<unknown>(null);
-
-  const offlineHint = online ? undefined : 'You are offline. This needs a connection.';
 
   const leaveEverywhere = async (): Promise<void> => {
     setBusy('sign-out-everywhere');
@@ -55,9 +112,9 @@ export function AccountScreen(): ReactNode {
       const file = await api.download('accountExport');
       saveBlob(file.blob, safeFilename(file.filename, EXPORT_FALLBACK_NAME));
       setExported(true);
-      announce('Your data export was downloaded');
+      announce('Your data was downloaded');
     } catch (error) {
-      setProblem({ title: 'Your data could not be exported', error });
+      setProblem({ title: 'Your data could not be downloaded', error });
     } finally {
       setBusy(null);
     }
@@ -86,114 +143,92 @@ export function AccountScreen(): ReactNode {
   };
 
   const phraseMatches = typed === ACCOUNT_DELETE_CONFIRMATION;
+  const offline = !online;
 
   return (
     <div className="jaa-stack">
-      <h2>Account</h2>
+      <ScreenTitle icon="user" title="My account" subtitle={me.user.email} />
 
       {problem === null ? null : (
         <Banner tone="danger" title={problem.title} onDismiss={() => setProblem(null)}>
           {errorMessage(problem.error)}
         </Banner>
       )}
+      {exported ? (
+        <Banner tone="success" title="Downloaded">
+          Look in your browser&apos;s downloads.
+        </Banner>
+      ) : null}
 
-      <section className="jaa-card jaa-stack jaa-stack--tight" aria-labelledby="jaa-account-session">
-        <h3 id="jaa-account-session">Signed in</h3>
-        <p>
-          Signed in as <strong>{me.user.email}</strong>
-        </p>
-        <div className="jaa-row">
-          <Button
-            busy={busy === 'sign-out'}
-            disabled={busy !== null}
-            onClick={() => {
-              setBusy('sign-out');
-              // Works offline too: the session is always forgotten on this device.
-              void signOut().finally(() => setBusy(null));
-            }}
-          >
-            Sign out
-          </Button>
-          <Button
-            busy={busy === 'sign-out-everywhere'}
-            disabled={!online || busy !== null}
-            title={offlineHint}
-            onClick={() => void leaveEverywhere()}
-          >
-            Sign out everywhere
-          </Button>
-        </div>
-        <p className="jaa-hint">
-          Sign out everywhere ends every session of this account, on this browser and on any other.
-        </p>
-      </section>
+      <ul className="jaa-ac-list" aria-label="Account actions">
+        <Row
+          icon="logout"
+          label="Sign out"
+          hint="On this browser"
+          busy={busy === 'sign-out'}
+          disabled={busy !== null}
+          onClick={() => {
+            setBusy('sign-out');
+            // Works offline too: the session is always forgotten on this device.
+            void signOut().finally(() => setBusy(null));
+          }}
+        />
+        <Row
+          icon="shield"
+          label="Sign out everywhere"
+          hint="On all your devices"
+          busy={busy === 'sign-out-everywhere'}
+          disabled={offline || busy !== null}
+          onClick={() => void leaveEverywhere()}
+        />
+        <Row
+          icon="file"
+          label="Download my data"
+          hint="One file with everything we keep"
+          busy={busy === 'export'}
+          disabled={offline || busy !== null}
+          onClick={() => void exportData()}
+        />
+        <Row
+          icon="alert"
+          label="Delete my account"
+          hint="Removes everything for good"
+          tone="danger"
+          busy={false}
+          disabled={offline || busy !== null}
+          onClick={() => setDeleteOpen(true)}
+        />
+      </ul>
+      {offline ? <p className="jaa-hint">You are offline. Only Sign out works now.</p> : null}
 
-      <section className="jaa-card jaa-stack jaa-stack--tight" aria-labelledby="jaa-account-data">
-        <h3 id="jaa-account-data">Your data</h3>
-        <p>
-          Download one JSON file with everything stored for your account: profile, preferences, answers, CV
-          records, searches and applications.
-        </p>
-        <div>
-          <Button
-            busy={busy === 'export'}
-            disabled={!online || busy !== null}
-            title={offlineHint}
-            onClick={() => void exportData()}
-          >
-            Export my data
-          </Button>
-        </div>
-        {exported ? (
-          <p className="jaa-hint" role="status">
-            Export downloaded. Check your browser&apos;s downloads.
-          </p>
-        ) : null}
-      </section>
-
-      <section className="jaa-card jaa-stack jaa-stack--tight" aria-labelledby="jaa-account-delete">
-        <h3 id="jaa-account-delete">Delete account</h3>
-        <p>
-          Deleting your account removes your profile, CV files, answers and application history for good. This
-          cannot be undone. Export your data first if you want to keep a copy.
-        </p>
-        <div>
-          <Button
-            variant="danger"
-            disabled={!online || busy !== null}
-            title={offlineHint}
-            onClick={() => setDeleteOpen(true)}
-          >
-            Delete my account
-          </Button>
-        </div>
-        {online ? null : <p className="jaa-hint">You are offline. Connect to export or delete.</p>}
-      </section>
-
-      <section className="jaa-card jaa-stack jaa-stack--tight" aria-labelledby="jaa-account-build">
-        <h3 id="jaa-account-build">About this build</h3>
-        <dl className="jaa-build-info">
-          <div>
-            <dt>Version</dt>
-            <dd>{VERSION}</dd>
-          </div>
-          <div>
-            <dt>Build target</dt>
-            <dd>{TARGET}</dd>
-          </div>
-          <div>
-            <dt>Server</dt>
-            <dd>
-              {API_ORIGIN} ({me.env})
-            </dd>
-          </div>
-        </dl>
-      </section>
+      <Disclosure summary="About this app" hint="Version and server">
+        <section aria-labelledby="jaa-account-build">
+          <h3 id="jaa-account-build" className="jaa-visually-hidden">
+            About this app
+          </h3>
+          <dl className="jaa-build-info">
+            <div>
+              <dt>Version</dt>
+              <dd>{VERSION}</dd>
+            </div>
+            <div>
+              <dt>Build</dt>
+              <dd>{TARGET}</dd>
+            </div>
+            <div>
+              <dt>Server</dt>
+              <dd>
+                {API_ORIGIN} ({me.env})
+              </dd>
+            </div>
+          </dl>
+        </section>
+      </Disclosure>
 
       <Dialog
         open={deleteOpen}
         title="Delete your account?"
-        description="Everything stored for your account will be removed for good."
+        description="Your CV, details, answers and applications are removed for good."
         onClose={closeDelete}
         footer={
           <>
@@ -206,12 +241,13 @@ export function AccountScreen(): ReactNode {
               disabled={!phraseMatches || !online}
               onClick={() => void deleteAccount()}
             >
-              Delete account for good
+              Delete for good
             </Button>
           </>
         }
       >
         <div className="jaa-stack jaa-stack--tight">
+          <p>Tip: download your data first if you want a copy.</p>
           <Field
             label={`Type ${ACCOUNT_DELETE_CONFIRMATION} to confirm`}
             value={typed}

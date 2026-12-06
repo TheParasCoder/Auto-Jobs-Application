@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import type { AnswerInput, AnswerRecord } from '@jaa/contracts';
-import { Badge, Button, errorMessage } from '../../components';
+import { Badge, Button, Disclosure, errorMessage } from '../../components';
 import { formatDate } from '../../lib/format';
 import { announce } from '../../state/announce';
 import { queryKey, useApiMutation } from '../../state/api';
@@ -8,7 +8,7 @@ import { describeAnswer, isExpired, type AnswerCommon } from './answers';
 import { dateFromExpiresAt, expiresAtFromDate, ReuseControls, type ReuseSettings } from './choice';
 import './preferences.css';
 
-const AFTER_ANSWER_CHANGE = [queryKey('answersList'), queryKey('questionnaireGet')] as const;
+export const AFTER_ANSWER_CHANGE = [queryKey('answersList'), queryKey('questionnaireGet')] as const;
 
 export interface AnswerCardProps {
   title: string;
@@ -31,7 +31,7 @@ export interface AnswerCardProps {
 function StatusBadge({ record, optional }: { record: AnswerRecord | null; optional: boolean }): ReactNode {
   const [now] = useState(() => Date.now());
   if (record === null) {
-    return optional ? <Badge>Optional, not answered</Badge> : <Badge tone="warning">Not answered</Badge>;
+    return optional ? <Badge>Optional</Badge> : <Badge tone="warning">Not answered</Badge>;
   }
   if (isExpired(record, now)) return <Badge tone="warning">Expired, answer again</Badge>;
   if (record.state === 'prefer_not_to_say') return <Badge tone="info">Saved: prefer not to say</Badge>;
@@ -95,16 +95,18 @@ export function AnswerCard({
       </div>
       {record === null ? null : (
         <p className="jaa-hint">
-          Saved answer: {describeAnswer(record)}
+          Saved: {describeAnswer(record)}
           {record.expiresAt === null ? '' : ` · valid until ${formatDate(record.expiresAt)}`}
         </p>
       )}
       {children}
-      <ReuseControls subject={subject} value={reuse} onChange={setReuse} disabled={disabled || busy} />
+      <Disclosure summary="Answer settings" hint="When we may use it, and until when">
+        <ReuseControls subject={subject} value={reuse} onChange={setReuse} disabled={disabled || busy} />
+      </Disclosure>
       {invalid ? (
         <p className="jaa-field-error" role="alert">
           <span aria-hidden="true">! </span>
-          Not saved yet. Check the marked fields above.
+          Not saved yet. Check the fields above.
         </p>
       ) : null}
       {failure === undefined ? null : (

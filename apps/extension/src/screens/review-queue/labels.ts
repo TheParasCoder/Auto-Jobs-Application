@@ -27,41 +27,44 @@ export interface Presentation {
   tone: Tone;
 }
 
-/** The one current status of an application. "Confirmed" and "your report" must never look alike. */
+/**
+ * The one current status of an application, in plain words. "Confirmed by employer" and "Sent by you"
+ * must never look alike: different words, tone and glyph.
+ */
 export const STATUS_PRESENTATION: Readonly<Record<ApplicationStatus, Presentation>> = {
   discovered: { label: 'Found', tone: 'neutral' },
-  shortlisted: { label: 'Saved, not prepared yet', tone: 'neutral' },
-  draft_ready: { label: 'Ready', tone: 'info' },
-  needs_review: { label: 'Needs review', tone: 'warning' },
-  queued: { label: 'Queued for Auto Apply', tone: 'info' },
-  submitting: { label: 'Sending, awaiting confirmation', tone: 'info' },
-  submitted: { label: 'Confirmed submitted', tone: 'success' },
-  submitted_manual: { label: 'Submitted manually (your report)', tone: 'neutral' },
+  shortlisted: { label: 'Saved', tone: 'neutral' },
+  draft_ready: { label: 'Ready to apply', tone: 'info' },
+  needs_review: { label: 'Needs your answer', tone: 'warning' },
+  queued: { label: 'Waiting to send', tone: 'info' },
+  submitting: { label: 'Sending', tone: 'info' },
+  submitted: { label: 'Confirmed by employer', tone: 'success' },
+  submitted_manual: { label: 'Sent by you', tone: 'neutral' },
   skipped: { label: 'Skipped', tone: 'neutral' },
-  failed_retryable: { label: 'Not sent yet, will retry', tone: 'warning' },
-  failed_final: { label: 'Failed', tone: 'danger' },
-  unknown_outcome: { label: 'Outcome unknown, needs your check', tone: 'warning' },
+  failed_retryable: { label: 'Will try again', tone: 'warning' },
+  failed_final: { label: 'Could not send', tone: 'danger' },
+  unknown_outcome: { label: 'Not sure it arrived', tone: 'warning' },
 };
 
 export const BUCKET_LABEL: Readonly<Record<CounterBucket, string>> = {
-  needs_review: 'Needs review',
-  ready: 'Ready',
-  in_progress: 'In progress',
-  confirmed_submitted: 'Confirmed submitted',
-  manually_reported: 'Submitted manually (your report)',
+  needs_review: 'Needs your answer',
+  ready: 'Ready to apply',
+  in_progress: 'Sending',
+  confirmed_submitted: 'Confirmed by employer',
+  manually_reported: 'Sent by you',
 };
 
 export const ROUTE_LABEL: Readonly<Record<RouteType, string>> = {
-  native: 'Easy / on-site apply',
-  external: 'External application',
-  unknown: 'Application type unknown',
+  native: 'Quick apply',
+  external: 'Apply on the company site',
+  unknown: 'Apply on the job page',
 };
 
 export const ROUTE_EVIDENCE_LABEL: Readonly<Record<RouteEvidenceSource, string>> = {
-  source_metadata: 'from the job source',
-  user_label: 'your own label',
-  integration_verified: 'verified by the integration',
-  none: 'no evidence',
+  source_metadata: 'Seen on the job listing',
+  user_label: 'You said so',
+  integration_verified: 'Checked with the employer',
+  none: 'Not known',
 };
 
 /** The green tick is kept for things an employer's system confirmed; a route never gets it. */
@@ -73,8 +76,8 @@ export const ROUTE_TONE: Readonly<Record<RouteType, Tone>> = {
 
 export const JOB_STATUS_NOTE: Readonly<Record<JobStatus, string | null>> = {
   active: null,
-  stale: 'This posting has not been seen in the source recently. It may have closed.',
-  expired: 'This posting has expired. It can no longer be opened or sent from here.',
+  stale: 'We have not seen this job for a while. It may be closed.',
+  expired: 'This job has closed. You cannot apply to it any more.',
 };
 
 export const WORK_MODE_LABEL: Readonly<Record<WorkMode, string>> = {
@@ -100,88 +103,85 @@ const PERIOD_LABEL: Readonly<Record<PayPeriod, string>> = {
   year: 'per year',
 };
 
-/** Why a question was not answered automatically, in words a candidate can act on. */
+/** Why a question was not answered for you, in a short sentence a candidate can act on. */
 export const REVIEW_REASON_TEXT: Readonly<Record<ReviewReason, string>> = {
-  missing_answer: 'You have not given an answer to this yet.',
-  unknown_semantics: 'We could not tell what this question asks, so nothing was filled in.',
-  unit_mismatch: 'The question asks for a different time period or unit than your saved answer.',
-  currency_mismatch:
-    'The question asks for a different currency than your saved answer. Amounts are never converted between currencies.',
-  basis_unspecified:
-    'The question does not say whether it means gross or net, or base or total pay, so your saved answer was not used.',
-  basis_mismatch:
-    'The question asks for a different basis (gross or net, base or total) than your saved answer.',
-  kind_mismatch:
-    'The question asks about a different pay figure (current or expected) than your saved answer.',
-  ambiguous_range: 'Your saved answer is a range, but this question needs one number.',
-  sensitive_confirmation_required:
-    'This is a sensitive question. You must answer it yourself for each application.',
-  withheld: 'You chose "prefer not to say" for this. Decide what to do for this application.',
-  answer_expired: 'Your saved answer has expired. Please confirm it again.',
-  reuse_not_permitted: 'Your saved answer is not allowed to be reused without asking you.',
-  condition_unmet: 'Your saved answer has conditions. Decide whether they are met for this job.',
-  long_answer_review: 'Long answers are never sent without your approval. Review the text first.',
-  value_not_in_options: 'Your saved answer does not match exactly one of the choices offered.',
-  profile_field_missing: 'Your approved profile has no value for this.',
-  cv_not_selected: 'No CV is selected for this application.',
+  missing_answer: 'We do not have an answer for this yet.',
+  unknown_semantics: 'We could not understand this question. Please answer it.',
+  unit_mismatch: 'It asks in a different unit than your saved answer.',
+  currency_mismatch: 'It asks in another currency. We never convert money.',
+  basis_unspecified: 'It does not say gross or net, base or total.',
+  basis_mismatch: 'It asks for a different kind of pay (gross, net, base or total).',
+  kind_mismatch: 'It asks about a different pay (current or expected).',
+  ambiguous_range: 'Your saved answer is a range. This needs one number.',
+  sensitive_confirmation_required: 'A personal question. Please answer it yourself each time.',
+  withheld: 'You chose "prefer not to say". Decide for this job.',
+  answer_expired: 'Your saved answer is old. Please check it again.',
+  reuse_not_permitted: 'You asked us to check with you first.',
+  condition_unmet: 'Your saved answer has conditions. Check they fit this job.',
+  long_answer_review: 'Long answers are never sent without your OK.',
+  value_not_in_options: 'Your saved answer does not match the choices here.',
+  profile_field_missing: 'Your profile has nothing for this yet.',
+  cv_not_selected: 'Choose a CV for this application first.',
 };
 
+/** Personal questions: always answered by the candidate, never saved for reuse. */
 export const SENSITIVITY_LABEL: Readonly<Record<Sensitivity, string | null>> = {
   none: null,
-  legal_declaration: 'Legal declaration',
+  legal_declaration: 'Legal statement',
   background_check: 'Background check',
-  self_identification: 'Self-identification',
-  work_authorization_attestation: 'Work authorisation statement',
-  sponsorship_attestation: 'Sponsorship statement',
+  self_identification: 'About you',
+  work_authorization_attestation: 'Right to work',
+  sponsorship_attestation: 'Visa sponsorship',
   terms: 'Terms and conditions',
 };
 
 export const RUN_STATUS_PRESENTATION: Readonly<Record<RunStatus, Presentation>> = {
-  active: { label: 'Running', tone: 'info' },
+  active: { label: 'Sending', tone: 'info' },
   paused: { label: 'Paused', tone: 'warning' },
   stopping: { label: 'Stopping', tone: 'warning' },
   stopped: { label: 'Stopped', tone: 'neutral' },
   completed: { label: 'Finished', tone: 'success' },
-  expired: { label: 'Consent expired', tone: 'danger' },
+  expired: { label: 'Permission ended', tone: 'danger' },
 };
 
 export const RUN_ITEM_PRESENTATION: Readonly<Record<RunItemState, Presentation>> = {
   pending: { label: 'Waiting', tone: 'neutral' },
   in_flight: { label: 'Sending now', tone: 'info' },
-  done: { label: 'Confirmed submitted', tone: 'success' },
-  review: { label: 'Needs your review', tone: 'warning' },
-  cancelled: { label: 'Not sent (cancelled)', tone: 'neutral' },
-  failed: { label: 'Failed', tone: 'danger' },
+  done: { label: 'Confirmed by employer', tone: 'success' },
+  review: { label: 'Needs you', tone: 'warning' },
+  cancelled: { label: 'Not sent (stopped)', tone: 'neutral' },
+  failed: { label: 'Could not send', tone: 'danger' },
 };
 
 export const EVENT_LABEL: Readonly<Record<EventType, string>> = {
   status_changed: 'Status changed',
   draft_prepared: 'Application prepared',
-  answer_confirmed: 'Answer confirmed by you',
-  handoff_opened: 'Application page opened',
-  manual_reported: 'You reported it as submitted',
-  manual_reconciled: 'You settled the unknown outcome',
-  preflight_blocked: 'Stopped by a safety check before sending',
-  attempt_prepared: 'Sending prepared',
+  answer_confirmed: 'You answered a question',
+  handoff_opened: 'Job page opened',
+  manual_reported: 'You said you sent it',
+  manual_reconciled: 'You said what happened',
+  preflight_blocked: 'Stopped by a safety check',
+  attempt_prepared: 'Getting ready to send',
   attempt_sending: 'Sending to the employer',
   attempt_accepted: 'Accepted by the employer',
-  attempt_rejected: 'Rejected by the employer',
-  attempt_not_sent: 'Not sent (nothing left this service)',
+  attempt_rejected: 'Refused by the employer',
+  attempt_not_sent: 'Not sent',
   attempt_ambiguous: 'No clear answer from the employer',
-  reconcile_scheduled: 'Outcome check scheduled',
-  reconcile_accepted: 'Outcome check: it was received',
-  reconcile_not_found: 'Outcome check: it was not received',
-  reconcile_unavailable: 'Outcome check not available',
-  receipt_stored: 'Receipt stored',
-  run_item_queued: 'Added to the Auto Apply run',
-  run_item_cancelled: 'Removed from the Auto Apply run',
-  run_started: 'Run started',
-  run_paused: 'Run paused',
-  run_resumed: 'Run resumed',
-  run_stopping: 'Run stopping',
-  run_stopped: 'Run stopped',
-  run_completed: 'Run finished',
-  run_expired: 'Run consent expired',
+  reconcile_scheduled: 'We will check if it arrived',
+  reconcile_accepted: 'Checked: it arrived',
+  reconcile_not_found: 'Checked: it did not arrive',
+  reconcile_unavailable: 'Could not check if it arrived',
+  receipt_stored: 'Receipt saved',
+  run_item_queued: 'Added to automatic sending',
+  run_item_cancelled: 'Removed from automatic sending',
+  outcome_recorded: 'You said what happened next',
+  run_started: 'Sending started',
+  run_paused: 'Sending paused',
+  run_resumed: 'Sending resumed',
+  run_stopping: 'Sending stopping',
+  run_stopped: 'Sending stopped',
+  run_completed: 'Sending finished',
+  run_expired: 'Your permission ended',
   run_cap_reached: 'Sending limit reached',
 };
 
@@ -192,18 +192,18 @@ export const RECONCILE_CHOICES: readonly {
 }[] = [
   {
     resolution: 'confirmed_received',
-    label: 'It arrived: I have a confirmation from the employer',
-    hint: 'Recorded as submitted manually (your report).',
+    label: 'It arrived: the employer confirmed it',
+    hint: 'We mark it as sent by you.',
   },
   {
     resolution: 'not_received_retry',
-    label: 'It did not arrive: prepare it again',
-    hint: 'Goes back to Ready so it can be sent again.',
+    label: 'It did not arrive: get it ready again',
+    hint: 'It goes back to your to-do list.',
   },
   {
     resolution: 'not_received_final',
     label: 'It did not arrive: do not try again',
-    hint: 'Marked as failed. Nothing more is sent.',
+    hint: 'We mark it as not sent. Nothing more is sent.',
   },
 ];
 
@@ -213,13 +213,13 @@ const CODE_TEXT: Readonly<Record<string, string>> = {
   posting_changed: 'The job posting changed after this was prepared. Prepare it again.',
   job_expired: 'The job posting has expired.',
   job_stale: 'The job posting has not been seen recently and may have closed.',
-  grant_missing: 'This employer has not approved automatic applications.',
-  grant_expired: 'The approval for automatic applications to this employer has expired.',
-  grant_revoked: 'The approval for automatic applications to this employer was withdrawn.',
-  kill_switch_engaged: 'Automatic sending is switched off by the service operator.',
-  feature_disabled: 'Automatic sending is not enabled on this service.',
-  consent_required: 'Your consent for this run is needed.',
-  consent_expired: 'Your consent for the run expired.',
+  grant_missing: 'This employer does not allow automatic sending.',
+  grant_expired: 'This employer no longer allows automatic sending.',
+  grant_revoked: 'This employer no longer allows automatic sending.',
+  kill_switch_engaged: 'Automatic sending is switched off for now.',
+  feature_disabled: 'Automatic sending is not available yet.',
+  consent_required: 'Your permission is needed first.',
+  consent_expired: 'Your permission ended.',
   cap_exceeded: 'The sending limit was reached.',
   duplicate_application: 'You already applied to this job.',
   run_expired: 'The run expired.',
@@ -227,11 +227,11 @@ const CODE_TEXT: Readonly<Record<string, string>> = {
   validation_failed: 'The employer did not accept one of the answers.',
   job_closed: 'The employer has closed this job.',
   unauthorized: 'The employer refused the request.',
-  rate_limited: 'The employer asked us to slow down.',
+  rate_limited: 'The employer asked us to wait a little.',
   timeout: 'The employer did not answer in time.',
   connection_lost: 'The connection was lost while sending.',
   no_acceptance_signal: 'The employer answered, but did not confirm the application.',
-  malformed_response: 'The employer sent an answer that could not be understood.',
+  malformed_response: 'We could not understand the employer’s answer.',
   cv_not_selected: 'No CV is selected.',
   missing_answer: 'A required answer is missing.',
 };

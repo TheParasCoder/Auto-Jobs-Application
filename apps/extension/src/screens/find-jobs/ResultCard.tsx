@@ -1,13 +1,12 @@
 import type { ReactNode } from 'react';
 import type { ApplicationRef, JobSummary, SearchResult } from '@jaa/contracts';
 import { Badge, Button, errorMessage } from '../../components';
-import { formatNumber } from '../../lib/format';
 import { announce } from '../../state/announce';
 import { queryKey, useApiMutation } from '../../state/api';
 import { useShell } from '../../state/shell';
 import { JobActionBar } from './JobActionBar';
-import { JobStatusBadge, MatchSummary, RouteBadge, SourceBadge } from './JobBadges';
-import { formatCompensation, MATCH_CLASS_LABEL, WORK_MODE_LABEL } from './labels';
+import { FjIcon, JobStatusBadge, MatchBadge, ReasonChips, RouteChip, SourceBadge } from './JobBadges';
+import { APPLICATION_STATUS_LABEL, companyInitial, companyTone, WORK_MODE_LABEL } from './labels';
 
 export const resultTitleId = (jobId: string): string => `jaa-fj-result-${jobId}`;
 
@@ -18,6 +17,8 @@ export interface ResultCardProps {
   /** The candidate confirmed that `item` and `into` are the same job. */
   onMerged: (item: SearchResult, into: JobSummary) => void;
   onDuplicateDismissed: (jobId: string) => void;
+  /** false when the candidate switched the look-alike questions off in Filters. */
+  askAboutDuplicates?: boolean;
 }
 
 const COUNTERS = queryKey('countersGet');
@@ -58,11 +59,8 @@ function DuplicatePrompt({
   return (
     <div className="jaa-fj-note jaa-fj-note--warning" role="group" aria-label="Possible duplicate">
       <p>
-        <span aria-hidden="true">! </span>
-        <strong>Possible duplicate.</strong> This looks like the same job as “{duplicate.title}” at{' '}
-        {duplicate.company}
-        {duplicate.locationText === null ? '' : ` (${duplicate.locationText})`}. Jobs are never merged without
-        you.
+        Same job as “{duplicate.title}” at {duplicate.company}
+        {duplicate.locationText === null ? '' : ` (${duplicate.locationText})`}?
       </p>
       <div className="jaa-row">
         <Button size="sm" busy={merge.isPending} disabled={!online || busy} onClick={() => void onMerge()}>
@@ -70,6 +68,7 @@ function DuplicatePrompt({
         </Button>
         <Button
           size="sm"
+          variant="ghost"
           busy={dismiss.isPending}
           disabled={!online || busy}
           onClick={() => void onDismiss()}
@@ -93,50 +92,61 @@ export function ResultCard({
   onApplication,
   onMerged,
   onDuplicateDismissed,
+  askAboutDuplicates = true,
 }: ResultCardProps): ReactNode {
   const { job, match } = item;
   const titleId = resultTitleId(job.id);
-  const classification = MATCH_CLASS_LABEL[match.classification];
-  const pay = formatCompensation(job.compensation);
   const place = [job.locationText, job.workMode === null ? null : WORK_MODE_LABEL[job.workMode]]
     .filter((part) => part !== null && part !== '')
     .join(' · ');
+  const status = item.application?.status ?? null;
 
   return (
-    <li className="jaa-card jaa-fj-result">
+    <li className={`jaa-fj-job jaa-fj-job--${match.classification}`}>
       <article aria-labelledby={titleId} className="jaa-stack jaa-stack--tight">
-        <div>
-          <h4 className="jaa-fj-result__title">
-            <button
-              type="button"
-              id={titleId}
-              className="jaa-fj-title-button"
-              aria-describedby={`${titleId}-company`}
-              onClick={() => onOpen(job.id)}
-            >
-              {job.title}
-              <span className="jaa-visually-hidden"> (open job details)</span>
-            </button>
-          </h4>
-          <p id={`${titleId}-company`}>
-            {job.company}
-            {place === '' ? null : <span className="jaa-muted"> · {place}</span>}
-          </p>
-          {pay === null ? null : <p className="jaa-muted">Pay stated: {pay}</p>}
+        <div className="jaa-fj-job__top">
+          <span className={`jaa-fj-avatar jaa-fj-avatar--${companyTone(job.company)}`} aria-hidden="true">
+            {companyInitial(job.company)}
+          </span>
+          <div className="jaa-fj-job__head">
+            <h4 className="jaa-fj-job__title">
+              <button
+                type="button"
+                id={titleId}
+                className="jaa-fj-title-button"
+                aria-describedby={`${titleId}-company`}
+                onClick={() => onOpen(job.id)}
+              >
+                {job.title}
+                <span className="jaa-visually-hidden"> (open job details)</span>
+              </button>
+            </h4>
+            <p id={`${titleId}-company`} className="jaa-fj-job__company">
+              {job.company}
+            </p>
+            {place === '' ? null : (
+              <p className="jaa-fj-job__place">
+                <FjIcon name="pin" size={14} />
+                {place}
+              </p>
+            )}
+          </div>
         </div>
-        <div className="jaa-row">
-          <Badge tone={classification.tone}>{classification.label}</Badge>
-          <SourceBadge kind={item.sourceLabel} />
+        <div className="jaa-row jaa-fj-job__chips">
+          <MatchBadge score={match.score} classification={match.classification} />
+          <RouteChip route={job.route} />
           <JobStatusBadge status={job.status} />
-          {item.aliasCount > 1 ? (
-            <Badge title="The same job was found in several postings and is counted once.">
-              {formatNumber(item.aliasCount)} postings, counted once
-            </Badge>
-          ) : null}
+          <SourceBadge kind={item.sourceLabel} />
+          {status === null ? null : <Badge tone="success">{APPLICATION_STATUS_LABEL[status]}</Badge>}
         </div>
-        <RouteBadge route={job.route} />
-        <MatchSummary match={match} />
-        {item.probableDuplicateOf === null ? null : (
+        <ReasonChips match={match} />
+        {match.dealBreakers.length === 0 ? null : (
+          <p className="jaa-fj-stop">
+            <span aria-hidden="true">✕ </span>
+            Not for you: {match.dealBreakers[0]}
+          </p>
+        )}
+        {item.probableDuplicateOf === null || !askAboutDuplicates ? null : (
           <DuplicatePrompt
             item={item}
             duplicate={item.probableDuplicateOf}

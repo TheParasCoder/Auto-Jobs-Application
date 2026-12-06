@@ -22,41 +22,39 @@ export function isProcessing(status: CvAssetStatus): boolean {
 }
 
 export const STATUS_LABELS: Readonly<Record<CvAssetStatus, { label: string; tone: Tone }>> = {
-  quarantined: { label: 'Waiting to be checked', tone: 'info' },
-  scanning: { label: 'Checking the file', tone: 'info' },
-  parsing: { label: 'Reading your CV', tone: 'info' },
-  parsed: { label: 'Read', tone: 'success' },
+  quarantined: { label: 'Waiting', tone: 'info' },
+  scanning: { label: 'Checking', tone: 'info' },
+  parsing: { label: 'Reading', tone: 'info' },
+  parsed: { label: 'Ready', tone: 'success' },
   needs_manual: { label: 'Could not be read', tone: 'warning' },
   rejected: { label: 'Not accepted', tone: 'danger' },
   failed: { label: 'Something went wrong', tone: 'danger' },
 };
 
-const MANUAL = 'Upload a text-based file or finish manually.';
+/** What to do when a file cannot be used: in plain words, and short. */
+export const MANUAL = 'Upload a text-based file or fill in by hand.';
 
 /** Keyed by `statusReason` (CvRejectReason or CvManualReason). */
 export const REASON_MESSAGES: Readonly<Record<string, string>> = {
-  unrecognized_type: 'This is not a PDF or DOCX file we can read. Upload your CV as a PDF or DOCX file.',
-  too_large: 'This file is larger than the upload limit. Upload a smaller PDF or DOCX file.',
-  corrupt: `This file is damaged and could not be opened. Export it again from your editor and upload the new copy. ${MANUAL}`,
-  encrypted: `This file is password-protected, so it cannot be read. ${MANUAL}`,
-  macro_enabled:
-    'This file contains macros, which are not accepted. Save it as a plain DOCX or a PDF and upload it again.',
-  suspicious_content:
-    'This file contains content that is not accepted for safety reasons. Export a clean PDF or DOCX and upload that.',
-  limits_exceeded:
-    'This file has too many pages or is too complex to read. Upload a shorter, text-based version.',
-  scanned_no_text: `This looks like a scan or a picture: no text could be read from it. ${MANUAL}`,
-  unreadable: `The text in this file could not be read reliably. ${MANUAL}`,
+  unrecognized_type: 'This is not a PDF or Word file. Upload your CV as PDF or DOCX.',
+  too_large: 'This file is too big. Upload a smaller PDF or DOCX.',
+  corrupt: `This file is damaged. Save it again and upload the new copy. ${MANUAL}`,
+  encrypted: `This file has a password, so we cannot open it. ${MANUAL}`,
+  macro_enabled: 'This file has macros. Save it as a plain DOCX or PDF, then upload it.',
+  suspicious_content: 'We cannot accept this file. Save a clean PDF or DOCX and upload that.',
+  limits_exceeded: 'This file is too long for us. Upload a shorter, text-based version.',
+  scanned_no_text: `This looks like a scan or a photo. We found no text in it. ${MANUAL}`,
+  unreadable: `We could not read the text in this file. ${MANUAL}`,
 };
 
 const STATUS_FALLBACK: Readonly<Record<CvAssetStatus, string>> = {
-  quarantined: 'Your file is waiting for its safety check. This page updates by itself.',
-  scanning: 'Your file is being checked. This page updates by itself.',
-  parsing: 'Your CV is being read. This page updates by itself.',
+  quarantined: 'Your file is waiting for a quick safety check.',
+  scanning: 'We are checking your file. This takes a few seconds.',
+  parsing: 'We are reading your CV. This takes a few seconds.',
   parsed: '',
-  needs_manual: `No usable text could be read from this file. ${MANUAL}`,
-  rejected: 'This file was not accepted. Upload your CV as a text-based PDF or DOCX file.',
-  failed: 'Something went wrong while reading this file. Try reading it again, or upload it again.',
+  needs_manual: `We found no text we could use. ${MANUAL}`,
+  rejected: 'We could not accept this file. Upload your CV as a PDF or DOCX.',
+  failed: 'Something went wrong while reading it. Try again, or upload it again.',
 };
 
 /** The server's own words when it sent some, otherwise the text for the reason, otherwise for the status. */
@@ -77,11 +75,11 @@ export function checkFileBeforeUpload(
 ): string | null {
   const name = file.name.toLowerCase();
   if (!ACCEPTED_EXTENSIONS.some((extension) => name.endsWith(extension))) {
-    return 'Only PDF and DOCX files can be uploaded. Save your CV as a PDF or DOCX file and choose that.';
+    return 'Only PDF and Word (DOCX) files work. Save your CV as one of those.';
   }
-  if (file.size === 0) return 'This file is empty. Choose the file that contains your CV.';
+  if (file.size === 0) return 'This file is empty. Choose the file with your CV.';
   if (file.size > maxBytes) {
-    return 'This file is larger than the upload limit. Upload a smaller PDF or DOCX file.';
+    return 'This file is too big. Upload a smaller PDF or DOCX.';
   }
   return null;
 }

@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import type { SelectedCv } from '@jaa/contracts';
-import { Banner, Button, errorMessage, Select, Skeleton } from '../../components';
+import { Banner, BigButton, Button, errorMessage, Icon, Select, Skeleton } from '../../components';
 import { announce } from '../../state/announce';
 import { useApiMutation, useApiQuery } from '../../state/api';
 import { useShell } from '../../state/shell';
@@ -18,10 +18,16 @@ export interface CvSectionProps {
   online: boolean;
 }
 
-/** Shows the CV version an application uses and lets the candidate pick another one (a new draft). */
+/**
+ * The CV an application uses, with "Change" to pick another version (which prepares the application
+ * again). Without a draft, "Get it ready" is the main action of the screen.
+ */
 export function CvSection({ applicationId, cv, hasDraft, canPrepare, online }: CvSectionProps): ReactNode {
   const { navigate } = useShell();
-  const resumes = useApiQuery('resumeList');
+  const pickerId = useId();
+  const [picking, setPicking] = useState(false);
+  const showPicker = canPrepare && (picking || !hasDraft || cv === null);
+  const resumes = useApiQuery('resumeList', undefined, { enabled: canPrepare });
   const prepare = useApiMutation('applicationPrepareDraft');
   const [choice, setChoice] = useState<string | null>(null);
 
@@ -39,37 +45,19 @@ export function CvSection({ applicationId, cv, hasDraft, canPrepare, online }: C
         if (!result.ok) return;
         storeApplicationDetail(result.data);
         setChoice(null);
-        announce(`Application prepared. Status: ${STATUS_PRESENTATION[result.data.status].label}.`);
+        setPicking(false);
+        announce(`Application ready. Status: ${STATUS_PRESENTATION[result.data.status].label}.`);
       });
   };
 
-  return (
-    <div className="jaa-stack jaa-stack--tight">
-      {cv === null ? (
-        <p className="jaa-rq-reason">
-          {hasDraft
-            ? 'No CV is selected for this application.'
-            : 'This application has not been prepared yet.'}
-        </p>
-      ) : (
-        <>
-          <p>
-            Selected: <strong>Version {cv.versionNo}</strong> ·{' '}
-            <span className="jaa-rq-break">{cv.filename}</span>
-          </p>
-          <div className="jaa-row">
-            <DownloadCvButton resumeId={cv.resumeId} filename={cv.filename} disabled={!online} />
-          </div>
-        </>
-      )}
-      {!canPrepare ? (
-        <p className="jaa-hint">The CV cannot be changed in the current status.</p>
-      ) : resumes.isLoading ? (
-        <Skeleton lines={2} label="Loading your CV versions" />
-      ) : resumes.data === undefined ? (
+  let picker: ReactNode = null;
+  if (showPicker) {
+    if (resumes.isLoading) picker = <Skeleton lines={2} label="Loading your CVs" />;
+    else if (resumes.data === undefined) {
+      picker = (
         <Banner
           tone="danger"
-          title="Your CV versions could not be loaded"
+          title="We could not load your CVs"
           action={
             <Button size="sm" onClick={resumes.refetch} disabled={!online}>
               Try again
@@ -78,46 +66,90 @@ export function CvSection({ applicationId, cv, hasDraft, canPrepare, online }: C
         >
           {errorMessage(resumes.error)}
         </Banner>
-      ) : usable.length === 0 ? (
+      );
+    } else if (usable.length === 0) {
+      picker = (
         <>
-          <p className="jaa-hint">You have no CV that can be used yet.</p>
+          <p className="jaa-hint">You have no CV we can use yet.</p>
           <div className="jaa-row">
-            <Button size="sm" onClick={() => navigate('review-cv')}>
-              Go to Review CV
+            <Button size="sm" icon="upload" onClick={() => navigate('review-cv')}>
+              Upload a CV
             </Button>
           </div>
         </>
-      ) : (
-        <>
+      );
+    } else {
+      const label = !hasDraft ? 'Get it ready' : changed ? 'Use this CV' : 'Get it ready again';
+      picker = (
+        <div className="jaa-stack jaa-stack--tight" id={pickerId}>
           <Select
-            label="CV version for this application"
+            label="CV for this job"
             value={selected}
             onValueChange={setChoice}
             options={usable.map((resume) => ({
               value: resume.id,
-              label: `Version ${resume.versionNo}: ${resume.filename}${resume.isActive ? ' (active CV)' : ''}`,
+              label: `${resume.filename} (version ${resume.versionNo}${resume.isActive ? ', main CV' : ''})`,
             }))}
             disabled={!online || prepare.isPending}
-            hint="Changing the CV prepares the application again with that version."
           />
-          <div className="jaa-row">
-            <Button
-              variant={hasDraft && !changed ? 'secondary' : 'primary'}
-              busy={prepare.isPending}
-              disabled={!online}
-              onClick={run}
-            >
-              {!hasDraft
-                ? 'Prepare application'
-                : changed
-                  ? 'Use this CV and prepare again'
-                  : 'Prepare again'}
-            </Button>
-          </div>
-        </>
+          {hasDraft ? (
+            <div className="jaa-row">
+              <Button
+                variant={changed ? 'primary' : 'secondary'}
+                busy={prepare.isPending}
+                disabled={!online}
+                onClick={run}
+              >
+                {label}
+              </Button>
+              <Button variant="ghost" disabled={prepare.isPending} onClick={() => setPicking(false)}>
+                Cancel
+              </Button>
+            </div>
+          ) : (
+            <BigButton icon="sparkle" busy={prepare.isPending} disabled={!online} onClick={run}>
+              {label}
+            </BigButton>
+          )}
+        </div>
+      );
+    }
+  }
+
+  return (
+    <div className="jaa-stack jaa-stack--tight">
+      {cv === null ? (
+        <p>{hasDraft ? 'No CV is chosen for this job yet.' : 'We have not prepared this application yet.'}</p>
+      ) : (
+        <div className="jaa-rq-file">
+          <span className="jaa-rq-file__icon">
+            <Icon name="file" size={20} />
+          </span>
+          <span className="jaa-rq-file__name">
+            <strong className="jaa-rq-break">{cv.filename}</strong>
+            <span className="jaa-muted">Version {cv.versionNo}</span>
+          </span>
+        </div>
       )}
+      {cv === null ? null : (
+        <div className="jaa-row">
+          <DownloadCvButton resumeId={cv.resumeId} filename={cv.filename} disabled={!online} />
+          {canPrepare && hasDraft ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-expanded={picking}
+              aria-controls={picking ? pickerId : undefined}
+              onClick={() => setPicking(!picking)}
+            >
+              Change <span className="jaa-visually-hidden">the CV</span>
+            </Button>
+          ) : null}
+        </div>
+      )}
+      {picker}
       {prepare.error === undefined ? null : (
-        <Banner tone="danger" title="The application could not be prepared">
+        <Banner tone="danger" title="We could not get it ready">
           {errorMessage(prepare.error)}
         </Banner>
       )}

@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Install Job Application Assistant in Chrome - step by step</title>
+    <meta
+      name="description"
+      content="Download the ZIP, unzip it, open chrome://extensions, switch on Developer mode, choose Load unpacked, pin the icon and sign in with Google."
+    />
+    <meta name="theme-color" content="#0b0920" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="stylesheet" href="/site.css" />
+    <script src="/site.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="aurora" aria-hidden="true">
+      <span class="orb-violet"></span><span class="orb-indigo"></span><span class="orb-teal"></span
+      ><span class="orb-pink"></span>
+    </div>
+
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="Job Application Assistant, home">
+        <span class="logo"
+          ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></span
+        ><span class="brand-name">Job Application Assistant</span>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="/#how-it-works">How it works</a>
+        <a href="/#features">Features</a>
+        <a href="/#safe">Safety</a>
+        <a href="/#faq">FAQ</a>
+        <a href="/install.html" aria-current="page">Install</a>
+      </nav>
+      <a class="btn btn-primary btn-sm header-cta" href="/download/job-application-assistant.zip" download
+        ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 3v12" />
+          <path d="M7 10l5 5 5-5" />
+          <path d="M5 21h14" /></svg
+        >Download ZIP</a
+      >
+      <details class="nav-menu">
+        <summary aria-label="Menu">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        </summary>
+        <nav class="nav-panel" aria-label="Menu">
+          <a href="/">Home</a>
+          <a href="/#how-it-works">How it works</a>
+          <a href="#troubleshooting">Troubleshooting</a>
+          <a href="/privacy.html">Privacy</a>
+        </nav>
+      </details>
+    </header>
+
+    <main id="main">
+      <section class="page-hero" aria-labelledby="page-title">
+        <div class="wrap">
+          <p class="kicker">Install guide</p>
+          <h1 id="page-title"><span class="gradient-text">Add it to Chrome in 7 steps</span></h1>
+          <p>
+            The extension is not in the Chrome Web Store yet, so Chrome installs it from a folder on your
+            computer. It takes about two minutes and you only do it once. You need Chrome 116 or newer on a
+            computer.
+          </p>
+        </div>
+      </section>
+
+      <section class="section" aria-label="Installation steps">
+        <div class="wrap">
+          <div class="notice glass" id="downloaded" role="status" hidden>
+            <span class="tile tile-teal"
+              ><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg
+            ></span>
+            <p>
+              <strong>Your download has started.</strong> Look for
+              <strong>job-application-assistant.zip</strong> in your Downloads, then continue with step 2
+              below.
+            </p>
+          </div>
+
+          <ol class="install-steps">
+            <li class="install-step glass reveal" id="step-download">
+              <div>
+                <h2>Download the ZIP</h2>
+                <p>
+                  One file with everything the extension needs. Save it anywhere; you will unzip it in the
+                  next step.
+                </p>
+                <div class="cta-row">
+                  <a class="btn btn-primary" href="/download/job-application-assistant.zip" download
+                    ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 3v12" />
+                      <path d="M7 10l5 5 5-5" />
+                      <path d="M5 21h14" /></svg
+                    >Download job-application-assistant.zip</a
+                  >
+                </div>
+                <p class="cta-note">
+                  Want to check the file? Its SHA-256 checksum is in
+                  <a href="/download/job-application-assistant.zip.sha256"
+                    >job-application-assistant.zip.sha256</a
+                  >.
+                </p>
+              </div>
+              <div class="illo" aria-hidden="true">
+                <div class="illo-bar">
+                  <span class="dots"><i></i><i></i><i></i></span><span class="illo-title">Downloads</span>
+                </div>
+                <div class="illo-body">
+                  <div class="zip-chip">
+                    <span class="tile tile-violet"
+                      ><svg class="i" viewBox="0 0 24 24">
+                        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                        <path d="M14 3v5h5" />
+                        <path d="M10 9h1M10 12h1M10 15h1" /></svg
+                    ></span>
+                    <div>
+                      <b>job-application-assistant.zip</b>
+                      <small>Download complete</small>
+                    </div>
+                  </div>
+                  <div class="progress"><i></i></div>
+                </div>
+              </div>
+            </li>
+
+            <li class="install-step glass reveal" id="step-unzip">
+              <div>
+                <h2>Unzip it into a folder you keep</h2>
+                <ul>
+                  <li>
+                    <strong>Windows:</strong> right-click the file, choose <em>Extract All</em>, then Extract.
+                  </li>
+                  <li><strong>macOS:</strong> double-click the file.</li>
+                  <li><strong>Linux / ChromeOS:</strong> open the file and extract it.</li>
+                </ul>
+                <p>
+                  Move the folder somewhere permanent, for example <em>Documents</em>. Chrome runs the
+                  extension from this folder, so do not delete it afterwards.
+                </p>
+              </div>
+              <div class="illo" aria-hidden="true">
+                <div class="illo-bar">
+                  <span class="dots"><i></i><i></i><i></i></span><span class="illo-title">Documents</span>
+                </div>
+                <div class="illo-body">
+                  <ul class="files">
+                    <li class="hot">
+                      <svg class="i" viewBox="0 0 24 24">
+                        <path
+                          d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+                        /></svg
+                      >job-application-assistant
+                    </li>
+                    <li class="sub">
+                      <svg class="i" viewBox="0 0 24 24">
+                        <path
+                          d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+                        /></svg
+                      >assets
+                    </li>
+                    <li class="sub">
+                      <svg class="i" viewBox="0 0 24 24">
+                        <path
+                          d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+                        /></svg
+                      >icons
+                    </li>
+                    <li class="sub">
+                      <svg class="i" viewBox="0 0 24 24">
+                        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                        <path d="M14 3v5h5" /></svg
+                      >manifest.json
+                    </li>
+                    <li class="sub">
+                      <svg class="i" viewBox="0 0 24 24">
+                        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                        <path d="M14 3v5h5" /></svg
+                      >sidepanel.html
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </li>
+
+            <li class="install-step glass reveal" id="step-extensions">
+              <div>
+                <h2>Open chrome://extensions</h2>
+                <p>
+                  Type <code>chrome://extensions</code> into Chrome's address bar and press Enter. Web pages
+                  are not allowed to open this address for you, so it has to be typed or pasted.
+                </p>
+                <p class="id-row">
+                  <code>chrome://extensions</code>
+                  <button class="copy-btn" type="button" data-copy="chrome://extensions" hidden>Copy</button>
+                </p>
+              </div>
+              <div class="illo" aria-hidden="true">
+                <div class="illo-bar">
+                  <span class="dots"><i></i><i></i><i></i></span>
+                  <span class="omnibox"
+                    ><svg class="i" viewBox="0 0 24 24">
+                      <rect x="5" y="11" width="14" height="10" rx="2" />
+                      <path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg
+                    >chrome://extensions<span class="caret"></span
+                  ></span>
+                </div>
+                <div class="illo-body">
+                  <div class="illo-row">
+                    <span class="illo-title">Extensions</span>
+                    <span class="fake-btn">Search extensions</span>
+                  </div>
+                </div>
+              </div>
+            </li>
+
+            <li class="install-step glass reveal" id="step-devmode">
+              <div>
+                <h2>Switch on Developer mode</h2>
+                <p>
+                  The switch is in the top right corner of the Extensions page. It adds a row of buttons,
+                  including
+                  <em>Load unpacked</em>.
+                </p>
+                <p>
+                  Developer mode only lets Chrome load extensions from a folder. You can switch it off again
+                  later; the extension may then be turned off by Chrome.
+                </p>
+              </div>
+              <div class="illo" aria-hidden="true">
+                <div class="illo-bar">
+                  <span class="dots"><i></i><i></i><i></i></span>
+                  <span class="omnibox">chrome://extensions</span>
+                </div>
+                <div class="illo-body">
+                  <div class="illo-row">
+                    <span class="illo-title">Extensions</span>
+                    <span class="toggle">Developer mode <i></i></span>
+                  </div>
+                  <div class="fake-btns">
+                    <span class="fake-btn">Load unpacked</span><span class="fake-btn">Pack extension</span
+                    ><span class="fake-btn">Update</span>
+                  </div>
+                </div>
+              </div>
+            </li>
+
+            <li class="install-step glass reveal" id="step-load">
+              <div>
+                <h2>Click Load unpacked</h2>
+                <p>
+                  Choose the <strong>job-application-assistant</strong> folder from step 2: the one that has
+                  <code>manifest.json</code> directly inside it. Do not choose the ZIP file itself.
+                </p>
+                <p>The extension's card appears. The ID shown on it must be:</p>
+                <p class="id-row">
+                  <code>kdambiaeipboakeknfnhhgfedgamddje</code>
+                  <button class="copy-btn" type="button" data-copy="kdambiaeipboakeknfnhhgfedgamddje" hidden>
+                    Copy
+                  </button>
+                </p>
+              </div>
+              <div class="illo" aria-hidden="true">
+                <div class="illo-bar">
+                  <span class="dots"><i></i><i></i><i></i></span>
+                  <span class="omnibox">chrome://extensions</span>
+                </div>
+                <div class="illo-body">
+                  <div class="fake-btns">
+                    <span class="fake-btn hot">Load unpacked</span><span class="fake-btn">Pack extension</span
+                    ><span class="fake-btn">Update</span>
+                  </div>
+                  <div class="ext-card">
+                    <span class="logo"
+                      ><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg
+                    ></span>
+                    <div>
+                      <b>Job Application Assistant</b>
+                      <small>ID: kdambiaeipboakeknfnhhgfedgamddje</small>
+                    </div>
+                    <span class="toggle"><i></i></span>
+                  </div>
+                </div>
+              </div>
+            </li>
+
+            <li class="install-step glass reveal" id="step-pin">
+              <div>
+                <h2>Pin the icon</h2>
+                <p>
+                  Click the puzzle-piece icon next to the address bar and press the pin beside
+                  <strong>Job Application Assistant</strong>. Its icon now stays in the toolbar.
+                </p>
+                <p>Click the icon whenever you want the side panel to open.</p>
+              </div>
+              <div class="illo" aria-hidden="true">
+                <div class="illo-bar">
+                  <span class="dots"><i></i><i></i><i></i></span>
+                  <span class="omnibox">example.com/jobs</span>
+                  <svg class="i" viewBox="0 0 24 24">
+                    <path
+                      d="M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z"
+                    />
+                  </svg>
+                </div>
+                <div class="illo-body">
+                  <div class="toolbar-pop">
+                    <div class="illo-row hot">
+                      <span class="toggle"
+                        ><span class="logo"
+                          ><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></span
+                        >Job Application Assistant</span
+                      >
+                      <span class="pin"
+                        ><svg class="i" viewBox="0 0 24 24">
+                          <path d="M9 4h6l-1 6 3 3H7l3-3z" />
+                          <path d="M12 13v7" /></svg
+                      ></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </li>
+
+            <li class="install-step glass reveal" id="step-signin">
+              <div>
+                <h2>Sign in with Google</h2>
+                <p>
+                  In the side panel choose <strong>Continue with Google</strong>. Google opens its own window,
+                  you pick your account, and you are back in the panel. Then upload your CV and follow the
+                  three setup steps.
+                </p>
+                <p>
+                  You are signed out when Chrome closes, so after a restart you choose
+                  <em>Continue with Google</em> once more.
+                </p>
+              </div>
+              <div class="illo illo-shot">
+                <figure class="device">
+                  <img
+                    src="/img/signed-out-short.webp"
+                    width="380"
+                    height="430"
+                    loading="lazy"
+                    alt="The extension's sign-in screen with a Continue with Google button and a note that the Google password is never shown to the extension."
+                  />
+                </figure>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="section" id="troubleshooting" aria-labelledby="trouble-title">
+        <div class="wrap trouble">
+          <div class="section-head reveal">
+            <p class="kicker">Troubleshooting</p>
+            <h2 id="trouble-title">If something does not work</h2>
+          </div>
+          <div class="faq">
+            <details class="glass reveal" open>
+              <summary>Google says "Access blocked" or that the app has not been verified</summary>
+              <div class="answer">
+                <p>
+                  The service is in testing with Google, so only Google accounts that the operator has added
+                  as
+                  <strong>testers</strong> can sign in. Ask the person who runs this service to add your
+                  Google account (the e-mail address you sign in with), then choose
+                  <em>Continue with Google</em> again.
+                </p>
+              </div>
+            </details>
+            <details class="glass reveal">
+              <summary>"Manifest file is missing or unreadable"</summary>
+              <div class="answer">
+                <p>
+                  The wrong folder was chosen. Pick the folder that has <code>manifest.json</code> directly
+                  inside, not the folder above it and not the ZIP file. If the ZIP was not unzipped yet, do
+                  step 2 first.
+                </p>
+              </div>
+            </details>
+            <details class="glass reveal">
+              <summary>The ID on the card is different</summary>
+              <div class="answer">
+                <p>
+                  Then it is not the build from this website, and the server will not accept it. Remove it,
+                  download the ZIP from this page again and repeat steps 2 to 5.
+                </p>
+              </div>
+            </details>
+            <details class="glass reveal">
+              <summary>Chrome warns about developer mode extensions</summary>
+              <div class="answer">
+                <p>
+                  Chrome shows this for every extension loaded from a folder. It is expected for this install
+                  method. You can close the message.
+                </p>
+              </div>
+            </details>
+            <details class="glass reveal">
+              <summary>Clicking the icon does nothing, or the panel shows an error</summary>
+              <div class="answer">
+                <p>
+                  Check that Chrome is version 116 or newer (Menu, Help, About Google Chrome). On
+                  <code>chrome://extensions</code> make sure the extension is switched on, press its reload
+                  arrow, and look for an <em>Errors</em> button on its card. If the panel says it cannot reach
+                  the server, check your internet connection and try again a minute later.
+                </p>
+              </div>
+            </details>
+            <details class="glass reveal">
+              <summary>How do I update or remove it?</summary>
+              <div class="answer">
+                <p>
+                  <strong>Update:</strong> download the new ZIP, unzip it over the same folder, then press the
+                  reload arrow on the extension's card.
+                </p>
+                <p>
+                  <strong>Remove:</strong> to delete your data too, first open Account in the side panel and
+                  choose <em>Delete my account</em>. Then press <em>Remove</em> on the card in
+                  <code>chrome://extensions</code> and delete the folder.
+                </p>
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-grid">
+          <a class="brand" href="/"
+            ><span class="logo"
+              ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></span
+            >Job Application Assistant</a
+          >
+          <ul class="footer-links">
+            <li><a href="/">Home</a></li>
+            <li><a href="/#faq">FAQ</a></li>
+            <li><a href="/privacy.html">Privacy</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Job Application Assistant is an independent tool. It is not affiliated with or endorsed by Google,
+          LinkedIn, Indeed, Naukri, Naukrigulf, Greenhouse, Lever or Ashby. Chrome is a trademark of Google
+          LLC.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

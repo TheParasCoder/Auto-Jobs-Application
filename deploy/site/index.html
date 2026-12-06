@@ -1,0 +1,808 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Job Application Assistant - find jobs that fit your CV, apply with answers ready</title>
+    <meta
+      name="description"
+      content="A Chrome side-panel extension: sign in with Google, upload your CV once, find jobs on employer job boards and apply with your answers ready. Nothing is sent without your permission."
+    />
+    <meta name="theme-color" content="#0b0920" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="stylesheet" href="/site.css" />
+    <script src="/site.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="aurora" aria-hidden="true">
+      <span class="orb-violet"></span><span class="orb-indigo"></span><span class="orb-teal"></span
+      ><span class="orb-pink"></span>
+    </div>
+
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="Job Application Assistant, home">
+        <span class="logo"
+          ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></span
+        ><span class="brand-name">Job Application Assistant</span>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="#how-it-works">How it works</a>
+        <a href="#features">Features</a>
+        <a href="#safe">Safety</a>
+        <a href="#faq">FAQ</a>
+        <a href="/install.html">Install</a>
+      </nav>
+      <a
+        class="btn btn-primary btn-sm header-cta"
+        href="/download/job-application-assistant.zip"
+        download
+        data-next="/install.html#downloaded"
+        ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 3v12" />
+          <path d="M7 10l5 5 5-5" />
+          <path d="M5 21h14" /></svg
+        >Add to Chrome</a
+      >
+      <details class="nav-menu">
+        <summary aria-label="Menu">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        </summary>
+        <nav class="nav-panel" aria-label="Menu">
+          <a href="#how-it-works">How it works</a>
+          <a href="#features">Features</a>
+          <a href="#safe">Safety</a>
+          <a href="#faq">FAQ</a>
+          <a href="/install.html">Install guide</a>
+          <a href="/privacy.html">Privacy</a>
+        </nav>
+      </details>
+    </header>
+
+    <main id="main">
+      <!-- Hero -->
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="wrap hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow"><span class="pulse" aria-hidden="true"></span>A Chrome side-panel extension</p>
+            <h1 id="hero-title"><span class="gradient-text">Job Application Assistant</span></h1>
+            <p class="lead">
+              Upload your CV once, find jobs that really fit, and apply with your answers ready.
+              <strong>Nothing is sent without your permission.</strong>
+            </p>
+            <div class="cta-row">
+              <a
+                class="btn btn-primary btn-lg"
+                href="/download/job-application-assistant.zip"
+                download
+                data-next="/install.html#downloaded"
+              >
+                <span class="chrome-badge" aria-hidden="true"
+                  ><svg class="i" viewBox="0 0 24 24">
+                    <path d="M12 3v12" />
+                    <path d="M7 10l5 5 5-5" />
+                    <path d="M5 21h14" /></svg></span
+                >Add to Chrome
+              </a>
+              <a class="btn btn-ghost btn-lg" href="#how-it-works"
+                >How it works
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 5v14" />
+                  <path d="M6 13l6 6 6-6" /></svg
+              ></a>
+            </div>
+            <p class="cta-note">
+              Downloads a ZIP for Chrome 116 or newer. Not in the Chrome Web Store yet: you add it with
+              <a href="/install.html">Load unpacked</a> in about two minutes.
+            </p>
+            <ul class="ticks">
+              <li>
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg
+                >Sign in with Google
+              </li>
+              <li>
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg
+                >No portal automation
+              </li>
+              <li>
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg
+                >Export or delete your data
+              </li>
+            </ul>
+          </div>
+
+          <div
+            class="stage"
+            role="img"
+            aria-label="Three screens of the extension: sign in, home and a job match"
+          >
+            <figure class="device device-left">
+              <img
+                src="/img/signed-out.webp"
+                width="380"
+                height="760"
+                alt=""
+                fetchpriority="low"
+                decoding="async"
+              />
+            </figure>
+            <figure class="device device-right">
+              <img src="/img/job-match.webp" width="380" height="760" alt="" decoding="async" />
+            </figure>
+            <figure class="device device-front">
+              <img src="/img/home.webp" width="380" height="760" alt="" fetchpriority="high" />
+            </figure>
+            <div class="chip chip-a" aria-hidden="true">
+              <span class="tile tile-teal"
+                ><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></span
+              ><span>Answers ready<small>checked by you once</small></span>
+            </div>
+            <div class="chip chip-b" aria-hidden="true">
+              <span class="tile tile-violet"
+                ><svg class="i" viewBox="0 0 24 24">
+                  <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" /></svg></span
+              ><span>Every match explained<small>skills, title, place, pay</small></span>
+            </div>
+            <div class="chip chip-c" aria-hidden="true">
+              <span class="tile tile-pink"
+                ><svg class="i" viewBox="0 0 24 24">
+                  <path d="M12 21s7.5-3.6 7.5-9.5V5.6L12 3 4.5 5.6v5.9C4.5 17.4 12 21 12 21z" /></svg></span
+              ><span>You stay in control<small>nothing sent without you</small></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="wrap">
+          <div class="facts glass reveal" role="list">
+            <div class="fact" role="listitem">
+              <span class="tile tile-violet"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                  <path d="M14 4v16" /></svg
+              ></span>
+              <div><strong>Lives in the side panel</strong><span>Next to any page you are reading</span></div>
+            </div>
+            <div class="fact" role="listitem">
+              <span class="tile tile-teal"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                  <path d="M14 3v5h5" />
+                  <path d="M9 13h6M9 17h4" /></svg
+              ></span>
+              <div><strong>PDF or DOCX CV</strong><span>Up to 10 MB, read on the server</span></div>
+            </div>
+            <div class="fact" role="listitem">
+              <span class="tile tile-amber"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M21 21l-4.3-4.3" /></svg
+              ></span>
+              <div><strong>Employer job boards</strong><span>Greenhouse, Lever and Ashby listings</span></div>
+            </div>
+            <div class="fact" role="listitem">
+              <span class="tile tile-sky"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="6" y="6" width="12" height="12" rx="2" />
+                  <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></svg
+              ></span>
+              <div><strong>No AI provider</strong><span>Fixed, explainable rules</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- How it works -->
+      <section class="section" id="how-it-works" aria-labelledby="how-title">
+        <div class="wrap">
+          <div class="section-head reveal">
+            <p class="kicker">How it works</p>
+            <h2 id="how-title">From CV to applied, in eight clear steps</h2>
+            <p>You set things up once. After that, every search and every application starts with you.</p>
+          </div>
+
+          <ol class="steps">
+            <li class="step glass reveal">
+              <span class="tile tile-violet"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="8" cy="15" r="4" />
+                  <path d="M11 12l9-9" />
+                  <path d="M17 6l3 3" /></svg
+              ></span>
+              <h3>Sign in</h3>
+              <p>
+                Choose <em>Continue with Google</em>. Google opens its own window; your password is never
+                shown to the extension.
+              </p>
+            </li>
+            <li class="step glass reveal">
+              <span class="tile tile-indigo"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <path d="M17 8l-5-5-5 5" />
+                  <path d="M12 3v12" /></svg
+              ></span>
+              <h3>Upload CV</h3>
+              <p>
+                Add a PDF or DOCX. Text-based files work best; scans and password-protected files get a clear
+                message.
+              </p>
+            </li>
+            <li class="step glass reveal">
+              <span class="tile tile-teal"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
+                  <path d="M16 11l2 2 4-4" /></svg
+              ></span>
+              <h3>Check details</h3>
+              <p>
+                See what was read from your CV, with the line it came from. Correct anything, then approve
+                your profile.
+              </p>
+            </li>
+            <li class="step glass reveal">
+              <span class="tile tile-amber"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" /></svg
+              ></span>
+              <h3>Job wishes</h3>
+              <p>
+                Titles, places, work mode, pay, notice period and work rights, answered once. Nothing is
+                guessed: what you leave open stays open.
+              </p>
+            </li>
+            <li class="step glass reveal">
+              <span class="tile tile-sky"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M21 21l-4.3-4.3" /></svg
+              ></span>
+              <h3>Find jobs</h3>
+              <p>
+                Search employer job boards. Each match shows its score and why: skills, title, location,
+                experience and pay.
+              </p>
+            </li>
+            <li class="step glass reveal">
+              <span class="tile tile-pink"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M22 2L11 13" />
+                  <path d="M22 2l-7 20-4-9-9-4z" /></svg
+              ></span>
+              <h3>Apply</h3>
+              <p>
+                Open the application page and copy each answer you approved. Automatic sending only for
+                employers that allow it, in a run you start.
+              </p>
+            </li>
+            <li class="step glass reveal">
+              <span class="tile tile-violet"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M22 12h-4l-3 9L9 3l-3 9H2" /></svg
+              ></span>
+              <h3>Track</h3>
+              <p>
+                A review queue for what needs you, and a history where every application has one clear status
+                and a timeline.
+              </p>
+            </li>
+            <li class="step glass reveal">
+              <span class="tile tile-teal"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M8 12l3 3 5-6" /></svg
+              ></span>
+              <h3>Outcome</h3>
+              <p>
+                Know where you stand: <em>Confirmed submitted</em> carries the employer's receipt,
+                <em>Submitted manually</em> is your own report.
+              </p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- Showcase -->
+      <section class="section" id="features" aria-labelledby="features-title">
+        <div class="wrap">
+          <div class="section-head reveal">
+            <p class="kicker">Inside the side panel</p>
+            <h2 id="features-title">Clear screens. No surprises.</h2>
+            <p>Real screens from the extension, with an invented demo profile.</p>
+          </div>
+
+          <div class="showcase">
+            <div class="show-row reveal">
+              <div class="show-media violet">
+                <figure class="device">
+                  <img
+                    src="/img/home.webp"
+                    width="380"
+                    height="760"
+                    loading="lazy"
+                    alt="Home screen: a greeting, a Find jobs button and four tiles - 9 new matches, 1 ready to apply, 2 waiting for you, 2 applied."
+                  />
+                </figure>
+              </div>
+              <div class="show-copy">
+                <p class="kicker">Home</p>
+                <h3>Your jobs at a glance</h3>
+                <p>
+                  One look tells you what is new, what is ready, what is waiting for an answer from you and
+                  what you already sent. Each tile takes you straight there.
+                </p>
+                <ul class="checks">
+                  <li>New matches, ready to apply, waiting for you, applied</li>
+                  <li>A gentle nudge when an application needs an answer</li>
+                  <li>Light and dark look, following your system</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="show-row flip reveal">
+              <div class="show-media teal">
+                <figure class="device">
+                  <img
+                    src="/img/job-match.webp"
+                    width="380"
+                    height="760"
+                    loading="lazy"
+                    alt="Two job results with badges Ready and Needs review, a match score of 91 out of 100, evidence coverage of 80 percent, the reasons it matches and missing requirements."
+                  />
+                </figure>
+              </div>
+              <div class="show-copy">
+                <p class="kicker">Find jobs</p>
+                <h3>Every match explained</h3>
+                <p>
+                  Ranking uses fixed weights you can read: skills 35, title 25, location and work mode 20,
+                  experience 15, pay 5. Next to the score you see how much of it rests on facts that are
+                  actually known.
+                </p>
+                <ul class="checks">
+                  <li>Why it matches and which requirements are missing</li>
+                  <li>
+                    <em>Easy / on-site only</em> or <em>All application types</em>, with a badge for each
+                    route
+                  </li>
+                  <li>The same job listed twice is shown once</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="show-row reveal">
+              <div class="show-media pink">
+                <figure class="device">
+                  <img
+                    src="/img/setup-check.webp"
+                    width="380"
+                    height="760"
+                    loading="lazy"
+                    alt="Profile setup, step 2 of 3: Upload CV is done, Check your details is active, Your job wishes comes next."
+                  />
+                </figure>
+                <figure class="device second">
+                  <img
+                    src="/img/setup-wishes.webp"
+                    width="380"
+                    height="760"
+                    loading="lazy"
+                    alt="Step 3 of 3, preferences and answers: a list of the items still required, such as expected pay and notice period."
+                  />
+                </figure>
+              </div>
+              <div class="show-copy">
+                <p class="kicker">Set up once</p>
+                <h3>Your CV, checked by you</h3>
+                <p>
+                  Three short steps: upload your CV, check what was read from it, then tell it what kind of
+                  job you want. A progress bar shows what is left.
+                </p>
+                <ul class="checks">
+                  <li>Each extracted fact shows where it came from in your CV</li>
+                  <li>
+                    Pay is kept with its currency and basis, so AED per month is never reused as INR per year
+                  </li>
+                  <li>"Prefer not to say" is a real answer for current pay</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="show-row flip reveal">
+              <div class="show-media amber">
+                <figure class="device">
+                  <img
+                    src="/img/applied.webp"
+                    width="380"
+                    height="760"
+                    loading="lazy"
+                    alt="Review queue with tabs Needs review, Ready and In progress, showing an IT Support Engineer job with an Easy / on-site apply badge and a Review button."
+                  />
+                </figure>
+                <figure class="device second">
+                  <img
+                    src="/img/history.webp"
+                    width="380"
+                    height="760"
+                    loading="lazy"
+                    alt="History screen with a status filter and a timeline for each application."
+                  />
+                </figure>
+              </div>
+              <div class="show-copy">
+                <p class="kicker">Apply and track</p>
+                <h3>A queue that waits for you</h3>
+                <p>
+                  Applications that need a decision wait in <em>Needs review</em>. When one is ready you open
+                  the employer's page, copy the answers you approved and tell the extension you applied.
+                </p>
+                <ul class="checks">
+                  <li>Sensitive questions and unknown answers always go to review</li>
+                  <li>One status per application, with a full timeline</li>
+                  <li>Your own reports stay separate from confirmed receipts</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Feature grid -->
+      <section class="section" aria-labelledby="more-title">
+        <div class="wrap">
+          <div class="section-head reveal">
+            <p class="kicker">Features</p>
+            <h2 id="more-title">Small details that save real time</h2>
+          </div>
+          <div class="features">
+            <article class="feature glass reveal">
+              <span class="tile tile-violet"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                  <path d="M14 4v16" /></svg
+              ></span>
+              <h3>Works beside the page</h3>
+              <p>
+                The side panel stays open while you read a job post or fill in a form in the tab next to it.
+              </p>
+            </article>
+            <article class="feature glass reveal">
+              <span class="tile tile-teal"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="9" y="9" width="11" height="11" rx="2" />
+                  <path d="M5 15V6a2 2 0 0 1 2-2h9" /></svg
+              ></span>
+              <h3>Answers ready to copy</h3>
+              <p>
+                Each approved answer has its own copy button, so filling in a form is quick and consistent.
+              </p>
+            </article>
+            <article class="feature glass reveal">
+              <span class="tile tile-amber"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 5h18l-7 8.5V19l-4 2v-7.5z" /></svg
+              ></span>
+              <h3>Filters that mean something</h3>
+              <p>
+                "Easy / on-site" only means you apply on the site that lists the job. It never means the
+                assistant may apply for you.
+              </p>
+            </article>
+            <article class="feature glass reveal">
+              <span class="tile tile-sky"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3l9 5-9 5-9-5z" />
+                  <path d="M3 13l9 5 9-5" /></svg
+              ></span>
+              <h3>No double counting</h3>
+              <p>
+                Jobs are merged only on reliable identifiers; close look-alikes are offered to you to merge by
+                hand.
+              </p>
+            </article>
+            <article class="feature glass reveal">
+              <span class="tile tile-pink"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M14 4h6v6" />
+                  <path d="M20 4l-9 9" />
+                  <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg
+              ></span>
+              <h3>Your favourite portals, by hand</h3>
+              <p>
+                Open LinkedIn, Indeed, Naukri or Naukrigulf in a new tab and add a job you found there to your
+                list.
+              </p>
+            </article>
+            <article class="feature glass reveal">
+              <span class="tile tile-indigo"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3v12" />
+                  <path d="M7 10l5 5 5-5" />
+                  <path d="M5 21h14" /></svg
+              ></span>
+              <h3>Your data to take away</h3>
+              <p>
+                Download everything stored for your account as one file, or delete the account and your CV
+                files for good.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Safe by design -->
+      <section class="section" id="safe" aria-labelledby="safe-title">
+        <div class="wrap">
+          <div class="section-head reveal">
+            <p class="kicker">Safe by design</p>
+            <h2 id="safe-title">Built to ask first</h2>
+            <p>The assistant prepares. You decide. These rules are part of how it is built, not settings.</p>
+          </div>
+          <div class="safe-grid">
+            <article class="safe-card glass a reveal">
+              <span class="tile tile-violet"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 21s7.5-3.6 7.5-9.5V5.6L12 3 4.5 5.6v5.9C4.5 17.4 12 21 12 21z" />
+                  <path d="M9 12l2 2 4-4" /></svg
+              ></span>
+              <h3>Permission first</h3>
+              <ul>
+                <li>Nothing is searched or sent until you ask for it.</li>
+                <li>
+                  Automatic sending works only for employers that have explicitly allowed it, and only in a
+                  run you approve on a consent screen.
+                </li>
+                <li>
+                  Each run has limits (5 per run and 10 per day by default), an expiry, and Pause and Stop.
+                </li>
+              </ul>
+            </article>
+            <article class="safe-card glass b reveal">
+              <span class="tile tile-teal"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M5.6 5.6l12.8 12.8" /></svg
+              ></span>
+              <h3>No portal automation</h3>
+              <ul>
+                <li>
+                  LinkedIn, Indeed, Naukri and Naukrigulf open in a new tab when you click, and you apply
+                  there.
+                </li>
+                <li>
+                  On those sites it never reads pages, clicks, fills in forms, reads cookies or submits
+                  anything.
+                </li>
+                <li>It does not sign in to other sites or handle one-time codes or CAPTCHAs.</li>
+              </ul>
+            </article>
+            <article class="safe-card glass c reveal">
+              <span class="tile tile-pink"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <ellipse cx="12" cy="5.5" rx="7.5" ry="2.8" />
+                  <path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13" />
+                  <path d="M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8" /></svg
+              ></span>
+              <h3>Your data, your call</h3>
+              <ul>
+                <li>Export everything stored for your account as one file, any time.</li>
+                <li>Delete your account and your CV files are removed from storage.</li>
+                <li>
+                  No passwords, cookies or browsing history are collected. Your data is not sold or sent to
+                  AI.
+                </li>
+              </ul>
+            </article>
+          </div>
+
+          <div class="perm-strip glass reveal">
+            <strong>The extension asks Chrome for:</strong>
+            <span class="pill">identity (Google sign-in)</span>
+            <span class="pill">sidePanel</span>
+            <span class="pill">storage</span>
+            <span class="pill">this service's server</span>
+            <span class="pill pill-no">no access to job portals or other websites</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Portals -->
+      <section class="section" aria-labelledby="portals-title">
+        <div class="wrap">
+          <div class="portals glass reveal">
+            <div>
+              <p class="kicker">Portals</p>
+              <h3 id="portals-title">Using LinkedIn, Indeed, Naukri or Naukrigulf?</h3>
+              <p>
+                Keep using them the way you do today. The extension opens the portal in a new tab, you search
+                and apply there with the portal's own buttons, and your approved answers sit in the side
+                panel, ready to copy. Found a good job? Add it by hand to keep track of it.
+              </p>
+            </div>
+            <ul class="portal-list" aria-label="Portals that open in a new tab">
+              <li>
+                LinkedIn<span
+                  >new tab<svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M14 4h6v6" />
+                    <path d="M20 4l-9 9" /></svg
+                ></span>
+              </li>
+              <li>
+                Indeed<span
+                  >new tab<svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M14 4h6v6" />
+                    <path d="M20 4l-9 9" /></svg
+                ></span>
+              </li>
+              <li>
+                Naukri<span
+                  >new tab<svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M14 4h6v6" />
+                    <path d="M20 4l-9 9" /></svg
+                ></span>
+              </li>
+              <li>
+                Naukrigulf<span
+                  >new tab<svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M14 4h6v6" />
+                    <path d="M20 4l-9 9" /></svg
+                ></span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- FAQ -->
+      <section class="section" id="faq" aria-labelledby="faq-title">
+        <div class="wrap">
+          <div class="section-head reveal">
+            <p class="kicker">FAQ</p>
+            <h2 id="faq-title">Good questions</h2>
+          </div>
+          <div class="faq">
+            <details class="glass reveal">
+              <summary>Will it apply to jobs for me automatically?</summary>
+              <div class="answer">
+                <p>
+                  Only where an employer's application system has explicitly allowed it, and only in a run
+                  that you start and approve. Most employers have not allowed it, so for most jobs you apply
+                  yourself: the extension opens the application page and your approved answers are ready to
+                  copy.
+                </p>
+              </div>
+            </details>
+            <details class="glass reveal">
+              <summary>Why is it not in the Chrome Web Store?</summary>
+              <div class="answer">
+                <p>
+                  It has not been published there yet. You install the same extension from a ZIP file with
+                  Chrome's
+                  <em>Load unpacked</em> button. The <a href="/install.html">install guide</a> shows every
+                  step.
+                </p>
+              </div>
+            </details>
+            <details class="glass reveal">
+              <summary>Google says "Access blocked". What now?</summary>
+              <div class="answer">
+                <p>
+                  The service is still in testing with Google, so only accounts that the operator has added as
+                  testers can sign in. Ask the person who invited you to add your Google account, then try
+                  again.
+                </p>
+              </div>
+            </details>
+            <details class="glass reveal">
+              <summary>Does it work with LinkedIn, Indeed, Naukri and Naukrigulf?</summary>
+              <div class="answer">
+                <p>
+                  Side by side, yes. It opens those sites in a new tab when you click, and you search and
+                  apply there yourself. It never reads, fills in or submits anything on them, and it has no
+                  permission to access them.
+                </p>
+              </div>
+            </details>
+            <details class="glass reveal">
+              <summary>Where do the jobs come from?</summary>
+              <div class="answer">
+                <p>
+                  From the public job listings of employers that use Greenhouse, Lever or Ashby, for the
+                  boards the operator of this service has approved. Jobs you add by hand are labelled as
+                  manual entries.
+                </p>
+              </div>
+            </details>
+            <details class="glass reveal">
+              <summary>Is my CV sent to an AI?</summary>
+              <div class="answer">
+                <p>
+                  No. Reading your CV, ranking jobs and choosing answers are done by fixed rules on the
+                  server. No AI provider is used.
+                </p>
+              </div>
+            </details>
+            <details class="glass reveal">
+              <summary>What is stored, and can I delete it?</summary>
+              <div class="answer">
+                <p>
+                  Your account, your CV files, the facts read from them, your answers, searches and
+                  applications. In the extension go to Account: <em>Export my data</em> downloads all of it,
+                  and <em>Delete my account</em> removes it. Details are in the
+                  <a href="/privacy.html">privacy notice</a>.
+                </p>
+              </div>
+            </details>
+            <details class="glass reveal">
+              <summary>How do I update it?</summary>
+              <div class="answer">
+                <p>
+                  Download the new ZIP, unzip it over the same folder, then press the reload arrow on the
+                  extension's card in <code>chrome://extensions</code>. Your data is on the server, so nothing
+                  is lost.
+                </p>
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- Install CTA -->
+      <section class="section" id="install" aria-labelledby="install-title">
+        <div class="wrap">
+          <div class="cta-panel glass reveal">
+            <span class="logo logo-lg" aria-hidden="true"
+              ><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg
+            ></span>
+            <h2 id="install-title">Ready in about two minutes</h2>
+            <p>Download the ZIP, then add it to Chrome yourself. The guide walks you through every click.</p>
+            <ol class="mini-steps">
+              <li>Download and unzip <strong>job-application-assistant.zip</strong></li>
+              <li>Open <code>chrome://extensions</code> and switch on Developer mode</li>
+              <li>Click <strong>Load unpacked</strong>, choose the folder, pin the icon and sign in</li>
+            </ol>
+            <div class="cta-row">
+              <a
+                class="btn btn-primary btn-lg"
+                href="/download/job-application-assistant.zip"
+                download
+                data-next="/install.html#downloaded"
+                ><span class="chrome-badge" aria-hidden="true"
+                  ><svg class="i" viewBox="0 0 24 24">
+                    <path d="M12 3v12" />
+                    <path d="M7 10l5 5 5-5" />
+                    <path d="M5 21h14" /></svg></span
+                >Add to Chrome</a
+              >
+              <a class="btn btn-ghost btn-lg" href="/install.html">Read the install guide</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-grid">
+          <a class="brand" href="/"
+            ><span class="logo"
+              ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></span
+            >Job Application Assistant</a
+          >
+          <ul class="footer-links">
+            <li><a href="#how-it-works">How it works</a></li>
+            <li><a href="/install.html">Install guide</a></li>
+            <li><a href="/privacy.html">Privacy</a></li>
+            <li><a href="/download/job-application-assistant.zip" download>Download ZIP</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Job Application Assistant is an independent tool. It is not affiliated with or endorsed by Google,
+          LinkedIn, Indeed, Naukri, Naukrigulf, Greenhouse, Lever or Ashby. Chrome is a trademark of Google
+          LLC. The screens shown use an invented demo profile.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

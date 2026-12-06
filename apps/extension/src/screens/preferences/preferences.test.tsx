@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   AnswerInput,
   AnswerRecord,
@@ -16,11 +16,12 @@ import { writeSession } from '../../lib/session-store';
 import { clearQueryCache } from '../../state/query';
 import { makeMe, renderInShell } from '../account/testing';
 import { emptyProfile } from '../review-cv/profile-data';
-import { PreferencesScreen } from '.';
-import { describeAnswer, parseDuration, parseMoneyDraft, moneyDraft } from './answers';
+import { PreferencesScreen, WishesStep } from '.';
+import { describeAnswer, moneyDraft, parseDuration, parseMoneyDraft } from './answers';
 import { expiresAtFromDate } from './choice';
 import { countryName } from './countries';
 import { describeMoney, questionnaireItemText, unitSummary } from './labels';
+import { rightsChoiceOf } from './wishes';
 
 const AE = countryName('AE');
 const IN = countryName('IN');
@@ -161,8 +162,8 @@ beforeEach(async () => {
 });
 afterEach(() => clearQueryCache());
 
-const ready = (): Promise<HTMLElement> => screen.findByRole('tablist', { name: 'Questionnaire sections' });
-const openTab = (name: string): Promise<void> => userEvent.click(screen.getByRole('tab', { name }));
+const ready = (): Promise<HTMLElement> => screen.findByRole('heading', { name: 'What job do you want?' });
+const finishButton = (): HTMLElement => screen.getByRole('button', { name: 'Save and finish' });
 const puts = (path: string): unknown[] =>
   api
     .to(path)
@@ -171,31 +172,41 @@ const puts = (path: string): unknown[] =>
 const withPreferences = (patch: Partial<Preferences>, version = 3): void => {
   backend.preferences = { data: { ...defaults(), ...patch }, version };
 };
+const group = (name: string): HTMLElement => screen.getByRole('group', { name });
+const toggle = (groupName: string, option: string): Promise<void> =>
+  userEvent.click(within(group(groupName)).getByRole('button', { name: new RegExp(`^(✓)?\\s*${option}$`) }));
+const answer = (record: Partial<AnswerRecord> & Pick<AnswerRecord, 'key'>, index = 0): AnswerRecord =>
+  ({
+    id: ANSWER_IDS[index],
+    scope: {},
+    state: 'answered',
+    value: null,
+    source: 'user',
+    reusePermission: 'always',
+    approvedAt: '2026-12-01T09:00:00.000Z',
+    expiresAt: null,
+    ...record,
+  }) as AnswerRecord;
 
-describe('Preferences: states and the required list', () => {
-  it('loading, then the list of what is still required in plain words', async () => {
+describe('Your job wishes: states', () => {
+  it('loading, then simple cards and one big "Save and finish"', async () => {
     renderInShell(<PreferencesScreen />);
-    expect(screen.getByRole('status')).toHaveTextContent('Loading your preferences and answers');
+    expect(screen.getByRole('status')).toHaveTextContent('Loading your job wishes');
 
     await ready();
-    const required = await screen.findByRole('list', { name: 'Still required' });
-    const items = within(required)
-      .getAllByRole('listitem')
-      .map((item) => item.textContent);
-    expect(items).toEqual([
-      'At least one target location · in Job targets',
-      `Relocation to Dubai, ${AE} · in Job targets`,
-      'Expected pay · in Experience and pay',
-      `Work authorization for ${AE} · in Work rights`,
-    ]);
-    expect(screen.getByText('4 items still required')).toBeInTheDocument();
-    expect(screen.getByText('Optional and open: Current pay.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Complete questionnaire' })).toBeDisabled();
-
-    await userEvent.click(within(required).getByRole('button', { name: /Expected pay/ }));
-    expect(screen.getByRole('tab', { name: 'Experience and pay' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tab', { name: 'Experience and pay' })).toHaveFocus();
-    expect(screen.getByRole('heading', { level: 3, name: 'Expected pay' })).toBeInTheDocument();
+    for (const name of [
+      'Where do you want to work?',
+      'How do you want to work?',
+      'Expected salary',
+      'When can you start?',
+      'Would you move for a job?',
+      'Can you work there?',
+    ]) {
+      expect(screen.getByRole('heading', { name })).toBeInTheDocument();
+    }
+    expect(finishButton()).toBeEnabled();
+    // The advanced parts wait behind "More options".
+    expect(screen.getByText('More options').closest('details')).not.toHaveAttribute('open');
   });
 
   it('error: shows the message of the error envelope and retries', async () => {
@@ -205,7 +216,7 @@ describe('Preferences: states and the required list', () => {
     renderInShell(<PreferencesScreen />);
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Your preferences could not be loaded');
+    expect(alert).toHaveTextContent('Your job wishes could not be loaded');
     expect(alert).toHaveTextContent('The database is restarting.');
 
     backend.overrides.clear();
@@ -213,33 +224,37 @@ describe('Preferences: states and the required list', () => {
     expect(await ready()).toBeInTheDocument();
   });
 
-  it('offline: everything that writes is disabled, loaded answers stay visible', async () => {
-    withPreferences({ locations: [{ city: 'Dubai', country: 'AE' }] });
+  it('offline: everything that writes is disabled, loaded choices stay visible', async () => {
+    withPreferences({ locations: [{ city: 'Dubai', country: 'AE' }], workModes: ['remote'] });
     const harness = renderInShell(<PreferencesScreen />);
     await ready();
 
     harness.setShell({ online: false });
 
-    expect(screen.getByRole('textbox', { name: 'Job titles to search for' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Add location' })).toBeDisabled();
+    expect(screen.getByText('You are offline. You can look, but saving is off.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Job titles' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add place' })).toBeDisabled();
     expect(screen.getByRole('button', { name: `Remove Dubai, ${AE}` })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Save preferences' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Complete questionnaire' })).toBeDisabled();
-    expect(screen.getByText(/You are offline\. Changes can be saved/)).toBeInTheDocument();
-    await openTab('Experience and pay');
+    expect(within(group('Work style')).getByRole('button', { name: /Remote/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(within(group('Work style')).getByRole('button', { name: /Remote/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save salary' })).toBeDisabled();
+    expect(finishButton()).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Save total experience' })).toBeDisabled();
   });
 });
 
-describe('Preferences: job targets', () => {
+describe('Your job wishes: what, where and how', () => {
   it('title chips work with the keyboard: Enter adds, Backspace and Remove take away', async () => {
     renderInShell(<PreferencesScreen />);
     await ready();
-    const box = screen.getByRole('textbox', { name: 'Job titles to search for' });
+    const box = screen.getByRole('textbox', { name: 'Job titles' });
 
     await userEvent.type(box, 'IT Support Engineer{Enter}');
     await userEvent.type(box, 'Network Engineer{Enter}');
-    const chips = screen.getByRole('list', { name: 'Job titles to search for: current entries' });
+    const chips = screen.getByRole('list', { name: 'Job titles: current entries' });
     expect(within(chips).getAllByRole('listitem')).toHaveLength(2);
     expect(box).toHaveValue('');
 
@@ -255,46 +270,49 @@ describe('Preferences: job targets', () => {
     const remove = within(chips).getByRole('button', { name: 'Remove IT Support Engineer' });
     remove.focus();
     await userEvent.keyboard('{Enter}');
-    expect(screen.queryByRole('list', { name: 'Job titles to search for: current entries' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Job titles: current entries' })).toBeNull();
     expect(box).toHaveFocus();
   });
 
-  it('shows the CV suggestions with their reason and adds one as an explicit title', async () => {
+  it('offers titles from the CV to tap, with their reason', async () => {
     renderInShell(<PreferencesScreen />);
     await ready();
 
-    expect(screen.getByRole('checkbox', { name: /Use the titles suggested from my CV/ })).toBeChecked();
-    expect(await screen.findByText(/used for searches now, because you list no titles/)).toBeInTheDocument();
-    expect(screen.getByText(/Your most recent role/)).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Add IT Support Engineer to my titles' }));
-    expect(screen.getByText('In your list')).toBeInTheDocument();
-    expect(screen.getByText('You have unsaved changes.')).toBeInTheDocument();
+    const idea = await screen.findByRole('button', { name: 'Add IT Support Engineer' });
+    expect(idea).toHaveAttribute('title', 'Your most recent role');
+    await userEvent.click(idea);
+    expect(
+      within(screen.getByRole('list', { name: 'Job titles: current entries' })).getByText(
+        'IT Support Engineer',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add IT Support Engineer' })).toBeNull();
+    expect(screen.getByText('You have changes that are not saved yet.')).toBeInTheDocument();
   });
 
-  it('saves titles, locations, work modes, employment types and relocation in one preferences document', async () => {
-    renderInShell(<PreferencesScreen />);
+  it('"Save and finish" saves one preferences document, then completes the questionnaire', async () => {
+    backend.status = { complete: true, items: [] };
+    const onFinished = vi.fn();
+    const { shell } = renderInShell(<WishesStep onFinished={onFinished} />);
     await ready();
-    expect(screen.getByRole('button', { name: 'Save preferences' })).toBeDisabled();
 
-    await userEvent.type(
-      screen.getByRole('textbox', { name: 'Job titles to search for' }),
-      'AV Engineer{Enter}',
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Add location' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Job titles' }), 'AV Engineer{Enter}');
+    await userEvent.click(screen.getByRole('button', { name: 'Add place' }));
     expect(screen.getByText('Choose the country first.')).toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Country to add' }), 'AE');
-    await userEvent.type(screen.getByRole('textbox', { name: 'City to add (optional)' }), 'Dubai');
-    await userEvent.click(screen.getByRole('button', { name: 'Add location' }));
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Hybrid' }));
-    await userEvent.click(screen.getByRole('checkbox', { name: 'On-site' }));
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Full-time' }));
-    const willing = screen.getByRole('group', { name: 'Would you relocate for a job?' });
-    // The stored default is shown as it is: open, and still listed as required.
-    expect(within(willing).getByRole('radio', { name: 'Not sure yet' })).toBeChecked();
-    await userEvent.click(within(willing).getByRole('radio', { name: 'It depends' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Country' }), 'AE');
+    await userEvent.type(screen.getByRole('textbox', { name: 'City (optional)' }), 'Dubai');
+    await userEvent.click(screen.getByRole('button', { name: 'Add place' }));
+    expect(screen.getByRole('list', { name: 'Places you chose' })).toHaveTextContent(`Dubai, ${AE}`);
+    await toggle('Work style', 'On-site');
+    await toggle('Work style', 'Hybrid');
+    expect(within(group('Work style')).getByRole('button', { name: /Hybrid/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await toggle('Job type', 'Full-time');
+    await toggle('Would you move to another city or country?', 'Maybe');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Save preferences' }));
+    await userEvent.click(finishButton());
 
     await waitFor(() => expect(puts('/v1/preferences')).toHaveLength(1));
     expect(puts('/v1/preferences')[0]).toEqual({
@@ -303,55 +321,264 @@ describe('Preferences: job targets', () => {
         ...defaults(),
         targetTitles: ['AV Engineer'],
         locations: [{ city: 'Dubai', country: 'AE' }],
+        // In the order of the options, whatever the order of the taps.
         workModes: ['hybrid', 'onsite'],
         employmentTypes: ['full_time'],
         relocation: { willing: 'conditional' },
       },
     });
-    expect(await screen.findByText('No unsaved changes.')).toBeInTheDocument();
-    // The required list is re-read after the save.
-    await waitFor(() => expect(api.to('/v1/questionnaire').length).toBeGreaterThanOrEqual(2));
-
-    // A second save sends the version that the first one returned.
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Remote' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Save preferences' }));
-    await waitFor(() => expect(puts('/v1/preferences')).toHaveLength(2));
-    expect(puts('/v1/preferences')[1]).toMatchObject({ expectedVersion: 1 });
+    await waitFor(() => expect(api.to('/v1/questionnaire/complete')).toHaveLength(1));
+    expect(api.to('/v1/questionnaire/complete')[0]?.method).toBe('POST');
+    await waitFor(() => expect(onFinished).toHaveBeenCalled());
+    expect(shell.refreshMe).toHaveBeenCalled();
   });
 
-  it('shows the server message when preferences are refused', async () => {
+  it('shows the server message when the job wishes are refused, and does not complete', async () => {
     backend.overrides.set('PUT /v1/preferences', () =>
       apiError(409, 'version_conflict', 'Your preferences were changed in another window.'),
     );
     renderInShell(<PreferencesScreen />);
     await ready();
 
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Remote' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Save preferences' }));
+    await toggle('Work style', 'Remote');
+    await userEvent.click(finishButton());
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Your preferences were changed in another window.',
     );
-    expect(screen.getByText('You have unsaved changes.')).toBeInTheDocument();
+    expect(screen.getByText('Your job wishes were not saved')).toBeInTheDocument();
+    expect(screen.getByText('You have changes that are not saved yet.')).toBeInTheDocument();
+    expect(api.to('/v1/questionnaire/complete')).toHaveLength(0);
   });
 
-  it('relocation destinations are answers: "It depends" needs its conditions', async () => {
+  it('lists what is still needed in plain words, and each item jumps to its card', async () => {
+    backend.overrides.set('POST /v1/questionnaire/complete', () =>
+      apiError(409, 'onboarding_incomplete', 'Expected pay is still missing.'),
+    );
+    renderInShell(<PreferencesScreen />);
+    await ready();
+
+    await userEvent.click(finishButton());
+
+    const needed = cardOf(await screen.findByRole('heading', { name: 'Almost there! Still needed:' }));
+    expect(
+      within(needed)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'Where you want to work',
+      `Moving to Dubai, ${AE}`,
+      'Expected salary',
+      `Can you work in ${AE}?`,
+    ]);
+    // Nothing changed, so nothing was saved; the questionnaire was still asked.
+    expect(puts('/v1/preferences')).toHaveLength(0);
+
+    await userEvent.click(within(needed).getByRole('button', { name: 'Expected salary' }));
+    expect(screen.getByRole('heading', { name: 'Expected salary' })).toHaveFocus();
+  });
+
+  it('shows the server message when completing fails and nothing is listed', async () => {
+    backend.status = { complete: false, items: [] };
+    backend.overrides.set('POST /v1/questionnaire/complete', () =>
+      apiError(409, 'onboarding_incomplete', 'Your profile is not approved yet.'),
+    );
+    renderInShell(<PreferencesScreen />);
+    await ready();
+
+    await userEvent.click(finishButton());
+    expect(await screen.findByText('Not finished yet')).toBeInTheDocument();
+    expect(screen.getByText('Your profile is not approved yet.')).toBeInTheDocument();
+  });
+
+  it('once complete: "Find jobs" when nothing changed, "Save changes" sends the stored version', async () => {
+    withPreferences({ targetTitles: ['AV Engineer'] }, 3);
+    const { shell } = renderInShell(<PreferencesScreen />, {
+      me: makeMe({ hasApprovedProfile: true, questionnaireComplete: true, complete: true }),
+    });
+    await ready();
+
+    expect(screen.getByText('Your job wishes are saved.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save and finish' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Find jobs' }));
+    expect(shell.navigate).toHaveBeenCalledWith('find-jobs');
+
+    await toggle('Work style', 'Remote');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(puts('/v1/preferences')).toHaveLength(1));
+    expect(puts('/v1/preferences')[0]).toMatchObject({ expectedVersion: 3, data: { workModes: ['remote'] } });
+    expect(api.to('/v1/questionnaire/complete')).toHaveLength(0);
+  });
+});
+
+const cardOf = (heading: HTMLElement): HTMLElement => heading.closest('.jaa-card') as HTMLElement;
+
+describe('Your job wishes: quick answers', () => {
+  it('expected salary is one row: amount, currency, per month or year', async () => {
+    withPreferences({ market: { country: 'AE', currency: 'AED' } });
+    renderInShell(<PreferencesScreen />);
+    await ready();
+    const card = cardOf(screen.getByRole('heading', { name: 'Expected salary' }));
+
+    expect(within(card).getByRole('combobox', { name: 'Currency' })).toHaveValue('AED');
+    await userEvent.click(within(card).getByRole('button', { name: 'Save salary' }));
+    expect(within(card).getByText('Enter the amount as a number, like 15000.')).toBeInTheDocument();
+    expect(puts('/v1/answers')).toHaveLength(0);
+
+    await userEvent.type(within(card).getByRole('spinbutton', { name: 'Amount' }), '15000');
+    await userEvent.click(within(card).getByRole('button', { name: /Per year/ }));
+    await userEvent.click(within(card).getByRole('button', { name: 'Save salary' }));
+
+    await waitFor(() => expect(puts('/v1/answers')).toHaveLength(1));
+    expect(puts('/v1/answers')[0]).toEqual({
+      key: 'compensation.expected',
+      scope: {},
+      state: 'answered',
+      value: {
+        money: {
+          type: 'amount',
+          amount: 15000,
+          currency: 'AED',
+          period: 'year',
+          basis: 'gross',
+          component: 'total',
+        },
+        allowPeriodConversion: false,
+      },
+      reusePermission: 'always',
+      expiresAt: null,
+    });
+    expect(await within(card).findByRole('status')).toHaveTextContent(/Saved AED\s15,000/);
+  });
+
+  it('notice period is one tap, and the start date follows it unless it was answered', async () => {
+    renderInShell(<PreferencesScreen />);
+    await ready();
+
+    await toggle('Notice period', '1 month');
+    await waitFor(() => expect(puts('/v1/answers')).toHaveLength(2));
+    expect(puts('/v1/answers')).toEqual([
+      {
+        key: 'notice_period',
+        scope: {},
+        state: 'answered',
+        value: { days: 30 },
+        reusePermission: 'always',
+        expiresAt: null,
+      },
+      {
+        key: 'earliest_start',
+        scope: {},
+        state: 'answered',
+        value: { afterNoticePeriod: true },
+        reusePermission: 'always',
+        expiresAt: null,
+      },
+    ]);
+    await waitFor(() =>
+      expect(within(group('Notice period')).getByRole('button', { name: /1 month/ })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      ),
+    );
+    expect(screen.getByText(/You can start when your notice ends/)).toBeInTheDocument();
+
+    await toggle('Notice period', 'Immediate');
+    await waitFor(() => expect(puts('/v1/answers')).toHaveLength(3));
+    expect(puts('/v1/answers')[2]).toMatchObject({ key: 'notice_period', value: { days: 0 } });
+  });
+
+  it('moving: a yes or no per place you picked that is not your home', async () => {
+    withPreferences({ locations: [{ city: 'Dubai', country: 'AE' }] });
+    renderInShell(<PreferencesScreen />);
+    await ready();
+    expect(screen.queryByRole('group', { name: `Move to Dubai, ${AE}?` })).toBeNull();
+
+    await toggle('Would you move to another city or country?', 'Yes');
+    await toggle(`Move to Dubai, ${AE}?`, 'Yes');
+
+    await waitFor(() => expect(puts('/v1/answers')).toHaveLength(1));
+    expect(puts('/v1/answers')[0]).toEqual({
+      key: 'relocation',
+      scope: { country: 'AE', city: 'Dubai' },
+      state: 'answered',
+      value: { answer: 'yes', conditions: null },
+      reusePermission: 'always',
+      expiresAt: null,
+    });
+  });
+
+  it('right to work: one question per country, saved as the two answers forms ask for', async () => {
+    withPreferences({
+      locations: [
+        { city: 'Dubai', country: 'AE' },
+        { city: null, country: 'IN' },
+      ],
+    });
+    renderInShell(<PreferencesScreen />);
+    await ready();
+
+    expect(group(`Can you work in ${AE}?`)).toBeInTheDocument();
+    await toggle(`Can you work in ${IN}?`, 'I need a visa');
+    await waitFor(() => expect(puts('/v1/answers')).toHaveLength(2));
+    expect(puts('/v1/answers')).toEqual([
+      {
+        key: 'work_authorization',
+        scope: { country: 'IN' },
+        state: 'answered',
+        value: { answer: 'no', detail: null },
+        reusePermission: 'always',
+        expiresAt: null,
+      },
+      {
+        key: 'sponsorship_required',
+        scope: { country: 'IN' },
+        state: 'answered',
+        value: { answer: 'yes' },
+        reusePermission: 'always',
+        expiresAt: null,
+      },
+    ]);
+
+    await toggle(`Can you work in ${AE}?`, 'Not sure');
+    await waitFor(() => expect(puts('/v1/answers')).toHaveLength(4));
+    expect(puts('/v1/answers').slice(2)).toMatchObject([
+      { key: 'work_authorization', scope: { country: 'AE' }, state: 'unknown', value: null },
+      { key: 'sponsorship_required', scope: { country: 'AE' }, state: 'unknown', value: null },
+    ]);
+  });
+
+  it('shows the server message when a quick answer is refused', async () => {
+    backend.overrides.set('PUT /v1/answers', () =>
+      apiError(400, 'validation_failed', 'The answer could not be stored. Check it and try again.'),
+    );
+    renderInShell(<PreferencesScreen />);
+    await ready();
+
+    await toggle('Notice period', '2 months');
+    const card = cardOf(screen.getByRole('heading', { name: 'When can you start?' }));
+    expect(await within(card).findByRole('alert')).toHaveTextContent('The answer could not be stored.');
+  });
+});
+
+describe('Your job wishes: More options', () => {
+  it('moving in detail: "It depends" needs its conditions', async () => {
     withPreferences({ locations: [{ city: 'Dubai', country: 'AE' }], relocation: { willing: 'yes' } });
     renderInShell(<PreferencesScreen />);
     await ready();
 
-    const card = screen.getByRole('region', { name: `Relocation to Dubai, ${AE}` });
+    const card = screen.getByRole('region', { name: `Moving to Dubai, ${AE}` });
     expect(card).toHaveTextContent('Not answered');
     await userEvent.click(within(card).getByRole('button', { name: /^Save/ }));
     expect(within(card).getByText('Choose one of the options.')).toBeInTheDocument();
 
     await userEvent.click(within(card).getByRole('radio', { name: 'It depends' }));
     await userEvent.click(within(card).getByRole('button', { name: /^Save/ }));
-    expect(within(card).getByText(/Say what it depends on/)).toBeInTheDocument();
+    expect(within(card).getByText('Say what it depends on.')).toBeInTheDocument();
     expect(puts('/v1/answers')).toHaveLength(0);
 
     await userEvent.type(
-      within(card).getByRole('textbox', { name: /Conditions for relocating/ }),
+      within(card).getByRole('textbox', { name: /What it depends on/ }),
       'Only with family visa support',
     );
     await userEvent.click(within(card).getByRole('button', { name: /^Save/ }));
@@ -365,28 +592,22 @@ describe('Preferences: job targets', () => {
       reusePermission: 'always',
       expiresAt: null,
     });
-    expect(await within(card).findByText('Saved')).toBeInTheDocument();
-    expect(card).toHaveTextContent('Saved answer: It depends: Only with family visa support');
-
-    // Another destination can be added and answered on its own.
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Destination country' }), 'IN');
-    await userEvent.click(screen.getByRole('button', { name: 'Add destination' }));
-    expect(screen.getByRole('region', { name: `Relocation to ${IN}` })).toBeInTheDocument();
+    const saved = screen.getByRole('region', { name: `Moving to Dubai, ${AE}` });
+    await waitFor(() => expect(saved).toHaveTextContent('Saved: It depends: Only with family visa support'));
   });
-});
 
-describe('Preferences: experience, pay and availability', () => {
-  it('expected pay needs every unit, shows them next to the amount, and saves them all', async () => {
+  it('expected salary in detail needs every unit, shows them next to the amount, and saves them all', async () => {
     withPreferences({ market: { country: 'AE', currency: 'AED' } });
     renderInShell(<PreferencesScreen />);
     await ready();
-    await openTab('Experience and pay');
 
-    expect(screen.getByRole('combobox', { name: 'Expected pay applies to' })).toHaveValue('AE');
-    const amount = screen.getByRole('spinbutton', { name: /Expected pay: amount/ });
-    expect(screen.getByRole('textbox', { name: /Expected pay: currency code/ })).toHaveValue('AED');
+    const subject = 'Expected salary in detail';
+    expect(screen.getByRole('combobox', { name: `${subject} applies to` })).toHaveValue('AE');
+    const amount = screen.getByRole('spinbutton', { name: new RegExp(`${subject}: amount`) });
+    expect(screen.getByRole('textbox', { name: new RegExp(`${subject}: currency code`) })).toHaveValue('AED');
     await userEvent.type(amount, '15000');
-    await userEvent.click(screen.getByRole('button', { name: 'Save expected pay' }));
+    const save = screen.getByRole('button', { name: 'Save expected salary in detail' });
+    await userEvent.click(save);
 
     expect(screen.getByText('Choose the pay period.')).toBeInTheDocument();
     expect(screen.getByText('Choose gross or net.')).toBeInTheDocument();
@@ -394,30 +615,30 @@ describe('Preferences: experience, pay and availability', () => {
     expect(puts('/v1/answers')).toHaveLength(0);
 
     await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: /Expected pay: pay period/ }),
+      screen.getByRole('combobox', { name: new RegExp(`${subject}: pay period`) }),
       'month',
     );
     await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: /Expected pay: gross or net/ }),
+      screen.getByRole('combobox', { name: new RegExp(`${subject}: gross or net`) }),
       'gross',
     );
     await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: /Expected pay: base or total/ }),
+      screen.getByRole('combobox', { name: new RegExp(`${subject}: base or total`) }),
       'base',
     );
     expect(screen.getByText('Units: AED per month, gross, base')).toBeInTheDocument();
     expect(amount).toHaveAccessibleDescription(expect.stringContaining('AED per month, gross, base'));
     await userEvent.click(
-      screen.getByRole('checkbox', { name: /Expected pay: allow converting between monthly and yearly/ }),
+      screen.getByRole('checkbox', { name: new RegExp(`${subject}: may we turn monthly into yearly`) }),
     );
     await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: 'Reuse of expected pay' }),
+      screen.getByRole('combobox', { name: 'When to use your expected salary in detail' }),
       'ask_each_time',
     );
-    fireEvent.change(screen.getByLabelText('expected pay: expires on (optional)'), {
+    fireEvent.change(screen.getByLabelText('expected salary in detail: expires on (optional)'), {
       target: { value: '2027-06-30' },
     });
-    await userEvent.click(screen.getByRole('button', { name: 'Save expected pay' }));
+    await userEvent.click(save);
 
     await waitFor(() => expect(puts('/v1/answers')).toHaveLength(1));
     expect(puts('/v1/answers')[0]).toEqual({
@@ -438,39 +659,45 @@ describe('Preferences: experience, pay and availability', () => {
       reusePermission: 'ask_each_time',
       expiresAt: '2027-06-30T23:59:59.000Z',
     });
-    const saved = await screen.findByText(/^Saved answer: /);
-    expect(saved).toHaveTextContent('per month, gross, base');
-    expect(saved).toHaveTextContent('AED');
-    expect(saved).toHaveTextContent('month and year figures may be converted');
   });
 
-  it('a range in another market: lowest must not exceed highest, and the scope follows the choice', async () => {
+  it('a range for another country: lowest must not exceed highest, and the scope follows the choice', async () => {
     renderInShell(<PreferencesScreen />);
     await ready();
-    await openTab('Experience and pay');
+    const subject = 'Expected salary in detail';
 
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Expected pay applies to' }), 'IN');
-    const kind = screen.getByRole('group', { name: 'Expected pay: one amount or a range' });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: `${subject} applies to` }), 'IN');
+    const kind = screen.getByRole('group', { name: `${subject}: one amount or a range` });
     await userEvent.click(within(kind).getByRole('radio', { name: 'A range (lowest to highest)' }));
-    await userEvent.type(screen.getByRole('spinbutton', { name: /Expected pay: lowest amount/ }), '2200000');
-    await userEvent.type(screen.getByRole('spinbutton', { name: /Expected pay: highest amount/ }), '1800000');
-    await userEvent.type(screen.getByRole('textbox', { name: /Expected pay: currency code/ }), 'inr');
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: /Expected pay: pay period/ }), 'year');
+    await userEvent.type(
+      screen.getByRole('spinbutton', { name: new RegExp(`${subject}: lowest amount`) }),
+      '2200000',
+    );
+    const highest = screen.getByRole('spinbutton', { name: new RegExp(`${subject}: highest amount`) });
+    await userEvent.type(highest, '1800000');
+    await userEvent.type(
+      screen.getByRole('textbox', { name: new RegExp(`${subject}: currency code`) }),
+      'inr',
+    );
     await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: /Expected pay: gross or net/ }),
+      screen.getByRole('combobox', { name: new RegExp(`${subject}: pay period`) }),
+      'year',
+    );
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: new RegExp(`${subject}: gross or net`) }),
       'gross',
     );
     await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: /Expected pay: base or total/ }),
+      screen.getByRole('combobox', { name: new RegExp(`${subject}: base or total`) }),
       'total',
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Save expected pay' }));
+    const save = screen.getByRole('button', { name: 'Save expected salary in detail' });
+    await userEvent.click(save);
     expect(screen.getByText('The highest amount is below the lowest.')).toBeInTheDocument();
 
-    const highest = screen.getByRole('spinbutton', { name: /Expected pay: highest amount/ });
     await userEvent.clear(highest);
     await userEvent.type(highest, '2400000');
-    await userEvent.click(screen.getByRole('button', { name: 'Save expected pay' }));
+    await userEvent.click(save);
 
     await waitFor(() => expect(puts('/v1/answers')).toHaveLength(1));
     expect(puts('/v1/answers')[0]).toMatchObject({
@@ -488,19 +715,19 @@ describe('Preferences: experience, pay and availability', () => {
         allowPeriodConversion: false,
       },
     });
-    expect(await screen.findByRole('heading', { name: `Expected pay for ${IN}` })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: `${subject} for ${IN}` })).toBeInTheDocument();
   });
 
-  it('current pay is optional and can be withheld', async () => {
+  it('current salary is optional and can be withheld, then removed', async () => {
     renderInShell(<PreferencesScreen />);
     await ready();
-    await openTab('Experience and pay');
 
-    expect(screen.getByText('Optional, not answered')).toBeInTheDocument();
-    const how = screen.getByRole('group', { name: 'Current pay: how do you want to answer?' });
+    const card = screen.getByRole('region', { name: 'Current salary' });
+    expect(card).toHaveTextContent('Optional');
+    const how = within(card).getByRole('group', { name: 'Current salary: your answer' });
     await userEvent.click(within(how).getByRole('radio', { name: 'Prefer not to say' }));
-    expect(screen.queryByRole('spinbutton', { name: /Current pay: amount/ })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Save current pay' }));
+    expect(within(card).queryByRole('spinbutton', { name: /Current salary: amount/ })).toBeNull();
+    await userEvent.click(within(card).getByRole('button', { name: 'Save current salary' }));
 
     await waitFor(() => expect(puts('/v1/answers')).toHaveLength(1));
     expect(puts('/v1/answers')[0]).toEqual({
@@ -513,16 +740,14 @@ describe('Preferences: experience, pay and availability', () => {
     });
     expect(await screen.findByText('Saved: prefer not to say')).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Remove saved current pay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove saved current salary' }));
     await waitFor(() => expect(api.to(`/v1/answers/${ANSWER_IDS[0]}`)).toHaveLength(1));
     expect(api.to(`/v1/answers/${ANSWER_IDS[0]}`)[0]?.method).toBe('DELETE');
-    expect(await screen.findByText('Optional, not answered')).toBeInTheDocument();
   });
 
   it('total experience takes the CV suggestion only when asked; skill experience is separate', async () => {
     renderInShell(<PreferencesScreen />);
     await ready();
-    await openTab('Experience and pay');
 
     const years = screen.getByRole('spinbutton', { name: 'Total experience: years' });
     expect(years).toHaveValue(null);
@@ -541,11 +766,12 @@ describe('Preferences: experience, pay and availability', () => {
       value: { months: 74 },
     });
 
-    await userEvent.selectOptions(
-      await screen.findByRole('combobox', { name: 'Skill to add experience for' }),
-      'fortinet',
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Skill' }), 'fortinet');
+    await userEvent.click(
+      within(screen.getByRole('region', { name: /Experience per skill/ })).getByRole('button', {
+        name: 'Add',
+      }),
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Add skill experience' }));
     await userEvent.type(screen.getByRole('spinbutton', { name: 'Fortinet experience: years' }), '2');
     await userEvent.type(screen.getByRole('spinbutton', { name: 'Fortinet experience: months' }), '6');
     await userEvent.click(screen.getByRole('button', { name: 'Save Fortinet experience' }));
@@ -557,41 +783,33 @@ describe('Preferences: experience, pay and availability', () => {
     });
   });
 
-  it('notice period in days and earliest start, with the server message when a save fails', async () => {
+  it('earliest start, with the server message when a save fails', async () => {
     renderInShell(<PreferencesScreen />);
     await ready();
-    await openTab('Experience and pay');
+    const card = screen.getByRole('region', { name: 'Earliest start' });
 
-    await userEvent.type(screen.getByRole('spinbutton', { name: /^Notice period/ }), '30');
-    await userEvent.click(screen.getByRole('button', { name: 'Save notice period' }));
-    await waitFor(() => expect(puts('/v1/answers')).toHaveLength(1));
-    expect(puts('/v1/answers')[0]).toMatchObject({ key: 'notice_period', scope: {}, value: { days: 30 } });
-
-    await userEvent.click(screen.getByRole('button', { name: 'Save earliest start' }));
-    expect(screen.getByText('Choose one of the two options.')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('radio', { name: 'As soon as my notice period ends' }));
+    await userEvent.click(within(card).getByRole('button', { name: 'Save earliest start' }));
+    expect(within(card).getByText('Choose one of the two options.')).toBeInTheDocument();
+    await userEvent.click(within(card).getByRole('radio', { name: 'When my notice period ends' }));
     backend.overrides.set('PUT /v1/answers', () =>
       apiError(400, 'validation_failed', 'The answer could not be stored. Check it and try again.'),
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Save earliest start' }));
-    const card = screen.getByRole('region', { name: 'Earliest start' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Save earliest start' }));
     expect(await within(card).findByRole('alert')).toHaveTextContent(
       'The answer could not be stored. Check it and try again.',
     );
 
     backend.overrides.clear();
-    await userEvent.click(screen.getByRole('button', { name: 'Save earliest start' }));
-    await waitFor(() => expect(puts('/v1/answers')).toHaveLength(3));
-    expect(puts('/v1/answers')[2]).toMatchObject({
+    await userEvent.click(within(card).getByRole('button', { name: 'Save earliest start' }));
+    await waitFor(() => expect(puts('/v1/answers')).toHaveLength(2));
+    expect(puts('/v1/answers')[1]).toMatchObject({
       key: 'earliest_start',
       state: 'answered',
       value: { afterNoticePeriod: true },
     });
   });
-});
 
-describe('Preferences: work rights and search rules', () => {
-  it('work authorization and sponsorship are asked per target country with five states', async () => {
+  it('work permits in detail: five states per country, with an optional note', async () => {
     withPreferences({
       locations: [
         { city: 'Dubai', country: 'AE' },
@@ -600,7 +818,6 @@ describe('Preferences: work rights and search rules', () => {
     });
     renderInShell(<PreferencesScreen />);
     await ready();
-    await openTab('Work rights');
 
     const authorization = screen.getByRole('group', { name: `Are you authorized to work in ${AE}?` });
     expect(
@@ -612,10 +829,10 @@ describe('Preferences: work rights and search rules', () => {
 
     await userEvent.click(within(authorization).getByRole('radio', { name: 'Yes' }));
     await userEvent.type(
-      screen.getByRole('textbox', { name: `Work authorization details for ${AE} (optional)` }),
+      screen.getByRole('textbox', { name: `Details for ${AE} (optional)` }),
       'Employment visa',
     );
-    await userEvent.click(screen.getByRole('button', { name: `Save work authorization for ${AE}` }));
+    await userEvent.click(screen.getByRole('button', { name: `Save right to work in ${AE}` }));
     await waitFor(() => expect(puts('/v1/answers')).toHaveLength(1));
     expect(puts('/v1/answers')[0]).toEqual({
       key: 'work_authorization',
@@ -626,11 +843,9 @@ describe('Preferences: work rights and search rules', () => {
       expiresAt: null,
     });
 
-    const sponsorship = screen.getByRole('group', {
-      name: `Would you need visa sponsorship to work in ${IN}?`,
-    });
+    const sponsorship = screen.getByRole('group', { name: `Do you need a visa sponsor to work in ${IN}?` });
     await userEvent.click(within(sponsorship).getByRole('radio', { name: 'Prefer not to say' }));
-    await userEvent.click(screen.getByRole('button', { name: `Save sponsorship need for ${IN}` }));
+    await userEvent.click(screen.getByRole('button', { name: `Save visa sponsor need for ${IN}` }));
     await waitFor(() => expect(puts('/v1/answers')).toHaveLength(2));
     expect(puts('/v1/answers')[1]).toMatchObject({
       key: 'sponsorship_required',
@@ -640,33 +855,36 @@ describe('Preferences: work rights and search rules', () => {
     });
   });
 
-  it('ranking weights must add up to 100 before preferences can be saved', async () => {
+  it('"What matters most" must add up to 100 before anything is saved; rules and limits save with it', async () => {
+    backend.status = { complete: true, items: [] };
     renderInShell(<PreferencesScreen />);
     await ready();
-    await openTab('Search rules');
 
     expect(screen.getByText('Total: 100 of 100.')).toBeInTheDocument();
-    const skills = screen.getByRole('spinbutton', { name: 'Skills weight' });
+    const skills = screen.getByRole('spinbutton', { name: 'Skills' });
     await userEvent.clear(skills);
     await userEvent.type(skills, '50');
     expect(screen.getByText(/Total: 115 of 100/)).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Save preferences' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Ranking weights must add up to 100. They add up to 115 now.',
+    await userEvent.click(finishButton());
+    const banner = await screen.findByText('Please fix this first');
+    expect(banner.closest('[role="alert"], .jaa-banner')).toHaveTextContent(
+      '"What matters most" must add up to 100. Now it is 115.',
     );
     expect(puts('/v1/preferences')).toHaveLength(0);
+    expect(api.to('/v1/questionnaire/complete')).toHaveLength(0);
+    expect(screen.getByText('More options').closest('details')).toHaveAttribute('open');
 
-    const title = screen.getByRole('spinbutton', { name: 'Job title weight' });
+    const title = screen.getByRole('spinbutton', { name: 'Job title' });
     await userEvent.clear(title);
     await userEvent.type(title, '10');
-    await userEvent.click(screen.getByRole('radio', { name: 'Easy / on-site applications only' }));
-    await userEvent.click(screen.getByRole('checkbox', { name: 'My expected pay is a minimum' }));
-    await userEvent.type(screen.getByRole('textbox', { name: 'Companies to exclude' }), 'Initech{Enter}');
-    const perRun = screen.getByRole('spinbutton', { name: 'Applications per run' });
+    await userEvent.click(screen.getByRole('radio', { name: /Only easy jobs/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /My expected salary is the minimum/ }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Companies to hide' }), 'Initech{Enter}');
+    const perRun = screen.getByRole('spinbutton', { name: 'Most in one go' });
     await userEvent.clear(perRun);
     await userEvent.type(perRun, '3');
-    await userEvent.click(screen.getByRole('button', { name: 'Save preferences' }));
+    await userEvent.click(finishButton());
 
     await waitFor(() => expect(puts('/v1/preferences')).toHaveLength(1));
     expect(puts('/v1/preferences')[0]).toMatchObject({
@@ -679,68 +897,32 @@ describe('Preferences: work rights and search rules', () => {
     });
   });
 
-  it('auto-apply caps outside the allowed range block the save', async () => {
+  it('sending limits outside the allowed range block the save', async () => {
     renderInShell(<PreferencesScreen />);
     await ready();
-    await openTab('Search rules');
 
-    const perDay = screen.getByRole('spinbutton', { name: 'Applications per day' });
+    const perDay = screen.getByRole('spinbutton', { name: 'Most per day' });
     await userEvent.clear(perDay);
     await userEvent.type(perDay, '500');
-    await userEvent.click(screen.getByRole('button', { name: 'Save preferences' }));
+    await userEvent.click(finishButton());
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Applications per day must be a whole number from 1 to 200.',
-    );
+    expect(
+      await screen.findByText('"Most per day" must be a whole number from 1 to 200.'),
+    ).toBeInTheDocument();
     expect(puts('/v1/preferences')).toHaveLength(0);
   });
-});
 
-describe('Preferences: completing the questionnaire', () => {
-  beforeEach(() => {
-    backend.status = {
-      complete: true,
-      items: [{ id: 'target_titles', required: true, satisfied: true, state: 'answered' }],
-    };
-  });
-
-  it('completes through its route and reloads the onboarding state', async () => {
-    const { shell } = renderInShell(<PreferencesScreen />);
-    await ready();
-
-    expect(await screen.findByText('Nothing is missing')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Complete questionnaire' }));
-
-    await waitFor(() => expect(api.to('/v1/questionnaire/complete')).toHaveLength(1));
-    expect(api.to('/v1/questionnaire/complete')[0]?.method).toBe('POST');
-    await waitFor(() => expect(shell.refreshMe).toHaveBeenCalled());
-  });
-
-  it('shows the server message when something is still missing', async () => {
-    backend.overrides.set('POST /v1/questionnaire/complete', () =>
-      apiError(409, 'onboarding_incomplete', 'Expected pay is still missing.'),
-    );
+  it('the CV title setting saves with the job wishes', async () => {
+    backend.status = { complete: true, items: [] };
     renderInShell(<PreferencesScreen />);
     await ready();
-    await screen.findByText('Nothing is missing');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Complete questionnaire' }));
-
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('The questionnaire is not complete yet');
-    expect(alert).toHaveTextContent('Expected pay is still missing.');
-  });
-
-  it('once complete, offers the next step instead', async () => {
-    const { shell } = renderInShell(<PreferencesScreen />, {
-      me: makeMe({ hasApprovedProfile: true, questionnaireComplete: true, complete: true }),
-    });
-    await ready();
-
-    expect(screen.getByText('Questionnaire complete')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Complete questionnaire' })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Go to Find Jobs' }));
-    expect(shell.navigate).toHaveBeenCalledWith('find-jobs');
+    const checkbox = screen.getByRole('checkbox', { name: 'Use the job titles from my CV when I list none' });
+    expect(checkbox).toBeChecked();
+    await userEvent.click(checkbox);
+    await userEvent.click(finishButton());
+    await waitFor(() => expect(puts('/v1/preferences')).toHaveLength(1));
+    expect(puts('/v1/preferences')[0]).toMatchObject({ data: { useSuggestedTitles: false } });
   });
 });
 
@@ -784,28 +966,39 @@ describe('questionnaire helpers', () => {
     });
   });
 
-  it('parses durations and words saved answers', () => {
+  it('parses durations, words saved answers and names open items in plain words', () => {
     expect(parseDuration({ years: '6', months: '' })).toEqual({ months: 72 });
     expect(parseDuration({ years: '', months: '12' })).toHaveProperty('error');
     expect(parseDuration({ years: '2.5', months: '' })).toHaveProperty('error');
     expect(expiresAtFromDate('2027-01-31')).toBe('2027-01-31T23:59:59.000Z');
     expect(expiresAtFromDate('soon')).toBeNull();
     expect(questionnaireItemText('sponsorship_required:IN')).toEqual({
-      label: `Sponsorship need for ${IN}`,
-      tab: 'rights',
+      label: `Visa needs for ${IN}`,
+      section: 'rights',
+    });
+    expect(questionnaireItemText('earliest_start')).toEqual({
+      label: 'When you can start',
+      section: 'more-start',
     });
     expect(
-      describeAnswer({
-        id: ANSWER_IDS[0]!,
-        key: 'experience.skill',
-        scope: { skillId: 'fortinet' },
-        state: 'answered',
-        value: { months: 30 },
-        source: 'user',
-        reusePermission: 'always',
-        approvedAt: '2026-12-06T10:00:00.000Z',
-        expiresAt: null,
-      }),
+      describeAnswer(
+        answer({ key: 'experience.skill', scope: { skillId: 'fortinet' }, value: { months: 30 } } as never),
+      ),
     ).toBe('2 years 6 months (30 months)');
+  });
+
+  it('reads the quick right-to-work choice back from the two saved answers', () => {
+    const auth = (value: unknown, state = 'answered'): AnswerRecord =>
+      answer({ key: 'work_authorization', scope: { country: 'AE' }, state, value } as never);
+    const sponsor = (value: unknown, state = 'answered'): AnswerRecord =>
+      answer({ key: 'sponsorship_required', scope: { country: 'AE' }, state, value } as never, 1);
+    expect(rightsChoiceOf(auth({ answer: 'yes', detail: null }), sponsor({ answer: 'no' }))).toBe('yes');
+    expect(rightsChoiceOf(auth({ answer: 'no', detail: null }), sponsor({ answer: 'yes' }))).toBe('visa');
+    expect(rightsChoiceOf(auth(null, 'unknown'), sponsor(null, 'unknown'))).toBe('unsure');
+    // Anything else was answered in detail and is not shown as a quick choice.
+    expect(
+      rightsChoiceOf(auth({ answer: 'conditional', detail: 'x' }), sponsor({ answer: 'no' })),
+    ).toBeNull();
+    expect(rightsChoiceOf(null, null)).toBeNull();
   });
 });

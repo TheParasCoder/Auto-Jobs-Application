@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react';
+import { Icon } from '../../components';
 
 export interface DisclosureProps {
   /** Text of the toggle button. Keep it the same in both states: the state is exposed by aria-expanded. */
@@ -34,11 +35,13 @@ export function Disclosure({
         disabled={disabled}
         onClick={() => onToggle(!open)}
       >
-        <span className="jaa-rq-disclosure__marker" aria-hidden="true">
-          {open ? '▾' : '▸'}
-        </span>
         {label}
         {context === undefined ? null : <span className="jaa-visually-hidden">: {context}</span>}
+        <Icon
+          name="chevron"
+          size={16}
+          className={`jaa-rq-disclosure__chevron${open ? ' jaa-rq-disclosure__chevron--open' : ''}`}
+        />
       </button>
       {open ? (
         <div

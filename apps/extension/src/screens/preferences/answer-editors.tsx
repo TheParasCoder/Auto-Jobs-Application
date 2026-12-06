@@ -41,7 +41,7 @@ function StateChoice({
 }): ReactNode {
   return (
     <RadioGroup
-      legend={`${subject}: how do you want to answer?`}
+      legend={`${subject}: your answer`}
       value={value}
       options={STATE_OPTIONS}
       onChange={onChange}
@@ -134,10 +134,7 @@ export function TotalExperienceCard({
       disabled={disabled}
       buildInput={buildInput}
     >
-      <p className="jaa-hint">
-        Your confirmed total is the only experience figure used for matching and forms. It never answers a
-        question about one specific skill.
-      </p>
+      <p className="jaa-hint">Used for matching and for forms that ask about your experience.</p>
       <StateChoice subject="Total experience" value={state} onChange={setState} disabled={disabled} />
       {state === 'answered' ? (
         <>
@@ -226,11 +223,8 @@ export function SkillExperienceSection({
 
   return (
     <section className="jaa-stack jaa-stack--tight" aria-labelledby="jaa-pf-skill-experience">
-      <h3 id="jaa-pf-skill-experience">Experience per skill (optional)</h3>
-      <p className="jaa-hint">
-        A form that asks &quot;years of experience with X&quot; is only answered from the figure you save for
-        X here. Your total experience is never used instead.
-      </p>
+      <h4 id="jaa-pf-skill-experience">Experience per skill (optional)</h4>
+      <p className="jaa-hint">For forms that ask &quot;years with X&quot;. We never guess this.</p>
       {shownIds.map((skillId) => (
         <SkillExperienceCard
           key={skillId}
@@ -240,13 +234,13 @@ export function SkillExperienceSection({
         />
       ))}
       {skills.length === 0 ? (
-        <p className="jaa-hint">Skills appear here once your profile lists them (Review CV).</p>
+        <p className="jaa-hint">Your skills from step 2 show up here.</p>
       ) : available.length === 0 ? (
-        <p className="jaa-hint">Every skill of your profile is listed above.</p>
+        <p className="jaa-hint">All your skills are listed above.</p>
       ) : (
         <div className="jaa-pf-add">
           <Select
-            label="Skill to add experience for"
+            label="Skill"
             value={choice}
             onValueChange={setChoice}
             options={available.map((skill) => ({ value: skill.skillId, label: skill.label }))}
@@ -261,7 +255,7 @@ export function SkillExperienceSection({
               setChoice('');
             }}
           >
-            Add skill experience
+            Add
           </Button>
         </div>
       )}
@@ -354,17 +348,17 @@ export function CompensationSection({
 
   return (
     <section className="jaa-stack jaa-stack--tight" aria-labelledby={headingId}>
-      <h3 id={headingId}>
+      <h4 id={headingId}>
         {title}
         {optional ? ' (optional)' : ''}
-      </h3>
+      </h4>
       <p className="jaa-hint">{description}</p>
       <Select
         label={`${title} applies to`}
         value={country}
         onValueChange={setCountry}
-        options={[{ value: '', label: 'Every country (no specific market)' }, ...countryOptions()]}
-        hint="Amounts are stored per market and never converted between currencies."
+        options={[{ value: '', label: 'Every country' }, ...countryOptions()]}
+        hint="We never convert between currencies."
         disabled={disabled}
       />
       <CompensationEditor
@@ -379,7 +373,7 @@ export function CompensationSection({
       />
       {others.length === 0 ? null : (
         <div>
-          <p className="jaa-hint">Also saved (choose the market above to change one):</p>
+          <p className="jaa-hint">Also saved (pick the country above to change it):</p>
           <ul className="jaa-pf-list">
             {others.map((other) => (
               <li key={other.id}>
@@ -451,7 +445,7 @@ type StartMode = 'date' | 'after_notice';
 
 const START_OPTIONS = [
   { value: 'date' as const, label: 'On a specific date' },
-  { value: 'after_notice' as const, label: 'As soon as my notice period ends' },
+  { value: 'after_notice' as const, label: 'When my notice period ends' },
 ];
 
 export function EarliestStartCard({
@@ -557,7 +551,7 @@ export function RelocationCard({
     }
     const text = conditions.trim();
     if (choice === 'conditional' && text === '') {
-      setError({ conditions: 'Say what it depends on, so you can check it for each job.' });
+      setError({ conditions: 'Say what it depends on.' });
       return null;
     }
     setError({});
@@ -572,35 +566,35 @@ export function RelocationCard({
 
   return (
     <AnswerCard
-      title={`Relocation to ${place}`}
-      subject={`relocation to ${place}`}
+      title={`Moving to ${place}`}
+      subject={`moving to ${place}`}
       record={record}
       disabled={disabled}
       buildInput={buildInput}
     >
       <FiveStateChoice
-        legend={`Would you relocate to ${place}?`}
+        legend={`Would you move to ${place}?`}
         value={choice}
         onChange={setChoice}
         error={error.choice}
         hint={
           destination.city === null
-            ? 'A yes for the country does not approve a specific city: add the city as its own destination.'
+            ? 'This is for the whole country. Add a city as its own place.'
             : undefined
         }
         disabled={disabled}
       />
       {choice === 'yes' || choice === 'conditional' ? (
         <Field
-          label={`Conditions for relocating to ${place}`}
+          label={`What it depends on (${place})`}
           value={conditions}
           onValueChange={setConditions}
           multiline
           maxLength={500}
           hint={
             choice === 'conditional'
-              ? 'Required for "It depends". You decide for each job whether the condition is met.'
-              : 'Optional, for example "with relocation support".'
+              ? 'Needed for "It depends". You check it for each job.'
+              : 'Optional, like "with moving help".'
           }
           error={error.conditions}
           required={choice === 'conditional'}
@@ -642,8 +636,8 @@ export function WorkAuthorizationCard({
 
   return (
     <AnswerCard
-      title={`Work authorization: ${name}`}
-      subject={`work authorization for ${name}`}
+      title={`Allowed to work in ${name}`}
+      subject={`right to work in ${name}`}
       record={record}
       disabled={disabled}
       buildInput={buildInput}
@@ -657,11 +651,11 @@ export function WorkAuthorizationCard({
       />
       {choice === 'yes' || choice === 'no' || choice === 'conditional' ? (
         <Field
-          label={`Work authorization details for ${name} (optional)`}
+          label={`Details for ${name} (optional)`}
           value={detail}
           onValueChange={setDetail}
           maxLength={500}
-          hint="For example: citizen, permanent resident, or the visa you hold."
+          hint="For example: citizen, resident, or your visa type."
           disabled={disabled}
         />
       ) : null}
@@ -696,14 +690,14 @@ export function SponsorshipCard({
 
   return (
     <AnswerCard
-      title={`Sponsorship: ${name}`}
-      subject={`sponsorship need for ${name}`}
+      title={`Visa sponsor for ${name}`}
+      subject={`visa sponsor need for ${name}`}
       record={record}
       disabled={disabled}
       buildInput={buildInput}
     >
       <FiveStateChoice
-        legend={`Would you need visa sponsorship to work in ${name}?`}
+        legend={`Do you need a visa sponsor to work in ${name}?`}
         value={choice}
         onChange={setChoice}
         error={error}

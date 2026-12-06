@@ -81,12 +81,6 @@ export const isSearchRun = (value: unknown): boolean =>
 export const isSearchLatest = (value: unknown): boolean =>
   isRecord(value) && 'run' in value && (value['run'] === null || isSearchRun(value['run']));
 
-export const isCounters = (value: unknown): boolean =>
-  isRecord(value) &&
-  isRecord(value['applications']) &&
-  'search' in value &&
-  (value['search'] === null || isRecord(value['search']));
-
 export const isResultsPage = (value: unknown): boolean =>
   isRecord(value) &&
   isRecordArray(value['items']) &&

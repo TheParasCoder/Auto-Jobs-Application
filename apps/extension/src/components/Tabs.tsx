@@ -1,4 +1,5 @@
 import type { KeyboardEvent, ReactNode } from 'react';
+import { Icon, type IconName } from './Icon';
 
 export interface TabItem<Id extends string = string> {
   id: Id;
@@ -8,6 +9,8 @@ export interface TabItem<Id extends string = string> {
   disabled?: boolean;
   /** Why the tab is disabled: the tab's accessible description, and its tooltip. */
   disabledReason?: string;
+  /** Decorative icon; the label still names the tab. Shown above the label in the `nav` variant. */
+  icon?: IconName;
 }
 
 export interface TabsProps<Id extends string = string> {
@@ -18,6 +21,11 @@ export interface TabsProps<Id extends string = string> {
   onChange: (id: Id) => void;
   /** Prefix shared with the TabPanel(s): tab ids are `${idPrefix}-tab-${id}`. */
   idPrefix: string;
+  /**
+   * line (default): underlined tabs inside a screen. segmented: a pill switch for two or three
+   * views of one screen. nav: the app's bottom bar, icon above label.
+   */
+  variant?: 'line' | 'segmented' | 'nav';
 }
 
 export const tabElementId = (idPrefix: string, id: string): string => `${idPrefix}-tab-${id}`;
@@ -34,6 +42,7 @@ export function Tabs<Id extends string = string>({
   activeId,
   onChange,
   idPrefix,
+  variant = 'line',
 }: TabsProps<Id>): ReactNode {
   const select = (id: Id): void => {
     onChange(id);
@@ -66,7 +75,12 @@ export function Tabs<Id extends string = string>({
 
   return (
     <>
-      <div className="jaa-tabs" role="tablist" aria-label={label} aria-orientation="horizontal">
+      <div
+        className={`jaa-tabs jaa-tabs--${variant}`}
+        role="tablist"
+        aria-label={label}
+        aria-orientation="horizontal"
+      >
         {tabs.map((tab) => {
           const selected = tab.id === activeId;
           const tabbable = tab.id === tabStopId;
@@ -89,7 +103,10 @@ export function Tabs<Id extends string = string>({
                 if (tab.disabled !== true) select(tab.id);
               }}
             >
-              {tab.label}
+              {tab.icon === undefined ? null : (
+                <Icon name={tab.icon} size={variant === 'nav' ? 22 : 18} className="jaa-tab__icon" />
+              )}
+              <span className="jaa-tab__label">{tab.label}</span>
               {tab.badge === undefined ? null : <span className="jaa-tab__badge">{tab.badge}</span>}
             </button>
           );

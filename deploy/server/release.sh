@@ -176,6 +176,22 @@ sync_caddyfile() {
   fi
 }
 
+# The website (deploy/site) is served by caddy from a fixed, bind-mounted directory. The directory itself
+# must stay the same (a bind mount keeps pointing at a replaced directory's old inode), so its CONTENT is
+# updated in place: new and changed files are copied over, files the release no longer has are removed.
+# Caddy reads the files on every request: no restart. The download directory is only created here; its
+# content comes from publish-extension.sh. A release without deploy/site leaves the website as it is.
+sync_site() {
+  local src="$RELEASE_DIR/site" target="$JAA_ROOT/caddy/site" file
+  mkdir -p "$target" "$JAA_ROOT/downloads"
+  if [ ! -d "$src" ]; then return 0; fi
+  cp -R "$src/." "$target/" || return 1
+  while IFS= read -r file; do
+    if [ ! -e "$src/$file" ]; then rm -f "$target/$file"; fi
+  done < <(cd "$target" && find . -type f)
+  chmod -R a+rX "$target" || true
+}
+
 # Healthy means: /readyz answers 200 AND reports this commit, so a stale container cannot pass.
 wait_healthy() {
   local tries="$JAA_HEALTH_TIMEOUT" body="" i
@@ -224,6 +240,8 @@ switch_to_release() {
   local caddy_before caddy_after
   caddy_before="$(compose ps -q caddy 2>/dev/null | head -n 1)" || true
   sync_caddyfile
+  # A website that could not be copied must not stop the release: caddy keeps serving the previous copy.
+  sync_site || log "WARN the website files could not be copied to $JAA_ROOT/caddy/site"
   compose up -d --remove-orphans --no-build || return 1
   if [ "$APP_ENV" != "staging" ]; then
     # A service of a disabled profile is not an orphan: remove the staging-only container explicitly.

@@ -16,7 +16,9 @@
     "dev": "vite build --watch --mode local-test",
     "icons": "tsx scripts/generate-icons.ts",
     "extension-key": "tsx scripts/extension-key.ts",
-    "build:self-hosted": "tsx scripts/build.ts production --release --self-hosted"
+    "build:self-hosted": "tsx scripts/build.ts production --release --self-hosted",
+    "ui-preview": "vite --config preview/vite.config.ts",
+    "screenshots": "tsx scripts/screenshot.ts"
   },
   "dependencies": {
     "react": "catalog:",

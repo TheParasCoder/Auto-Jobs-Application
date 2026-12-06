@@ -25,7 +25,7 @@ function confidenceWord(confidence: number): string {
 
 export function EvidenceList({
   items,
-  label = 'Evidence',
+  label = 'Where we found it',
   emptyText = 'No supporting text was found.',
 }: EvidenceListProps): ReactNode {
   if (items.length === 0) return <p className="jaa-hint">{emptyText}</p>;

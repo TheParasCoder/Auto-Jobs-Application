@@ -163,12 +163,7 @@ export function AnswerEditor({
   };
 
   if (kind === 'file') {
-    return (
-      <p className="jaa-hint">
-        This asks for a file. Choose the CV under “CV for this application”, then upload it yourself on the
-        application page.
-      </p>
-    );
+    return <p className="jaa-hint">This asks for a file. Upload your CV yourself on the job page.</p>;
   }
 
   let control: ReactNode;
@@ -266,10 +261,16 @@ export function AnswerEditor({
     <form className="jaa-stack jaa-stack--tight" noValidate onSubmit={submit}>
       {suggestion === null ? null : (
         <div className="jaa-rq-suggestion">
-          <p className="jaa-hint">Suggestion from your saved details (not sent unless you save it):</p>
+          <p className="jaa-hint">Our suggestion (only used if you save it):</p>
           <p className="jaa-rq-pre">{suggestion}</p>
           {suggested === null ? null : (
-            <Button size="sm" disabled={disabled} onClick={() => update(suggested)}>
+            <Button
+              size="sm"
+              variant="soft"
+              icon="sparkle"
+              disabled={disabled}
+              onClick={() => update(suggested)}
+            >
               Use this suggestion <span className="jaa-visually-hidden">for {question.label}</span>
             </Button>
           )}
@@ -277,7 +278,7 @@ export function AnswerEditor({
       )}
       {control}
       {(kind === 'boolean' || kind === 'multi' || kind === 'single') && unit !== null ? (
-        <p className="jaa-hint">Unit asked for: {unit}</p>
+        <p className="jaa-hint">Asked in: {unit}</p>
       ) : null}
       {allowReuse ? (
         <>
@@ -291,11 +292,11 @@ export function AnswerEditor({
             checked={reuse}
             disabled={disabled}
             onCheckedChange={setReuse}
-            hint="Without this, the answer is used for this application only."
+            hint="Otherwise we use it for this job only."
           />
           {reuse ? (
             <Select
-              label={`When may the saved answer be reused? (${question.label})`}
+              label={`When may we use it again? (${question.label})`}
               value={permission}
               onValueChange={(value) => setPermission(value === 'always' ? 'always' : 'ask_each_time')}
               options={[
@@ -307,21 +308,19 @@ export function AnswerEditor({
           ) : null}
         </>
       ) : (
-        <p className="jaa-hint">
-          This answer is used for this application only. Sensitive answers are never saved for reuse.
-        </p>
+        <p className="jaa-hint">Personal answers are used for this job only. We never save them.</p>
       )}
       {error === undefined ? null : (
-        <Banner tone="danger" title="The answer was not saved">
+        <Banner tone="danger" title="Your answer was not saved">
           {errorMessage(error)}
         </Banner>
       )}
       <div className="jaa-row">
-        <Button type="submit" variant="primary" size="sm" busy={pending} disabled={disabled}>
+        <Button type="submit" variant="primary" icon="check" busy={pending} disabled={disabled}>
           Save answer <span className="jaa-visually-hidden">to {question.label}</span>
         </Button>
         {onCancel === undefined ? null : (
-          <Button size="sm" onClick={onCancel} disabled={pending}>
+          <Button variant="ghost" onClick={onCancel} disabled={pending}>
             Cancel
           </Button>
         )}

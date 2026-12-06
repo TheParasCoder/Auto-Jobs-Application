@@ -67,6 +67,10 @@ services:
     volumes:
       # release.sh copies the release's Caddyfile here, so the mount path does not change between releases.
       - ${JAA_ROOT:-/opt/jaa}/caddy/etc:/etc/caddy:ro
+      # The public website: release.sh copies the release's deploy/site here (in place, same directory).
+      - ${JAA_ROOT:-/opt/jaa}/caddy/site:/srv/site:ro
+      # The extension download, written by deploy/server/publish-extension.sh.
+      - ${JAA_ROOT:-/opt/jaa}/downloads:/srv/downloads:ro
       # Certificates and the ACME account: must persist, or every restart requests a new certificate.
       - ${JAA_ROOT:-/opt/jaa}/caddy/data:/data
       - ${JAA_ROOT:-/opt/jaa}/caddy/config:/config
@@ -133,7 +137,7 @@ services:
 
   # One-off operator commands from the same image. Never started by `up`:
   #   docker compose ... run --rm -T cli migrate        (release.sh, before every switch)
-  #   sudo /opt/jaa/bin/jaa-compose run --rm cli seed | boards:sync | grants:list | kill-switch:on ...
+  #   sudo /opt/jaa/bin/jaa-compose run --rm cli seed | boards:sync | grants:list | kill-switch:set ...
   cli:
     <<: *app
     profiles:

@@ -1,0 +1,54 @@
+/* The setup wizard frame: the step head under the progress bar. Shell tokens only. */
+.jaa-setup__step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-4);
+}
+
+.jaa-setup__head {
+  display: flex;
+  align-items: center;
+  gap: var(--jaa-space-3);
+}
+
+.jaa-setup__badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: var(--jaa-radius);
+  box-shadow: var(--jaa-shadow-sm);
+}
+
+.jaa-setup__badge--upload {
+  background: var(--jaa-tile-violet-bg);
+  color: var(--jaa-tile-violet-icon);
+}
+
+.jaa-setup__badge--check {
+  background: var(--jaa-tile-teal-bg);
+  color: var(--jaa-tile-teal-icon);
+}
+
+.jaa-setup__badge--wishes {
+  background: var(--jaa-tile-amber-bg);
+  color: var(--jaa-tile-amber-icon);
+}
+
+.jaa-setup__title {
+  margin: 0;
+  font-size: var(--jaa-text-xl);
+  line-height: 1.25;
+}
+
+.jaa-setup__intro {
+  margin: 2px 0 0;
+  color: var(--jaa-text-muted);
+}
+
+/* A select directly in a field must not take the 10rem flex basis of .jaa-input as its height. */
+.jaa-setup .jaa-field > .jaa-input {
+  flex: none;
+}

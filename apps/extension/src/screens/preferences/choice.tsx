@@ -186,12 +186,12 @@ export function ReuseControls({ subject, value, onChange, disabled = false }: Re
   return (
     <div className="jaa-pf-reuse">
       <Select
-        label={`Reuse of ${subject}`}
+        label={`When to use your ${subject}`}
         value={value.reusePermission}
         onValueChange={(next) => onChange({ ...value, reusePermission: next as ReusePermission })}
         options={REUSE_OPTIONS}
         disabled={disabled}
-        hint="Legal declarations and attestations are always confirmed per application, whatever you choose."
+        hint="Legal statements are always checked by you for each application."
       />
       <Field
         label={`${subject}: expires on (optional)`}
@@ -199,7 +199,7 @@ export function ReuseControls({ subject, value, onChange, disabled = false }: Re
         value={value.expiresOn}
         onValueChange={(expiresOn) => onChange({ ...value, expiresOn })}
         disabled={disabled}
-        hint="After this date the answer is no longer used and you are asked again."
+        hint="After this date we ask you again."
       />
     </div>
   );

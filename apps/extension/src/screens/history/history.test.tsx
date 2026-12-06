@@ -73,8 +73,8 @@ describe('History screen', () => {
     expect(within(list).getAllByRole('heading', { level: 3 })).toHaveLength(3);
 
     for (const [title, status] of [
-      ['Backend Engineer', 'Confirmed submitted'],
-      ['Platform Engineer', 'Submitted manually (your report)'],
+      ['Backend Engineer', 'Confirmed by employer'],
+      ['Platform Engineer', 'Sent by you'],
       ['Data Engineer', 'Skipped'],
     ] as const) {
       const badges = item(title).querySelectorAll('.jaa-badge');
@@ -94,12 +94,13 @@ describe('History screen', () => {
     const sent = item('Backend Engineer');
     const reported = item('Platform Engineer');
 
-    expect(sent).toHaveTextContent('Confirmed by the employer’s system');
-    expect(sent).toHaveTextContent('A receipt is stored.');
-    expect(sent).not.toHaveTextContent('your report');
-    expect(reported).toHaveTextContent('Submitted manually (your report)');
+    expect(sent).toHaveTextContent('The employer confirmed it');
+    expect(sent).toHaveTextContent('A receipt is saved.');
+    expect(sent).not.toHaveTextContent('Sent by you');
+    expect(reported).toHaveTextContent('Sent by you');
+    expect(reported).toHaveTextContent('You said you sent it');
     expect(reported).toHaveTextContent('Not confirmed by the employer.');
-    expect(reported).not.toHaveTextContent('Confirmed submitted');
+    expect(reported).not.toHaveTextContent('Confirmed by employer');
 
     expect(sent).toHaveClass('jaa-hist-item--confirmed');
     expect(sent).not.toHaveClass('jaa-hist-item--manual');
@@ -107,13 +108,15 @@ describe('History screen', () => {
     expect(reported).not.toHaveClass('jaa-hist-item--confirmed');
     // Different badge tone and glyph as well, so the difference does not rest on one cue.
     expect(sent.querySelectorAll('.jaa-badge--success')).toHaveLength(1);
-    expect(sent.querySelector('.jaa-badge--success')).toHaveTextContent('Confirmed submitted');
+    expect(sent.querySelector('.jaa-badge--success')).toHaveTextContent('Confirmed by employer');
     expect(reported.querySelector('.jaa-badge--success')).toBeNull();
 
     expect(
-      within(sent).getByRole('button', { name: 'Receipt and timeline: Backend Engineer' }),
+      within(sent).getByRole('button', { name: 'Receipt and what happened: Backend Engineer' }),
     ).toBeInTheDocument();
-    expect(within(reported).getByRole('button', { name: 'Timeline: Platform Engineer' })).toBeInTheDocument();
+    expect(
+      within(reported).getByRole('button', { name: 'What happened: Platform Engineer' }),
+    ).toBeInTheDocument();
     expect(item('Data Engineer')).not.toHaveClass('jaa-hist-item--confirmed', 'jaa-hist-item--manual');
   });
 
@@ -125,23 +128,21 @@ describe('History screen', () => {
       json(200, page(request.url.searchParams.get('bucket') === 'confirmed_submitted' ? [confirmed()] : [])),
     );
 
-    const filter = screen.getByRole('combobox', { name: 'Show' });
+    const filter = screen.getByRole('group', { name: 'Show' });
     expect(
       within(filter)
-        .getAllByRole('option')
-        .map((option) => option.textContent),
-    ).toEqual([
-      'All applications',
-      'Needs review',
-      'Ready',
-      'In progress',
-      'Confirmed submitted',
-      'Submitted manually (your report)',
-      'Saved, not prepared yet',
-      'Skipped',
-      'Failed',
-    ]);
-    await user.selectOptions(filter, 'Confirmed submitted');
+        .getAllByRole('button')
+        .map((chip) => chip.textContent),
+    ).toEqual(['Everything', 'Sent by you', 'Confirmed by employer', 'Skipped', 'Could not send']);
+    expect(within(filter).getByRole('button', { name: 'Everything' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await user.click(within(filter).getByRole('button', { name: 'Confirmed by employer' }));
+    expect(within(filter).getByRole('button', { name: 'Confirmed by employer' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
 
     await waitFor(() => expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1));
     expect(
@@ -150,17 +151,18 @@ describe('History screen', () => {
         .some((call) => call.url.searchParams.get('bucket') === 'confirmed_submitted'),
     ).toBe(true);
 
-    await user.selectOptions(filter, 'Skipped');
-    expect(
-      await screen.findByRole('heading', { name: 'No applications with this status' }),
-    ).toBeInTheDocument();
+    await user.click(within(filter).getByRole('button', { name: 'Skipped' }));
+    expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument();
     expect(
       backend
         .calls('GET', '/v1/applications')
         .some((call) => call.url.searchParams.get('status') === 'skipped'),
     ).toBe(true);
-    await user.click(screen.getByRole('button', { name: 'Show all applications' }));
-    expect(filter).toHaveValue('all');
+    await user.click(screen.getByRole('button', { name: 'Show everything' }));
+    expect(within(filter).getByRole('button', { name: 'Everything' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   it('maps filter values to list queries', () => {
@@ -192,7 +194,7 @@ describe('History screen', () => {
     await screen.findByRole('list', { name: 'Applications' });
     expect(backend.calls('GET', events)).toHaveLength(0);
 
-    const toggle = screen.getByRole('button', { name: 'Receipt and timeline: Backend Engineer' });
+    const toggle = screen.getByRole('button', { name: 'Receipt and what happened: Backend Engineer' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     toggle.focus();
     await user.keyboard(' ');
@@ -203,15 +205,13 @@ describe('History screen', () => {
       within(timeline)
         .getAllByRole('listitem')
         .map((entry) => entry.firstChild?.textContent),
-    ).toEqual(['Application prepared', 'Accepted by the employer', 'Receipt stored']);
-    expect(
-      within(timeline).getByText('Sending, awaiting confirmation → Confirmed submitted'),
-    ).toBeInTheDocument();
+    ).toEqual(['Application prepared', 'Accepted by the employer', 'Receipt saved']);
+    expect(within(timeline).getByText('Sending → Confirmed by employer')).toBeInTheDocument();
     expect(backend.calls('GET', events)[0]!.url.searchParams.get('after')).toBe('0');
 
     const receipt = await screen.findByLabelText('Receipt details');
     expect(receipt).toHaveTextContent('RCPT-2026-000123');
-    expect(receipt).toHaveTextContent('Found by a later check');
+    expect(receipt).toHaveTextContent('We checked again later');
     expect(receipt).toHaveTextContent('northwind');
     expect(await within(receipt).findByText('Greenhouse')).toBeInTheDocument();
 
@@ -228,7 +228,7 @@ describe('History screen', () => {
     renderInShell(<HistoryScreen />, { screen: 'history' });
     await screen.findByRole('list', { name: 'Applications' });
 
-    await user.click(screen.getByRole('button', { name: 'Timeline: Platform Engineer' }));
+    await user.click(screen.getByRole('button', { name: 'What happened: Platform Engineer' }));
 
     expect(await within(item('Platform Engineer')).findByRole('alert')).toHaveTextContent(
       'This application no longer exists.',
@@ -248,14 +248,14 @@ describe('History screen', () => {
     await screen.findByRole('list', { name: 'Applications' });
     expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(2);
 
-    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
 
     await waitFor(() => expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(3));
     const calls = backend.calls('GET', '/v1/applications');
     expect(calls.at(-1)!.url.searchParams.get('cursor')).toBe('cGFnZTI');
     expect(calls.at(-1)!.url.searchParams.get('limit')).toBe('25');
-    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
-    expect(screen.getByText('End of the list.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+    expect(screen.getByText('That is everything.')).toBeInTheDocument();
   });
 
   it('shows the empty and the error state', async () => {
@@ -263,7 +263,7 @@ describe('History screen', () => {
     backend.on('GET', '/v1/applications', page([]));
     const first = renderInShell(<HistoryScreen />, { screen: 'history' });
     expect(await screen.findByRole('heading', { name: 'No applications yet' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Go to Find Jobs' }));
+    await user.click(screen.getByRole('button', { name: 'Find jobs' }));
     expect(first.navigate).toHaveBeenCalledWith('find-jobs');
     first.unmount();
     clearQueryCache();
@@ -309,25 +309,25 @@ describe('History screen', () => {
     expect(await screen.findByText('This job can no longer be restored.')).toBeInTheDocument();
   });
 
-  it('hands an unfinished application over to the Review Queue', async () => {
+  it('hands an unfinished application over to the to-do list', async () => {
     const user = userEvent.setup();
     backend.on('GET', '/v1/applications', page([makeApplication(), confirmed()].slice(0, 1)));
     const view = renderInShell(<HistoryScreen />, { screen: 'history' });
     await screen.findByRole('list', { name: 'Applications' });
 
-    await user.click(screen.getByRole('button', { name: 'Open in Review Queue: Backend Engineer' }));
+    await user.click(screen.getByRole('button', { name: 'Continue: Backend Engineer' }));
 
     expect(peekQueueFocus()).toBe(IDS.app1);
     expect(view.navigate).toHaveBeenCalledWith('review-queue');
   });
 
-  it('does not offer the Review Queue for finished applications or before onboarding is complete', async () => {
+  it('does not offer Continue for finished applications or before onboarding is complete', async () => {
     backend.on('GET', '/v1/applications', page([makeApplication(), confirmed(), manual()]));
     const me = makeMe();
     me.onboarding = { ...me.onboarding, questionnaireComplete: false, complete: false };
     renderInShell(<HistoryScreen />, { screen: 'history', me });
     await screen.findByRole('list', { name: 'Applications' });
 
-    expect(screen.queryByRole('button', { name: /Open in Review Queue/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Continue/ })).toBeNull();
   });
 });

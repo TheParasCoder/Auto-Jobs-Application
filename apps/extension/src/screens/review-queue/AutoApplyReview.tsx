@@ -7,12 +7,16 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import type { AutoRun, AutoRunPreview, RankingSignal, RouteFilter } from '@jaa/contracts';
 import {
   Banner,
+  BigButton,
   Button,
+  Card,
   Checkbox,
+  Disclosure as MoreOptions,
   EmptyState,
   ErrorState,
   errorMessage,
   Field,
+  Icon,
   Skeleton,
 } from '../../components';
 import { api, newIdempotencyKey } from '../../lib/api-client';
@@ -22,16 +26,21 @@ import { queryKey, useApiMutation, useApiQuery } from '../../state/api';
 import { removeQueries, setQueryData, useQuery } from '../../state/query';
 import { useShell } from '../../state/shell';
 import { refreshApplicationViews } from './cache';
-import { codeText, compensationText, jobPlace, ROUTE_LABEL } from './labels';
+import { codeText, compensationText, jobPlace } from './labels';
 
 /** Prefix of the preview's cache keys. Every visit of the screen loads under its own key. */
 export const PREVIEW_KEY = 'autoRunPreview:all';
 let visits = 0;
 
 const ROUTE_FILTER_TEXT: Readonly<Record<RouteFilter, string>> = {
-  easy_onsite: 'Easy / on-site applications only',
-  all: 'All application types',
+  easy_onsite: 'Quick apply jobs only',
+  all: 'All jobs',
 };
+
+/** Said instead of an error when nothing can be sent automatically. */
+export const NOT_AVAILABLE_TEXT =
+  'Automatic sending is only for employers that allow it. Use Apply to all ready instead.';
+export const KILL_SWITCH_TEXT = 'Automatic sending is switched off for now. Use Apply to all ready instead.';
 
 const SIGNAL_LABEL: Readonly<Record<RankingSignal, string>> = {
   skills: 'Skills',
@@ -42,15 +51,43 @@ const SIGNAL_LABEL: Readonly<Record<RankingSignal, string>> = {
 };
 const SIGNALS = Object.keys(SIGNAL_LABEL) as RankingSignal[];
 
-function Part({ title, children }: { title: string; children: ReactNode }): ReactNode {
+function Part({
+  title,
+  children,
+  plain = false,
+}: {
+  title: string;
+  children: ReactNode;
+  /** Inside "More options": no card of its own. */
+  plain?: boolean;
+}): ReactNode {
   const id = useId();
   return (
-    <section className="jaa-card jaa-stack jaa-stack--tight" aria-labelledby={id}>
-      <h3 className="jaa-rq-section-title" id={id}>
+    <section
+      className={plain ? 'jaa-stack jaa-stack--tight' : 'jaa-card jaa-stack jaa-stack--tight'}
+      aria-labelledby={id}
+    >
+      <h3 className={plain ? 'jaa-rq-sub' : 'jaa-rq-section-title'} id={id}>
         {title}
       </h3>
       {children}
     </section>
+  );
+}
+
+/** The friendly "not for these jobs" card. Never an error: applying yourself always works. */
+export function NotAvailableCard({
+  text = NOT_AVAILABLE_TEXT,
+  action,
+}: {
+  text?: string;
+  action?: ReactNode;
+}): ReactNode {
+  return (
+    <Card tone="info" icon="info" title="Not available for these jobs" level={3} footer={action}>
+      <p>{text}</p>
+      <p>You always check the answers before anything is sent.</p>
+    </Card>
   );
 }
 
@@ -113,15 +150,14 @@ function ReviewForm({
 
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    if (!online || start.isPending || refreshing || stale) return;
+    if (!online || start.isPending || refreshing || stale || submissionsOff !== null) return;
     const run = parseCap(perRun, preview.caps.perRun);
     const day = parseCap(perDay, preview.caps.perDay);
     const next: Problems = {};
     if (!run.ok) next.perRun = run.message;
     if (!day.ok) next.perDay = day.message;
     if (selected.length === 0) next.jobs = 'Choose at least one job.';
-    if (!acknowledged)
-      next.ack = 'Tick the box to confirm you have read this. A run never starts without it.';
+    if (!acknowledged) next.ack = 'Tick the box first. Nothing is sent without it.';
     setProblems(next);
     if (!run.ok || !day.ok || selected.length === 0 || !acknowledged || cv === null) {
       if (!acknowledged && run.ok && day.ok && selected.length > 0) document.getElementById(ackId)?.focus();
@@ -141,51 +177,58 @@ function ReviewForm({
       if (!result.ok) return;
       setQueryData(queryKey('autoRunCurrent', {}), { run: result.data });
       refreshApplicationViews();
-      announce(`Auto Apply run started with ${result.data.items.length} applications.`);
+      announce(`Automatic sending started with ${result.data.items.length} applications.`);
       onStarted(result.data);
     });
   };
 
   const blocked =
     cv === null
-      ? 'No CV is selected, so a run cannot start.'
+      ? 'No CV is chosen, so sending cannot start.'
       : stale
-        ? 'These details could not be reloaded, so they may be out of date. Load them again before you start.'
-        : submissionsOff;
+        ? 'We could not refresh these details. Load them again before you start.'
+        : null;
+
+  if (preview.eligible.length === 0) {
+    return (
+      <div className="jaa-stack">
+        <NotAvailableCard
+          action={
+            <Button variant="soft" icon="arrow-left" onClick={onCancel}>
+              Back to my list
+            </Button>
+          }
+        />
+        <NotIncluded preview={preview} />
+      </div>
+    );
+  }
 
   return (
     <form className="jaa-stack" noValidate onSubmit={submit}>
-      <Part title={`Jobs in this run (${selected.length} of ${preview.eligible.length} selected)`}>
-        {preview.eligible.length === 0 ? (
-          <p className="jaa-rq-reason">No application is eligible for Auto Apply right now.</p>
-        ) : (
-          <ul className="jaa-rq-plain-list jaa-rq-plain-list--spaced">
-            {preview.eligible.map((item) => (
-              <li key={item.applicationId}>
-                <Checkbox
-                  label={`${item.job.title} at ${item.employer}`}
-                  checked={!excluded.includes(item.applicationId)}
-                  disabled={!online || start.isPending}
-                  onCheckedChange={(checked) => {
-                    setExcluded((current) =>
-                      checked
-                        ? current.filter((id) => id !== item.applicationId)
-                        : [...current, item.applicationId],
-                    );
-                    setProblems((current) => ({ ...current, jobs: undefined }));
-                  }}
-                  hint={[
-                    jobPlace(item.job),
-                    ROUTE_LABEL[item.job.route.type],
-                    compensationText(item.job.compensation),
-                  ]
-                    .filter((part) => part !== null)
-                    .join(' · ')}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
+      <Part title={`Jobs to send (${selected.length} of ${preview.eligible.length})`}>
+        <ul className="jaa-rq-plain-list jaa-rq-plain-list--spaced">
+          {preview.eligible.map((item) => (
+            <li key={item.applicationId}>
+              <Checkbox
+                label={`${item.job.title} at ${item.employer}`}
+                checked={!excluded.includes(item.applicationId)}
+                disabled={!online || start.isPending}
+                onCheckedChange={(checked) => {
+                  setExcluded((current) =>
+                    checked
+                      ? current.filter((id) => id !== item.applicationId)
+                      : [...current, item.applicationId],
+                  );
+                  setProblems((current) => ({ ...current, jobs: undefined }));
+                }}
+                hint={[jobPlace(item.job), compensationText(item.job.compensation)]
+                  .filter((part) => part !== null)
+                  .join(' · ')}
+              />
+            </li>
+          ))}
+        </ul>
         {problems.jobs === undefined ? null : (
           <p className="jaa-field-error" role="alert">
             <span aria-hidden="true">! </span>
@@ -194,146 +237,127 @@ function ReviewForm({
         )}
       </Part>
 
-      {preview.notEligible.length === 0 ? null : (
-        <Part title={`Not included (${preview.notEligible.length})`}>
-          <ul className="jaa-rq-plain-list jaa-rq-plain-list--spaced">
-            {preview.notEligible.map((item) => (
-              <li key={item.applicationId}>
-                <strong>{item.job.title}</strong> at {item.job.company}
-                <ul className="jaa-rq-plain-list">
-                  {item.blockers.length === 0 ? (
-                    <li>The server did not give a reason.</li>
-                  ) : (
-                    item.blockers.map((blocker) => <li key={blocker}>{codeText(blocker)}</li>)
-                  )}
-                </ul>
-              </li>
-            ))}
-          </ul>
-        </Part>
-      )}
+      <NotIncluded preview={preview} />
 
-      <Part title="Who receives your application">
-        <dl className="jaa-rq-facts">
-          <div>
-            <dt>Application systems</dt>
-            <dd>{preview.providers.length === 0 ? 'None' : preview.providers.join(', ')}</dd>
-          </div>
-          <div>
-            <dt>Employers</dt>
-            <dd>{preview.employers.length === 0 ? 'None' : preview.employers.join(', ')}</dd>
-          </div>
-        </dl>
-      </Part>
-
-      <Part title="Search and ranking rules used">
-        <dl className="jaa-rq-facts">
-          <div>
-            <dt>Job titles</dt>
-            <dd>{preview.rules.titles.length === 0 ? 'None set' : preview.rules.titles.join(', ')}</dd>
-          </div>
-          <div>
-            <dt>Locations</dt>
-            <dd>
-              {preview.rules.locations.length === 0
-                ? 'None set'
-                : preview.rules.locations
-                    .map((place) => (place.city === null ? place.country : `${place.city}, ${place.country}`))
-                    .join('; ')}
-            </dd>
-          </div>
-          <div>
-            <dt>Application types</dt>
-            <dd>{ROUTE_FILTER_TEXT[preview.rules.routeFilter]}</dd>
-          </div>
-          <div>
-            <dt>Ranking weights (out of 100)</dt>
-            <dd>
-              {SIGNALS.map(
-                (signal) => `${SIGNAL_LABEL[signal]} ${formatNumber(preview.rules.weights[signal])}`,
-              ).join(' · ')}
-            </dd>
-          </div>
-        </dl>
-        <p className="jaa-hint">
-          The ranking only orders jobs. Whether a job may be sent automatically is decided by the checks
-          above, never by its score.
-        </p>
-      </Part>
-
-      <Part title="CV that will be sent">
+      <Part title="Your CV">
         {cv === null ? (
-          <p className="jaa-rq-reason">No CV is selected. Select one under Review CV first.</p>
+          <p className="jaa-rq-reason">No CV is chosen. Choose one in your profile first.</p>
         ) : (
           <p>
-            <strong>Version {cv.versionNo}</strong> · <span className="jaa-rq-break">{cv.filename}</span>
+            <strong className="jaa-rq-break">{cv.filename}</strong>{' '}
+            <span className="jaa-muted">(version {cv.versionNo})</span>
           </p>
         )}
       </Part>
 
-      <Part title="How your answers are used">
-        {preview.answerPolicy.length === 0 ? (
-          <p className="jaa-hint">The server listed no answer rules.</p>
-        ) : (
+      <MoreOptions hint="Who gets it, rules, limits, Pause and Stop">
+        <Part title="Who receives your application" plain>
+          <dl className="jaa-rq-facts">
+            <div>
+              <dt>Application systems</dt>
+              <dd>{preview.providers.length === 0 ? 'None' : preview.providers.join(', ')}</dd>
+            </div>
+            <div>
+              <dt>Employers</dt>
+              <dd>{preview.employers.length === 0 ? 'None' : preview.employers.join(', ')}</dd>
+            </div>
+          </dl>
+        </Part>
+
+        <Part title="Your job wishes used" plain>
+          <dl className="jaa-rq-facts">
+            <div>
+              <dt>Job titles</dt>
+              <dd>{preview.rules.titles.length === 0 ? 'None set' : preview.rules.titles.join(', ')}</dd>
+            </div>
+            <div>
+              <dt>Places</dt>
+              <dd>
+                {preview.rules.locations.length === 0
+                  ? 'None set'
+                  : preview.rules.locations
+                      .map((place) =>
+                        place.city === null ? place.country : `${place.city}, ${place.country}`,
+                      )
+                      .join('; ')}
+              </dd>
+            </div>
+            <div>
+              <dt>Kind of jobs</dt>
+              <dd>{ROUTE_FILTER_TEXT[preview.rules.routeFilter]}</dd>
+            </div>
+            <div>
+              <dt>What matters most (out of 100)</dt>
+              <dd>
+                {SIGNALS.map(
+                  (signal) => `${SIGNAL_LABEL[signal]} ${formatNumber(preview.rules.weights[signal])}`,
+                ).join(' · ')}
+              </dd>
+            </div>
+          </dl>
+          <p className="jaa-hint">This only sorts jobs. It never decides what may be sent.</p>
+        </Part>
+
+        <Part title="How your answers are used" plain>
+          {preview.answerPolicy.length === 0 ? (
+            <p className="jaa-hint">No special rules.</p>
+          ) : (
+            <ul className="jaa-rq-plain-list">
+              {preview.answerPolicy.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          )}
+        </Part>
+
+        <Part title="Limits and end date" plain>
+          <Field
+            label="Most applications this time"
+            value={perRun}
+            onValueChange={(value) => {
+              setPerRun(value);
+              setProblems((current) => ({ ...current, perRun: undefined }));
+            }}
+            inputMode="numeric"
+            required
+            disabled={!online || start.isPending}
+            hint={`You can lower this. Highest: ${formatNumber(preview.caps.perRun)}.`}
+            suffix="applications"
+            {...(problems.perRun === undefined ? {} : { error: problems.perRun })}
+          />
+          <Field
+            label="Most applications per day"
+            value={perDay}
+            onValueChange={(value) => {
+              setPerDay(value);
+              setProblems((current) => ({ ...current, perDay: undefined }));
+            }}
+            inputMode="numeric"
+            required
+            disabled={!online || start.isPending}
+            hint={`You can lower this. Highest: ${formatNumber(preview.caps.perDay)}. Left today: ${formatNumber(preview.caps.remainingToday)}.`}
+            suffix="applications"
+            {...(problems.perDay === undefined ? {} : { error: problems.perDay })}
+          />
+          <p>
+            Your permission ends on <strong>{formatDateTime(preview.defaultExpiresAt)}</strong>. After that,
+            nothing is sent.
+          </p>
+        </Part>
+
+        <Part title="What Pause and Stop do" plain>
           <ul className="jaa-rq-plain-list">
-            {preview.answerPolicy.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
+            <li>
+              <strong>Pause</strong>: nothing new is sent until you press Resume.
+            </li>
+            <li>
+              <strong>Stop</strong>: jobs not sent yet go back to your list.
+            </li>
+            <li>A job that is being sent cannot be called back. We let it finish.</li>
+            <li>When your permission ends, you check and start again.</li>
           </ul>
-        )}
-      </Part>
-
-      <Part title="Limits and expiry">
-        <Field
-          label="Most applications in this run"
-          value={perRun}
-          onValueChange={(value) => {
-            setPerRun(value);
-            setProblems((current) => ({ ...current, perRun: undefined }));
-          }}
-          inputMode="numeric"
-          required
-          disabled={!online || start.isPending}
-          hint={`You can lower this. Highest allowed: ${formatNumber(preview.caps.perRun)}.`}
-          suffix="applications"
-          {...(problems.perRun === undefined ? {} : { error: problems.perRun })}
-        />
-        <Field
-          label="Most applications per day"
-          value={perDay}
-          onValueChange={(value) => {
-            setPerDay(value);
-            setProblems((current) => ({ ...current, perDay: undefined }));
-          }}
-          inputMode="numeric"
-          required
-          disabled={!online || start.isPending}
-          hint={`You can lower this. Highest allowed: ${formatNumber(preview.caps.perDay)}. Still available today: ${formatNumber(preview.caps.remainingToday)}.`}
-          suffix="applications"
-          {...(problems.perDay === undefined ? {} : { error: problems.perDay })}
-        />
-        <p>
-          This permission ends on <strong>{formatDateTime(preview.defaultExpiresAt)}</strong>. Nothing is sent
-          after that; a new run needs a new review.
-        </p>
-      </Part>
-
-      <Part title="What Pause and Stop do">
-        <ul className="jaa-rq-plain-list">
-          <li>
-            <strong>Pause</strong>: nothing new is sent until you press Resume. Waiting applications stay in
-            the run.
-          </li>
-          <li>
-            <strong>Stop</strong>: applications that were not sent yet go back to Ready and the run ends.
-          </li>
-          <li>
-            An application that is already being sent cannot be recalled. It is left to finish and is shown as
-            “Sending now” until the outcome is known.
-          </li>
-          <li>A run whose permission has expired cannot be resumed. You review and start a new one.</li>
-        </ul>
-      </Part>
+        </Part>
+      </MoreOptions>
 
       <Part title="Your permission">
         <p className="jaa-rq-pre">{preview.consent.text}</p>
@@ -357,35 +381,59 @@ function ReviewForm({
         )}
       </Part>
 
+      {submissionsOff === null ? null : <NotAvailableCard text={submissionsOff} />}
       {blocked === null ? null : (
-        <Banner tone="warning" title="A run cannot start now">
+        <Banner tone="warning" title="Sending cannot start now">
           {blocked}
         </Banner>
       )}
       {start.error === undefined ? null : (
-        <Banner tone="danger" title="The run was not started">
+        <Banner tone="danger" title="Sending did not start">
           {errorMessage(start.error)}
         </Banner>
       )}
       {refreshing ? (
         <p className="jaa-hint" role="status">
-          Checking that these details are still current…
+          Checking these details are still up to date…
         </p>
       ) : null}
-      <div className="jaa-row">
-        <Button
-          type="submit"
-          variant="primary"
-          busy={start.isPending}
-          disabled={!online || refreshing || blocked !== null || preview.eligible.length === 0}
-        >
-          Start Auto Apply
-        </Button>
-        <Button onClick={onCancel} disabled={start.isPending}>
-          Cancel
-        </Button>
-      </div>
+      <BigButton
+        type="submit"
+        icon="send"
+        busy={start.isPending}
+        disabled={!online || refreshing || blocked !== null || submissionsOff !== null}
+      >
+        Start sending
+      </BigButton>
+      <Button variant="ghost" block onClick={onCancel} disabled={start.isPending}>
+        Cancel
+      </Button>
     </form>
+  );
+}
+
+function NotIncluded({ preview }: { preview: AutoRunPreview }): ReactNode {
+  if (preview.notEligible.length === 0) return null;
+  return (
+    <Part title={`Not included (${preview.notEligible.length})`}>
+      <p className="jaa-hint">These employers do not allow it. You can apply to them yourself.</p>
+      <ul className="jaa-rq-plain-list jaa-rq-plain-list--spaced">
+        {preview.notEligible.map((item) => (
+          <li key={item.applicationId}>
+            <strong>{item.job.title}</strong> at {item.job.company}
+            {item.blockers.length === 0 ? null : (
+              <ul className="jaa-rq-plain-list">
+                {item.blockers.map((blocker) => (
+                  <li key={blocker} className="jaa-muted">
+                    {codeText(blocker)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Part>
   );
 }
 
@@ -425,45 +473,50 @@ export function AutoApplyReview({
   const stale = preview.data !== undefined && preview.error !== undefined;
   const policy = useApiQuery('policyGet');
 
+  // Automatic sending works only where it is switched on; say so kindly, never as an error.
   const submissionsOff =
     policy.data?.killSwitch.global === true
-      ? 'Automatic sending is switched off by the service operator. You can still apply by hand.'
+      ? KILL_SWITCH_TEXT
       : policy.data?.submissionsEnabled === false || !me.features.submissionsEnabled
-        ? 'Automatic sending is not enabled on this service. You can still apply by hand.'
+        ? NOT_AVAILABLE_TEXT
         : null;
 
   return (
     <div className="jaa-stack jaa-rq-screen">
       <div className="jaa-row">
-        <Button variant="ghost" size="sm" onClick={onCancel}>
-          <span aria-hidden="true">← </span>Back to the queue
+        <Button variant="ghost" size="sm" icon="arrow-left" onClick={onCancel}>
+          Back to my list
         </Button>
       </div>
-      <h2 className="jaa-rq-title" tabIndex={-1} ref={headingRef}>
-        Review before Auto Apply starts
-      </h2>
+      <div className="jaa-screen-title">
+        <span className="jaa-screen-title__icon">
+          <Icon name="send" size={22} />
+        </span>
+        <div className="jaa-screen-title__text">
+          <h2 className="jaa-rq-title" tabIndex={-1} ref={headingRef}>
+            Check before sending
+          </h2>
+          <p className="jaa-screen-title__sub">Nothing is sent until you press Start.</p>
+        </div>
+      </div>
       {afterExpiry ? (
-        <Banner tone="warning" title="Your earlier permission expired">
-          An expired run cannot be resumed. Review the details again to start a new run.
+        <Banner tone="warning" title="Your earlier permission ended">
+          Check the details again to start new sending.
         </Banner>
       ) : null}
-      <p className="jaa-muted">
-        Nothing is sent until you press Start at the end of this page. Read what would be sent, to whom, and
-        within which limits.
-      </p>
       {preview.data !== undefined ? (
         preview.data.eligible.length === 0 && preview.data.notEligible.length === 0 ? (
           <EmptyState
+            icon="send"
             title="Nothing to send"
-            description="No application is ready. Prepare applications in the queue first."
-            action={<Button onClick={onCancel}>Back to the queue</Button>}
+            description="No application is ready yet. Get one ready first."
+            action={<Button onClick={onCancel}>Back to my list</Button>}
           />
         ) : (
           <>
             {seen.changes === 0 ? null : (
               <Banner tone="warning" title="The details changed while this page was open">
-                What a run would do is not what was shown before. Your choices and your tick were cleared:
-                read the details again.
+                Your choices and your tick were cleared. Please read it again.
               </Banner>
             )}
             {stale ? (
@@ -476,8 +529,7 @@ export function AutoApplyReview({
                   </Button>
                 }
               >
-                The latest reload did not work: {errorMessage(preview.error)} A run cannot be started from
-                details that are not known to be current.
+                We could not refresh them: {errorMessage(preview.error)}
               </Banner>
             ) : null}
             {/* A new key is a new form: the selection, the limits and the tick never outlive a change. */}
@@ -494,11 +546,11 @@ export function AutoApplyReview({
           </>
         )
       ) : preview.isLoading ? (
-        <Skeleton lines={8} label="Loading what a run would do" />
+        <Skeleton lines={8} label="Loading what would be sent" />
       ) : (
         <ErrorState
           error={preview.error}
-          title="The run preview could not be loaded"
+          title="We could not load the details"
           onRetry={preview.refetch}
           retryDisabled={!online}
         />

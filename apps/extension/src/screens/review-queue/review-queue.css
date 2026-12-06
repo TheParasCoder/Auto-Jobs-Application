@@ -1,5 +1,9 @@
-/* Review Queue and History. Only layout and emphasis: colours come from the shared tokens, and no
-   state is shown by colour alone (every badge and marker has text next to it). */
+/* Applied (To do, Sending, Done), the application checklist, one-by-one applying and automatic
+   sending. Colours, radii and sizes come from the shared tokens. Colour always has a meaning
+   (amber needs you, teal ready or done, sky on its way, violet saved) and is never the only cue:
+   every state also has words and an icon. */
+
+/* --- titles ---------------------------------------------------------------------------------- */
 .jaa-rq-title {
   margin: 0;
   font-size: var(--jaa-text-xl);
@@ -7,7 +11,7 @@
 }
 
 .jaa-rq-title:focus-visible,
-.jaa-rq-question__title:focus-visible {
+.jaa-rq-q__title:focus-visible {
   outline: 2px solid var(--jaa-focus);
   outline-offset: 2px;
 }
@@ -17,36 +21,32 @@
   font-size: var(--jaa-text-lg);
 }
 
-.jaa-rq-list,
-.jaa-rq-questions,
-.jaa-rq-checklist,
-.jaa-rq-timeline {
-  display: flex;
-  flex-direction: column;
-  gap: var(--jaa-space-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.jaa-rq-item__title,
-.jaa-rq-question__title {
+.jaa-rq-sub {
   margin: 0;
   font-size: var(--jaa-text-md);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.jaa-rq-item p,
-.jaa-rq-question p,
-.jaa-rq-kit p {
-  margin: 0;
 }
 
 .jaa-rq-company {
   margin: 0;
-  font-weight: 600;
+  font-weight: 700;
   overflow-wrap: anywhere;
+}
+
+.jaa-rq-meta {
+  margin: 0;
+  color: var(--jaa-text-muted);
+  font-size: var(--jaa-text-sm);
+  overflow-wrap: anywhere;
+}
+
+.jaa-rq-facts-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-1);
+}
+
+.jaa-rq-facts-block p {
+  margin: 0;
 }
 
 .jaa-rq-reason {
@@ -71,33 +71,433 @@
   overflow-wrap: anywhere;
 }
 
-.jaa-rq-answer {
+/* --- coloured segments: To do (amber), Sending (sky), Done (teal) ------------------------------ */
+.jaa-rq-segments .jaa-tabs--segmented {
+  padding: 5px;
+  background: var(--jaa-surface);
+  box-shadow: inset 0 0 0 1px var(--jaa-border);
+}
+
+.jaa-rq-segments .jaa-tab {
+  gap: 6px;
+  min-height: var(--jaa-target);
+  color: var(--jaa-text-muted);
+}
+
+.jaa-rq-segments .jaa-tab:nth-child(1) .jaa-tab__icon {
+  color: var(--jaa-tile-amber-icon);
+}
+
+.jaa-rq-segments .jaa-tab:nth-child(2) .jaa-tab__icon {
+  color: var(--jaa-tile-sky-icon);
+}
+
+.jaa-rq-segments .jaa-tab:nth-child(3) .jaa-tab__icon {
+  color: var(--jaa-tile-teal-icon);
+}
+
+.jaa-rq-segments .jaa-tab:nth-child(1)[aria-selected='true'] {
+  background: var(--jaa-tile-amber-bg);
+  color: var(--jaa-tile-amber-text);
+  box-shadow: inset 0 0 0 2px var(--jaa-tile-amber-icon);
+}
+
+.jaa-rq-segments .jaa-tab:nth-child(2)[aria-selected='true'] {
+  background: var(--jaa-tile-sky-bg);
+  color: var(--jaa-tile-sky-text);
+  box-shadow: inset 0 0 0 2px var(--jaa-tile-sky-icon);
+}
+
+.jaa-rq-segments .jaa-tab:nth-child(3)[aria-selected='true'] {
+  background: var(--jaa-tile-teal-bg);
+  color: var(--jaa-tile-teal-text);
+  box-shadow: inset 0 0 0 2px var(--jaa-tile-teal-icon);
+}
+
+.jaa-rq-segments .jaa-tab__badge {
+  min-width: 1.25rem;
+  background: var(--jaa-surface-raised);
+  color: inherit;
+}
+
+@media (max-width: 350px) {
+  .jaa-rq-segments .jaa-tab__icon {
+    display: none;
+  }
+}
+
+/* --- sections of the to-do list --------------------------------------------------------------- */
+.jaa-rq-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-3);
+}
+
+.jaa-rq-section__title {
+  display: flex;
+  align-items: center;
+  gap: var(--jaa-space-2);
   margin: 0;
-  font-weight: 600;
+  font-size: var(--jaa-text-lg);
+}
+
+.jaa-rq-section__title::before {
+  content: '';
+  flex: none;
+  width: 0.375rem;
+  height: 1.25rem;
+  border-radius: var(--jaa-radius-pill);
+  background: var(--jaa-primary);
+}
+
+.jaa-rq-section--ready .jaa-rq-section__title::before {
+  background: var(--jaa-tile-teal-icon);
+}
+
+.jaa-rq-section--answer .jaa-rq-section__title::before {
+  background: var(--jaa-tile-amber-icon);
+}
+
+.jaa-rq-section--saved .jaa-rq-section__title::before {
+  background: var(--jaa-tile-violet-icon);
+}
+
+.jaa-rq-section--sending .jaa-rq-section__title::before {
+  background: var(--jaa-tile-sky-icon);
+}
+
+.jaa-rq-section__count {
+  display: inline-flex;
+  justify-content: center;
+  min-width: 1.6rem;
+  padding: 0 var(--jaa-space-2);
+  border-radius: var(--jaa-radius-pill);
+  background: var(--jaa-primary-soft);
+  color: var(--jaa-primary-soft-text);
+  font-size: var(--jaa-text-sm);
+  font-weight: 800;
+}
+
+.jaa-rq-apply-all {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-2);
+}
+
+.jaa-rq-apply-all .jaa-hint {
+  margin: 0;
+  text-align: center;
+}
+
+/* --- application cards ------------------------------------------------------------------------ */
+.jaa-rq-list,
+.jaa-rq-questions,
+.jaa-rq-checklist,
+.jaa-rq-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jaa-rq-card {
+  --rq-tone-bg: var(--jaa-tile-violet-bg);
+  --rq-tone-icon: var(--jaa-tile-violet-icon);
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-3);
+  padding: var(--jaa-space-4);
+  border: 1px solid var(--jaa-border);
+  border-inline-start: 5px solid var(--rq-tone-icon);
+  border-radius: var(--jaa-radius-lg);
+  background: var(--jaa-surface-raised);
+  box-shadow: var(--jaa-shadow-sm);
+}
+
+.jaa-rq-card p {
+  margin: 0;
+}
+
+.jaa-rq-card--ready {
+  --rq-tone-bg: var(--jaa-tile-teal-bg);
+  --rq-tone-icon: var(--jaa-tile-teal-icon);
+}
+
+.jaa-rq-card--answer {
+  --rq-tone-bg: var(--jaa-tile-amber-bg);
+  --rq-tone-icon: var(--jaa-tile-amber-icon);
+}
+
+.jaa-rq-card--sending {
+  --rq-tone-bg: var(--jaa-tile-sky-bg);
+  --rq-tone-icon: var(--jaa-tile-sky-icon);
+}
+
+.jaa-rq-card--done {
+  --rq-tone-bg: var(--jaa-success-bg);
+  --rq-tone-icon: var(--jaa-success);
+}
+
+.jaa-rq-card--problem {
+  --rq-tone-bg: var(--jaa-danger-bg);
+  --rq-tone-icon: var(--jaa-danger);
+}
+
+.jaa-rq-card__top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--jaa-space-3);
+}
+
+.jaa-rq-card__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--jaa-radius);
+  background: var(--rq-tone-bg);
+  color: var(--rq-tone-icon);
+}
+
+.jaa-rq-card__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.jaa-rq-card__title {
+  margin: 0;
+  font-size: var(--jaa-text-lg);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* --- application detail: the checklist --------------------------------------------------------- */
+.jaa-rq-hero {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-2);
+  padding: var(--jaa-space-4);
+  border-radius: var(--jaa-radius-lg);
+  background: var(--jaa-gradient-soft);
+  box-shadow: inset 0 0 0 1px var(--jaa-border);
+}
+
+.jaa-rq-hero p {
+  margin: 0;
+}
+
+.jaa-rq-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-3);
+}
+
+.jaa-rq-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-3);
+  padding: var(--jaa-space-4);
+  border: 1px solid var(--jaa-border);
+  border-radius: var(--jaa-radius-lg);
+  background: var(--jaa-surface-raised);
+  box-shadow: var(--jaa-shadow-sm);
+}
+
+.jaa-rq-step--waiting {
+  border-color: var(--jaa-warning-border);
+  background: linear-gradient(180deg, var(--jaa-warning-bg) 0, var(--jaa-surface-raised) 6rem);
+}
+
+.jaa-rq-step__head {
+  display: flex;
+  align-items: center;
+  gap: var(--jaa-space-3);
+}
+
+.jaa-rq-step__num {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--jaa-gradient);
+  color: var(--jaa-on-primary);
+  font-weight: 800;
+}
+
+.jaa-rq-step__num--done {
+  background: var(--jaa-success);
+}
+
+.jaa-rq-step--waiting .jaa-rq-step__num {
+  background: var(--jaa-warning);
+}
+
+.jaa-rq-step__title {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: var(--jaa-text-lg);
+}
+
+.jaa-rq-step__aside {
+  flex: none;
+  padding: 0 var(--jaa-space-2);
+  border-radius: var(--jaa-radius-pill);
+  background: var(--jaa-surface);
+  color: var(--jaa-text-muted);
+  font-size: var(--jaa-text-sm);
+  font-weight: 700;
+}
+
+.jaa-rq-step__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-3);
+}
+
+.jaa-rq-step__body > p {
+  margin: 0;
+}
+
+/* One question: a row with the answer and Copy, or the input when it waits for you. */
+.jaa-rq-q {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-1);
+  padding: var(--jaa-space-3);
+  border-radius: var(--jaa-radius);
+  background: var(--jaa-surface);
+}
+
+.jaa-rq-q p {
+  margin: 0;
+}
+
+.jaa-rq-q--waiting {
+  gap: var(--jaa-space-2);
+  border: 1px solid var(--jaa-warning-border);
+  background: var(--jaa-surface-raised);
+}
+
+.jaa-rq-q__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jaa-space-2);
+}
+
+.jaa-rq-q__title {
+  flex: 1 1 8rem;
+  margin: 0;
+  color: var(--jaa-text-muted);
+  font-size: var(--jaa-text-sm);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.jaa-rq-q--waiting .jaa-rq-q__title {
+  color: var(--jaa-text);
+  font-size: var(--jaa-text-md);
+}
+
+.jaa-rq-q__actions {
+  display: flex;
+  flex: none;
+  gap: var(--jaa-space-1);
+}
+
+.jaa-rq-answer {
+  font-size: var(--jaa-text-md);
+  font-weight: 700;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.jaa-rq-question {
-  display: flex;
-  flex-direction: column;
-  gap: var(--jaa-space-2);
-  padding-block-start: var(--jaa-space-3);
-  border-block-start: 1px solid var(--jaa-border);
+.jaa-rq-why {
+  color: var(--jaa-warning-text);
+  font-weight: 600;
 }
 
-.jaa-rq-question:first-child {
-  padding-block-start: 0;
-  border-block-start: 0;
+.jaa-rq-where > summary {
+  width: fit-content;
+  color: var(--jaa-primary-soft-text);
+  font-size: var(--jaa-text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.jaa-rq-where[open] > summary {
+  margin-block-end: var(--jaa-space-1);
 }
 
 .jaa-rq-suggestion {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--jaa-space-1);
-  padding: var(--jaa-space-2);
-  border: 1px dashed var(--jaa-border-strong);
+  padding: var(--jaa-space-3);
   border-radius: var(--jaa-radius);
+  background: var(--jaa-primary-soft);
+}
+
+.jaa-rq-suggestion p {
+  margin: 0;
+}
+
+/* The CV file row. */
+.jaa-rq-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jaa-space-3);
+}
+
+.jaa-rq-file__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--jaa-radius);
+  background: var(--jaa-tile-violet-bg);
+  color: var(--jaa-tile-violet-icon);
+}
+
+.jaa-rq-file__name {
+  display: flex;
+  flex: 1 1 8rem;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Where the application goes. */
+.jaa-rq-dest {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--jaa-space-2);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.jaa-rq-dest__icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--jaa-primary);
+}
+
+.jaa-rq-panel p {
+  margin: 0;
 }
 
 .jaa-rq-fieldset {
@@ -115,6 +515,7 @@
   align-items: flex-start;
   gap: var(--jaa-space-2);
   min-height: var(--jaa-target);
+  font-weight: 600;
 }
 
 .jaa-rq-choice .jaa-hint {
@@ -122,16 +523,32 @@
   padding-inline-start: var(--jaa-space-5);
 }
 
+.jaa-rq-checklist {
+  gap: var(--jaa-space-2);
+}
+
 .jaa-rq-checklist__item {
   display: flex;
+  align-items: flex-start;
   gap: var(--jaa-space-2);
 }
 
 .jaa-rq-checklist__mark {
+  display: inline-flex;
   flex: none;
-  width: 1.25em;
-  font-weight: 700;
-  text-align: center;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 2px;
+  border: 2px solid var(--jaa-border-strong);
+  border-radius: 50%;
+}
+
+.jaa-rq-checklist__mark--done {
+  border-color: var(--jaa-success);
+  background: var(--jaa-success);
+  color: var(--jaa-on-primary);
 }
 
 .jaa-rq-plain-list {
@@ -156,6 +573,10 @@
   margin: 0;
 }
 
+.jaa-rq-kit p {
+  margin: 0;
+}
+
 .jaa-rq-kit__label,
 .jaa-rq-facts dt {
   color: var(--jaa-text-muted);
@@ -176,6 +597,7 @@
   overflow-wrap: anywhere;
 }
 
+/* A show/hide button with aria-expanded (profile details, "What happened"). */
 .jaa-rq-disclosure {
   display: flex;
   flex-direction: column;
@@ -188,12 +610,14 @@
   align-self: flex-start;
   gap: var(--jaa-space-2);
   min-height: var(--jaa-target);
-  padding: 0 var(--jaa-space-2);
-  border: 1px solid var(--jaa-border-strong);
-  border-radius: var(--jaa-radius);
-  background: transparent;
-  color: var(--jaa-text);
+  padding: 0 var(--jaa-space-3);
+  border: 0;
+  border-radius: var(--jaa-radius-pill);
+  background: var(--jaa-primary-soft);
+  color: var(--jaa-primary-soft-text);
   font: inherit;
+  font-size: var(--jaa-text-sm);
+  font-weight: 700;
   text-align: start;
   cursor: pointer;
 }
@@ -203,14 +627,77 @@
   outline-offset: 2px;
 }
 
+.jaa-rq-disclosure__chevron {
+  flex: none;
+  transition: transform 150ms ease;
+}
+
+.jaa-rq-disclosure__chevron--open {
+  transform: rotate(180deg);
+}
+
 .jaa-rq-disclosure__toggle:disabled {
   cursor: not-allowed;
   opacity: 0.6;
 }
 
 .jaa-rq-disclosure__region {
-  padding-inline-start: var(--jaa-space-2);
-  border-inline-start: 2px solid var(--jaa-border);
+  padding-inline-start: var(--jaa-space-3);
+  border-inline-start: 3px solid var(--jaa-primary-soft);
+}
+
+/* --- one by one ------------------------------------------------------------------------------- */
+.jaa-rq-walk-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-2);
+}
+
+.jaa-rq-walk-actions .jaa-hint {
+  margin: 0;
+  text-align: center;
+}
+
+.jaa-rq-finish {
+  align-items: center;
+  text-align: center;
+}
+
+.jaa-rq-finish p {
+  margin: 0;
+}
+
+.jaa-rq-finish__art {
+  font-size: var(--jaa-text-2xl);
+  line-height: 1;
+}
+
+/* --- automatic sending ------------------------------------------------------------------------ */
+.jaa-rq-run-head p {
+  margin: 0;
+}
+
+.jaa-rq-run-head__sent {
+  font-size: var(--jaa-text-lg);
+  font-weight: 800;
+}
+
+.jaa-rq-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--jaa-space-2);
+}
+
+.jaa-rq-counts {
+  margin: 0;
+  color: var(--jaa-text-muted);
+  font-size: var(--jaa-text-sm);
+}
+
+.jaa-rq-counts span {
+  padding: 0 var(--jaa-space-2);
+  border-radius: var(--jaa-radius-pill);
+  background: var(--jaa-surface);
 }
 
 .jaa-rq-inflight {
@@ -224,6 +711,9 @@
 }
 
 .jaa-rq-inflight--idle {
+  display: flex;
+  align-items: center;
+  gap: var(--jaa-space-2);
   border: 1px dashed var(--jaa-border-strong);
   color: var(--jaa-text-muted);
 }
@@ -253,7 +743,7 @@
 
 .jaa-rq-timeline__item {
   padding-inline-start: var(--jaa-space-3);
-  border-inline-start: 2px solid var(--jaa-border);
+  border-inline-start: 3px solid var(--jaa-primary-soft);
 }
 
 .jaa-rq-timeline__what {
@@ -261,20 +751,123 @@
   overflow-wrap: anywhere;
 }
 
-/* History: a provider-confirmed submission and the candidate's own report must never look alike.
-   Besides the different words and badge glyph, the card edge differs in style, not only in colour. */
+/* --- Done: the history timeline -------------------------------------------------------------- */
+.jaa-rq-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jaa-space-2);
+}
+
+.jaa-rq-chips .jaa-chip {
+  min-height: 2.25rem;
+}
+
+.jaa-hist-timeline {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The line that joins the dots. */
+.jaa-hist-timeline::before {
+  content: '';
+  position: absolute;
+  inset-block: var(--jaa-space-4);
+  inset-inline-start: calc(1.125rem - 1px);
+  width: 2px;
+  background: var(--jaa-border);
+}
+
+.jaa-hist-item {
+  --rq-tone-bg: var(--jaa-tile-amber-bg);
+  --rq-tone-icon: var(--jaa-tile-amber-icon);
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--jaa-space-3);
+}
+
 .jaa-hist-item--confirmed {
-  border-inline-start: 6px solid var(--jaa-success-border);
+  --rq-tone-bg: var(--jaa-tile-teal-bg);
+  --rq-tone-icon: var(--jaa-tile-teal-icon);
 }
 
 .jaa-hist-item--manual {
-  border-inline-start: 6px dashed var(--jaa-border-strong);
+  --rq-tone-bg: var(--jaa-tile-violet-bg);
+  --rq-tone-icon: var(--jaa-tile-violet-icon);
+}
+
+.jaa-hist-item--problem {
+  --rq-tone-bg: var(--jaa-danger-bg);
+  --rq-tone-icon: var(--jaa-danger);
+}
+
+.jaa-hist-item--other {
+  --rq-tone-bg: var(--jaa-surface);
+  --rq-tone-icon: var(--jaa-text-muted);
+}
+
+.jaa-hist-dot {
+  z-index: 1;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin-top: var(--jaa-space-3);
+  border: 2px solid var(--jaa-surface-raised);
+  border-radius: 50%;
+  background: var(--rq-tone-bg);
+  color: var(--rq-tone-icon);
+  box-shadow: 0 0 0 1px var(--jaa-border);
+}
+
+.jaa-hist-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--jaa-space-1);
+  min-width: 0;
+  padding: var(--jaa-space-3);
+  border: 1px solid var(--jaa-border);
+  border-radius: var(--jaa-radius-lg);
+  background: var(--jaa-surface-raised);
+  box-shadow: var(--jaa-shadow-sm);
+}
+
+.jaa-hist-body p {
+  margin: 0;
+}
+
+/* A confirmed submission and your own report differ in the edge style as well, not only colour. */
+.jaa-hist-item--confirmed .jaa-hist-body {
+  border-inline-start: 5px solid var(--jaa-tile-teal-icon);
+}
+
+.jaa-hist-item--manual .jaa-hist-body {
+  border-inline-start: 5px dashed var(--jaa-tile-violet-icon);
+}
+
+.jaa-hist-title {
+  margin: 0;
+  font-size: var(--jaa-text-md);
+  overflow-wrap: anywhere;
 }
 
 .jaa-hist-proof {
-  margin: 0;
+  font-size: var(--jaa-text-sm);
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+.jaa-hist-end {
+  margin: 0;
+  text-align: center;
 }
 
 .jaa-rq-spinner {
@@ -287,4 +880,10 @@
    in the column-direction field, where that basis would become its height. Scoped to these screens. */
 .jaa-rq-screen .jaa-field > select.jaa-input {
   flex: 0 0 auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jaa-rq-segments .jaa-tab {
+    transition: none;
+  }
 }

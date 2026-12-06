@@ -1,4 +1,10 @@
-/* Preferences and answers screen. Uses the shell tokens; everything stacks at 320 px. */
+/* Setup step 3, "Your job wishes". Shell tokens only; everything stacks at 320 px. */
+
+/* A select directly in a field must not take the 10rem flex basis of .jaa-input as its height. */
+.jaa-pf .jaa-field > .jaa-input {
+  flex: none;
+}
+
 .jaa-pf-group {
   min-width: 0;
   margin: 0;
@@ -69,10 +75,12 @@
   align-items: center;
   gap: var(--jaa-space-1);
   max-width: 100%;
-  padding-left: var(--jaa-space-2);
-  border: 1px solid var(--jaa-border-strong);
-  border-radius: 999px;
-  background: var(--jaa-surface);
+  padding-left: var(--jaa-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--jaa-radius-pill);
+  background: var(--jaa-primary-soft);
+  color: var(--jaa-primary-soft-text);
+  font-weight: 700;
   overflow-wrap: anywhere;
 }
 
@@ -80,10 +88,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: var(--jaa-target);
-  min-height: var(--jaa-target);
+  min-width: 2.25rem;
+  min-height: 2.25rem;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--jaa-radius-pill);
   background: transparent;
   color: inherit;
   font-size: var(--jaa-text-lg);
@@ -91,7 +99,7 @@
 }
 
 .jaa-pf-chip__remove:hover:not(:disabled) {
-  background: var(--jaa-neutral-bg);
+  background: var(--jaa-surface-raised);
 }
 
 .jaa-pf-chip__remove:disabled {
@@ -135,6 +143,155 @@
   overflow-wrap: anywhere;
 }
 
-.jaa-pf-tabs .jaa-tabs {
-  padding-inline: 0;
+/* --- the cards of the step --------------------------------------------------------------------- */
+.jaa-pf-card {
+  gap: var(--jaa-space-3);
+  border-top-width: 4px;
+}
+
+.jaa-pf-card--violet {
+  border-top-color: var(--jaa-tile-violet-icon);
+}
+
+.jaa-pf-card--teal {
+  border-top-color: var(--jaa-tile-teal-icon);
+}
+
+.jaa-pf-card--amber {
+  border-top-color: var(--jaa-tile-amber-icon);
+}
+
+.jaa-pf-card--sky {
+  border-top-color: var(--jaa-tile-sky-icon);
+}
+
+/* Toggle chips: Remote / Hybrid / On-site, notice period, yes / no. */
+.jaa-pf-toggles-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-2);
+}
+
+.jaa-pf-toggles-wrap > p {
+  margin: 0;
+}
+
+.jaa-pf-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jaa-space-2);
+}
+
+button.jaa-pf-toggle {
+  min-height: var(--jaa-target);
+  padding: 0 var(--jaa-space-4);
+  border-width: 1.5px;
+  font-size: var(--jaa-text-md);
+}
+
+button.jaa-pf-toggle:hover:not(:disabled) {
+  border-color: var(--jaa-primary);
+}
+
+button.jaa-pf-toggle[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--jaa-gradient);
+  color: var(--jaa-on-primary);
+  box-shadow: var(--jaa-shadow-sm);
+}
+
+button.jaa-pf-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.jaa-pf-toggle__tick {
+  font-weight: 800;
+}
+
+/* Title ideas from the CV. */
+.jaa-pf-ideas-wrap > p {
+  margin: 0 0 var(--jaa-space-2);
+}
+
+.jaa-pf-ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jaa-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+button.jaa-pf-idea {
+  min-height: 2.25rem;
+  border-style: dashed;
+  border-color: var(--jaa-primary);
+  color: var(--jaa-primary-soft-text);
+}
+
+button.jaa-pf-idea:hover:not(:disabled) {
+  background: var(--jaa-primary-soft);
+}
+
+/* Country + city, amount + currency side by side when there is room. */
+.jaa-pf-place-row,
+.jaa-pf-pay-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: var(--jaa-space-2);
+}
+
+.jaa-pf-pay-row {
+  grid-template-columns: minmax(0, 1.6fr) minmax(5.5rem, 1fr);
+}
+
+.jaa-pf-sub,
+.jaa-pf-rights + .jaa-pf-rights {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-3);
+  padding-top: var(--jaa-space-3);
+  border-top: 1px dashed var(--jaa-border);
+}
+
+.jaa-pf-saved {
+  color: var(--jaa-success-text);
+  font-size: var(--jaa-text-sm);
+  font-weight: 700;
+}
+
+.jaa-pf-needed {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding-left: var(--jaa-space-4);
+}
+
+.jaa-card--warning .jaa-pf-linkbutton {
+  color: inherit;
+}
+
+.jaa-pf-more {
+  padding-top: var(--jaa-space-2);
+}
+
+.jaa-pf-more h4 {
+  margin: 0;
+}
+
+.jaa-pf-center {
+  text-align: center;
+}
+
+.jaa-pf-done {
+  margin: 0;
+  padding: var(--jaa-space-3);
+  border: 1px solid var(--jaa-success-border);
+  border-radius: var(--jaa-radius);
+  background: var(--jaa-success-bg);
+  color: var(--jaa-success-text);
+  font-weight: 700;
+  text-align: center;
 }

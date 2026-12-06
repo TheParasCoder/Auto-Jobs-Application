@@ -1,4 +1,5 @@
-# deploy/Caddyfile - TLS termination and reverse proxy in front of the API.
+# deploy/Caddyfile - TLS termination, reverse proxy in front of the API, the public website and the
+# extension download.
 #
 # Environment (set by deploy/compose.prod.yml from /opt/jaa/.env):
 #   JAA_SITE_ADDRESS   what Caddy serves:
@@ -7,6 +8,13 @@
 #                        :80                      plain HTTP only, no certificate
 #   APP_ENV            "staging" switches on /fixtures/* (sample employer + fixture feeds); anything else leaves it off
 #   JAA_MAX_BODY       request body cap, slightly above the CV upload limit (MAX_CV_BYTES, 10 MB by default)
+#
+# Routes:
+#   /v1/*, /healthz, /readyz   the API (api:8787)
+#   /fixtures/*                staging only: the fixtures service (fixtures:8790)
+#   /download/*                files in /srv/downloads (the extension ZIP, put there by
+#                              deploy/server/publish-extension.sh), always as attachments
+#   everything else            the static website in /srv/site (deploy/site of the running release)
 #
 # `{$NAME:default}` is replaced with the environment value before the file is parsed.
 # There is deliberately no contact address here: ACME works without one. An operator who wants expiry
@@ -22,14 +30,7 @@
 	}
 }
 
-{$JAA_SITE_ADDRESS:localhost} {
-	encode zstd gzip
-
-	# Oversized uploads are answered with 413 here, before they reach Node.
-	request_body {
-		max_size {$JAA_MAX_BODY:11MB}
-	}
-
+(security_headers) {
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
@@ -38,9 +39,26 @@
 		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
 		-Server
 	}
+}
+
+# The website is plain HTML, one stylesheet and one script from the same origin: nothing inline, nothing
+# from other hosts. `data:` images are the check marks drawn by the stylesheet.
+(site_csp) {
+	header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+}
+
+{$JAA_SITE_ADDRESS:localhost} {
+	encode zstd gzip
+
+	# Oversized uploads are answered with 413 here, before they reach Node.
+	request_body {
+		max_size {$JAA_MAX_BODY:11MB}
+	}
+
+	import security_headers
 
 	# Staging only: the owned sample employer and the fixture feeds, with the /fixtures prefix stripped.
-	# In production the expression is false, so these paths fall through to the API (which answers 404).
+	# In production the expression is false, so these paths fall through to the website (which answers 404).
 	@fixtures {
 		path /fixtures /fixtures/*
 		expression `"{$APP_ENV:production}" == "staging"`
@@ -55,7 +73,8 @@
 		}
 	}
 
-	handle {
+	@api path /v1 /v1/* /healthz /readyz
+	handle @api {
 		# Default only: the API may send its own policy (for example for the sign-in result page).
 		header ?Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
 
@@ -67,6 +86,51 @@
 				dial_timeout 2s
 				response_header_timeout 60s
 			}
+		}
+	}
+
+	# The extension download: /download/job-application-assistant.zip and its .sha256 file. No directory
+	# listing. Short cache so a newly published ZIP reaches users within minutes.
+	@download path /download/*
+	handle @download {
+		uri strip_prefix /download
+		root * /srv/downloads
+		header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+		header Cache-Control "public, max-age=300"
+		@zip path *.zip
+		header @zip Content-Disposition "attachment"
+		# Hidden files are the temporary copies publish-extension.sh writes before its atomic rename.
+		file_server {
+			hide .*
+		}
+	}
+
+	# The website.
+	handle {
+		root * /srv/site
+		import site_csp
+		@assets path /site.css /site.js /favicon.png /img/*
+		header @assets Cache-Control "public, max-age=3600"
+		# Pages: always revalidated (file_server sends ETag and Last-Modified).
+		header ?Cache-Control "no-cache"
+		try_files {path} {path}.html
+		file_server
+	}
+
+	# Missing website pages and downloads get the website's 404 page (status 404). Errors on the API and
+	# fixtures paths keep Caddy's default empty response, as before.
+	handle_errors {
+		@site_not_found {
+			expression `{err.status_code} == 404`
+			not path /v1 /v1/* /healthz /readyz /fixtures /fixtures/*
+		}
+		handle @site_not_found {
+			import security_headers
+			import site_csp
+			header Cache-Control "no-cache"
+			root * /srv/site
+			rewrite * /404.html
+			file_server
 		}
 	}
 

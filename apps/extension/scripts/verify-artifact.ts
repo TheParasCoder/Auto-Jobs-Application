@@ -93,7 +93,8 @@ export function verifyArtifact(dir: string, target: ResolvedTarget): VerifyResul
     return { ok: false, problems: [...problems, 'manifest.json is missing'], files };
   }
   const manifest = JSON.parse(read('manifest.json')) as chrome.runtime.ManifestV3 & Record<string, unknown>;
-  const allowedKeys = isProduction && process.env.JAA_SELF_HOSTED !== '1' ? MANIFEST_KEYS : [...MANIFEST_KEYS, 'key'];
+  const allowedKeys =
+    isProduction && process.env.JAA_SELF_HOSTED !== '1' ? MANIFEST_KEYS : [...MANIFEST_KEYS, 'key'];
   for (const key of Object.keys(manifest)) {
     if (!allowedKeys.includes(key)) problems.push(`manifest.json: key "${key}" is not on the allowlist`);
   }

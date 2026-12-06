@@ -1,0 +1,87 @@
+/* My account: one list of big, friendly rows. Shell tokens only; stacks at 320 px. */
+.jaa-ac-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--jaa-border);
+  border-radius: var(--jaa-radius-lg);
+  background: var(--jaa-surface-raised);
+  box-shadow: var(--jaa-shadow-sm);
+  list-style: none;
+}
+
+.jaa-ac-list > li + li {
+  border-top: 1px solid var(--jaa-border);
+}
+
+.jaa-ac-row {
+  display: flex;
+  align-items: center;
+  gap: var(--jaa-space-3);
+  width: 100%;
+  min-height: var(--jaa-target-lg);
+  padding: var(--jaa-space-3) var(--jaa-space-4);
+  border: 0;
+  background: transparent;
+  color: var(--jaa-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.jaa-ac-row:hover:not(:disabled) {
+  background: var(--jaa-primary-soft);
+}
+
+.jaa-ac-row:focus-visible {
+  outline-offset: -3px;
+}
+
+.jaa-ac-row:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.jaa-ac-row__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: var(--jaa-primary-soft);
+  color: var(--jaa-primary);
+}
+
+.jaa-ac-row--danger .jaa-ac-row__icon {
+  background: var(--jaa-danger-bg);
+  color: var(--jaa-danger);
+}
+
+.jaa-ac-row--danger .jaa-ac-row__label {
+  color: var(--jaa-danger-text);
+}
+
+.jaa-ac-row__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.jaa-ac-row__label {
+  font-weight: 700;
+}
+
+.jaa-ac-row__hint {
+  color: var(--jaa-text-muted);
+  font-size: var(--jaa-text-sm);
+}
+
+.jaa-ac-row__go {
+  color: var(--jaa-text-muted);
+  transform: rotate(-90deg);
+}

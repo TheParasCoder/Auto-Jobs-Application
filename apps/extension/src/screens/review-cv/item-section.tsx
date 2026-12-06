@@ -1,9 +1,9 @@
-// A list section of the profile (roles, skills, education, ...): every item with its provenance,
-// inline editing, per-item confirmation, removal behind a second step, and an "add" form.
+// A list card of the profile (jobs, education, languages, ...): every item as a clean row, inline
+// editing, removal behind a second step, and an "add" form. Approving the profile confirms them all.
 import { useState, type ReactNode } from 'react';
 import type { ItemMeta } from '@jaa/contracts';
-import { Button, Checkbox, Field, Select, type SelectOption } from '../../components';
-import { Provenance } from './fact';
+import { Button, Checkbox, Field, Select, type IconName, type SelectOption } from '../../components';
+import { CardHead, CheckBadge, needsCheck, type HeadTone } from './card-head';
 import { focusById, useFocusOnChange } from './focus';
 import { YEAR_MONTH } from './profile-data';
 import './review-cv.css';
@@ -28,6 +28,8 @@ export interface ItemFieldSpec {
 export interface ItemSectionProps<T extends ItemMeta> {
   /** Section heading: "Work experience". */
   title: string;
+  icon: IconName;
+  tone: HeadTone;
   /** One item in words: "role". */
   singular: string;
   /** Stable prefix for element ids. */
@@ -47,7 +49,7 @@ export interface ItemSectionProps<T extends ItemMeta> {
   onChange: (items: T[], announcement: string) => Promise<boolean>;
 }
 
-const MONTH_HINT = 'Year and month as YYYY-MM, for example 2021-03.';
+const MONTH_HINT = 'Year and month, like 2021-03.';
 
 function validate(fields: readonly ItemFieldSpec[], form: ItemForm): Record<string, string> {
   const errors: Record<string, string> = {};
@@ -179,6 +181,8 @@ function ItemEditor({
 
 export function ItemSection<T extends ItemMeta>({
   title,
+  icon,
+  tone,
   singular,
   idPrefix,
   items,
@@ -211,7 +215,6 @@ export function ItemSection<T extends ItemMeta>({
     if (now === null) focusById(`${idPrefix}-remove-${before}`, addId);
     else focusById(keepId);
   });
-  const unconfirmed = items.filter((item) => !item.confirmed);
 
   const replace = (id: string, next: T, announcement: string): Promise<boolean> =>
     onChange(
@@ -220,124 +223,106 @@ export function ItemSection<T extends ItemMeta>({
     );
 
   return (
-    <section className="jaa-card jaa-stack jaa-stack--tight" aria-labelledby={headingId}>
-      <div className="jaa-rc-item__head">
-        <h3 id={headingId}>
-          {title} <span className="jaa-hint">({items.length})</span>
-        </h3>
-        {unconfirmed.length > 1 ? (
-          <Button
-            size="sm"
-            disabled={disabled}
-            onClick={() =>
-              void onChange(
-                items.map((item) => ({ ...item, confirmed: true })),
-                `Confirmed ${unconfirmed.length} entries in ${title}`,
-              )
+    <section className="jaa-card jaa-rc-card" aria-labelledby={headingId}>
+      <CardHead
+        id={headingId}
+        icon={icon}
+        tone={tone}
+        title={title}
+        count={items.length === 0 ? undefined : items.length}
+        action={
+          editing === 'new' ? undefined : (
+            <Button id={addId} size="sm" variant="soft" disabled={disabled} onClick={() => setEditing('new')}>
+              Add <span className="jaa-visually-hidden">{singular}</span>
+            </Button>
+          )
+        }
+      />
+      {items.length === 0 && editing !== 'new' ? <p className="jaa-muted">{emptyText}</p> : null}
+      {items.length === 0 ? null : (
+        <ul className="jaa-rc-list" aria-labelledby={headingId}>
+          {items.map((item) => {
+            const summary = summarize(item);
+            const subject = `${singular} ${summary.title}`;
+            const extra = note?.(item) ?? null;
+            if (editing === item.id) {
+              return (
+                <li key={item.id} className="jaa-rc-item">
+                  <ItemEditor
+                    id={editorId}
+                    singular={singular}
+                    subject={subject}
+                    fields={fields}
+                    initial={toForm(item)}
+                    disabled={disabled}
+                    onSubmit={(form) => replace(item.id, fromForm(form, item), `Saved ${subject}`)}
+                    onCancel={() => setEditing(null)}
+                  />
+                </li>
+              );
             }
-          >
-            Confirm all {unconfirmed.length} in {title}
-          </Button>
-        ) : null}
-      </div>
-      {items.length === 0 ? <p className="jaa-muted">{emptyText}</p> : null}
-      <ul className="jaa-rc-list" aria-labelledby={headingId}>
-        {items.map((item) => {
-          const summary = summarize(item);
-          const subject = `${singular} ${summary.title}`;
-          const extra = note?.(item) ?? null;
-          if (editing === item.id) {
             return (
               <li key={item.id} className="jaa-rc-item">
-                <ItemEditor
-                  id={editorId}
-                  singular={singular}
-                  subject={subject}
-                  fields={fields}
-                  initial={toForm(item)}
-                  disabled={disabled}
-                  onSubmit={(form) => replace(item.id, fromForm(form, item), `Saved ${subject}`)}
-                  onCancel={() => setEditing(null)}
-                />
-              </li>
-            );
-          }
-          return (
-            <li key={item.id} className="jaa-rc-item">
-              <p className="jaa-rc-value">
-                <strong>{summary.title}</strong>
-              </p>
-              {summary.lines.map((line) => (
-                <p key={line} className="jaa-rc-line">
-                  {line}
-                </p>
-              ))}
-              {extra === null ? null : <p className="jaa-hint">{extra}</p>}
-              <Provenance
-                subject={subject}
-                origin={item.origin}
-                confirmed={item.confirmed}
-                confidence={item.confidence}
-                evidence={item.evidence}
-              />
-              {removing === item.id ? (
-                <div className="jaa-rc-confirm" role="group" aria-label={`Remove ${subject}?`}>
-                  <p>Remove this {singular} from your profile?</p>
-                  <div className="jaa-row">
+                <div className="jaa-rc-item__main">
+                  <p className="jaa-rc-value">
+                    <strong>{summary.title}</strong> {needsCheck(item) ? <CheckBadge /> : null}
+                  </p>
+                  {summary.lines.map((line) => (
+                    <p key={line} className="jaa-rc-line">
+                      {line}
+                    </p>
+                  ))}
+                  {extra === null ? null : <p className="jaa-hint">{extra}</p>}
+                </div>
+                {removing === item.id ? (
+                  <div className="jaa-rc-confirm" role="group" aria-label={`Remove ${subject}?`}>
+                    <p>Remove this {singular}?</p>
+                    <div className="jaa-row">
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        disabled={disabled}
+                        onClick={() =>
+                          void onChange(
+                            items.filter((other) => other.id !== item.id),
+                            `Removed ${subject}`,
+                          ).then(() => setRemoving(null))
+                        }
+                      >
+                        Yes, remove <span className="jaa-visually-hidden">{subject}</span>
+                      </Button>
+                      <Button id={keepId} size="sm" onClick={() => setRemoving(null)}>
+                        Keep it
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="jaa-rc-item__actions">
                     <Button
+                      id={`${idPrefix}-edit-${item.id}`}
                       size="sm"
-                      variant="danger"
+                      variant="ghost"
                       disabled={disabled}
-                      onClick={() =>
-                        void onChange(
-                          items.filter((other) => other.id !== item.id),
-                          `Removed ${subject}`,
-                        ).then(() => setRemoving(null))
-                      }
+                      onClick={() => setEditing(item.id)}
                     >
-                      Yes, remove <span className="jaa-visually-hidden">{subject}</span>
+                      Edit <span className="jaa-visually-hidden">{subject}</span>
                     </Button>
-                    <Button id={keepId} size="sm" onClick={() => setRemoving(null)}>
-                      Keep it
+                    <Button
+                      id={`${idPrefix}-remove-${item.id}`}
+                      size="sm"
+                      variant="ghost"
+                      disabled={disabled}
+                      onClick={() => setRemoving(item.id)}
+                    >
+                      Remove <span className="jaa-visually-hidden">{subject}</span>
                     </Button>
                   </div>
-                </div>
-              ) : (
-                <div className="jaa-row">
-                  <Button
-                    id={`${idPrefix}-edit-${item.id}`}
-                    size="sm"
-                    disabled={disabled}
-                    onClick={() => setEditing(item.id)}
-                  >
-                    Edit <span className="jaa-visually-hidden">{subject}</span>
-                  </Button>
-                  {item.confirmed ? null : (
-                    <Button
-                      size="sm"
-                      disabled={disabled}
-                      onClick={() =>
-                        void replace(item.id, { ...item, confirmed: true }, `Confirmed ${subject}`)
-                      }
-                    >
-                      Confirm <span className="jaa-visually-hidden">{subject}</span>
-                    </Button>
-                  )}
-                  <Button
-                    id={`${idPrefix}-remove-${item.id}`}
-                    size="sm"
-                    variant="ghost"
-                    disabled={disabled}
-                    onClick={() => setRemoving(item.id)}
-                  >
-                    Remove <span className="jaa-visually-hidden">{subject}</span>
-                  </Button>
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {editing === 'new' ? (
         <ItemEditor
           id={editorId}
@@ -349,13 +334,7 @@ export function ItemSection<T extends ItemMeta>({
           onSubmit={(form) => onChange([...items, fromForm(form, null)], `Added ${singular}`)}
           onCancel={() => setEditing(null)}
         />
-      ) : (
-        <div>
-          <Button id={addId} size="sm" disabled={disabled} onClick={() => setEditing('new')}>
-            Add {singular}
-          </Button>
-        </div>
-      )}
+      ) : null}
     </section>
   );
 }

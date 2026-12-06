@@ -1,171 +1,276 @@
-// Review Queue: the applications that wait for the candidate (Needs review / Ready / In progress),
-// the detail of one application, and Auto Apply (consent screen and run view). Everything shown comes
-// from the API; the screen keeps only which view and tab are open.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+// Applied: what needs you (To do), what is being sent (Sending) and what is finished (Done), plus the
+// detail of one application, "Apply to all ready" (one job at a time) and automatic sending (consent
+// screen and progress). Everything shown comes from the API; the screen keeps only which view is open.
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { Application, AutoRun } from '@jaa/contracts';
-import { Banner, Button, TabPanel, Tabs, type TabItem } from '../../components';
+import {
+  Banner,
+  BigButton,
+  Button,
+  Card,
+  EmptyState,
+  Icon,
+  TabPanel,
+  Tabs,
+  type TabItem,
+} from '../../components';
 import { formatNumber } from '../../lib/format';
 import { useApiQuery } from '../../state/api';
 import { useShell } from '../../state/shell';
 import { onQueueFocusRequest, peekQueueFocus, takeQueueFocus } from '../find-jobs/queue-handoff';
+import { HistoryList } from '../history/HistoryList';
 import { ApplicationDetailView } from './ApplicationDetail';
 import { ApplicationList } from './ApplicationList';
-import { AutoApplyReview } from './AutoApplyReview';
+import { ApplyAllReady } from './ApplyAllReady';
+import { AutoApplyReview, KILL_SWITCH_TEXT, NOT_AVAILABLE_TEXT, NotAvailableCard } from './AutoApplyReview';
 import { RUN_STATUS_PRESENTATION } from './labels';
 import { RunView } from './RunView';
-import { usePagedApplications } from './use-paged-applications';
+import { usePagedApplications, type PagedApplications } from './use-paged-applications';
 import './review-queue.css';
 
-const TAB_PREFIX = 'jaa-queue';
+const SEGMENT_PREFIX = 'jaa-rq-seg';
 export const IN_PROGRESS_POLL_MS = 5000;
 
-type QueueTab = 'needs_review' | 'ready' | 'in_progress';
+export type Segment = 'todo' | 'sending' | 'done';
 
 type View =
   | { kind: 'list'; focus: boolean }
   | { kind: 'detail'; applicationId: string }
+  | { kind: 'one-by-one'; applicationIds: readonly string[] }
   | { kind: 'auto-review'; afterExpiry: boolean }
   | { kind: 'run'; runId: string };
 
-interface PanelProps {
-  online: boolean;
-  onOpen: (application: Application) => void;
+const visible = (list: PagedApplications): boolean =>
+  list.isLoading || list.error !== undefined || list.items.length > 0;
+
+/** Why automatic sending cannot be offered right now, in friendly words; null when it can. */
+function useSendingOff(): string | null {
+  const { me } = useShell();
+  const policy = useApiQuery('policyGet', undefined, { staleMs: 60_000 });
+  if (policy.data?.killSwitch.global === true) return KILL_SWITCH_TEXT;
+  if (policy.data?.submissionsEnabled === false || !me.features.submissionsEnabled) return NOT_AVAILABLE_TEXT;
+  return null;
 }
 
-function NeedsReviewPanel({ online, onOpen }: PanelProps): ReactNode {
-  const review = usePagedApplications({ bucket: 'needs_review' });
-  const saved = usePagedApplications({ status: 'shortlisted' });
+function Section({
+  title,
+  count,
+  tone,
+  children,
+}: {
+  title: string;
+  count?: number;
+  tone: 'ready' | 'answer' | 'saved' | 'sending';
+  children: ReactNode;
+}): ReactNode {
+  const id = useId();
   return (
-    <div className="jaa-stack">
-      <ApplicationList
-        label="Applications that need review"
-        list={review}
-        online={online}
-        emptyTitle="Nothing needs your review"
-        emptyDescription="Applications that need an answer or a decision from you appear here."
-        onOpen={onOpen}
-        openLabel="Review"
-      />
-      {saved.items.length === 0 ? null : (
-        <section className="jaa-stack jaa-stack--tight" aria-label="Saved jobs that are not prepared yet">
-          <h3 className="jaa-rq-section-title">Saved, not prepared yet</h3>
-          <p className="jaa-muted">Open a saved job to prepare its application.</p>
-          <ApplicationList
-            label="Saved jobs that are not prepared yet"
-            list={saved}
-            online={online}
-            emptyTitle="No saved jobs"
-            emptyDescription=""
-            onOpen={onOpen}
-            openLabel="Prepare"
-          />
-        </section>
-      )}
-    </div>
+    <section className={`jaa-rq-section jaa-rq-section--${tone}`} aria-labelledby={id}>
+      <h3 className="jaa-rq-section__title" id={id}>
+        {title}
+        {count === undefined ? null : (
+          <span className="jaa-rq-section__count">
+            <span aria-hidden="true">{formatNumber(count)}</span>
+            <span className="jaa-visually-hidden">
+              , {formatNumber(count)} {count === 1 ? 'job' : 'jobs'}
+            </span>
+          </span>
+        )}
+      </h3>
+      {children}
+    </section>
   );
 }
 
-function ReadyPanel({
+function AutoApplyEntry({ online, onReview }: { online: boolean; onReview: () => void }): ReactNode {
+  const off = useSendingOff();
+  if (off !== null) return <NotAvailableCard text={off} />;
+  return (
+    <Card
+      icon="send"
+      title="Send automatically"
+      level={3}
+      footer={
+        <Button variant="soft" iconEnd="arrow" disabled={!online} onClick={onReview}>
+          Check and send
+        </Button>
+      }
+    >
+      <p>Only to employers that allow it. You check everything before anything is sent.</p>
+    </Card>
+  );
+}
+
+function TodoPanel({
   online,
-  onOpen,
   run,
+  onOpen,
+  onApplyAll,
   onReview,
-  onOpenRun,
-}: PanelProps & {
+}: {
+  online: boolean;
   run: AutoRun | null;
+  onOpen: (application: Application) => void;
+  onApplyAll: (applicationIds: readonly string[]) => void;
   onReview: () => void;
-  onOpenRun: (runId: string) => void;
 }): ReactNode {
   const { navigate } = useShell();
   const ready = usePagedApplications({ bucket: 'ready' });
-  return (
-    <div className="jaa-stack">
-      <section className="jaa-card jaa-stack jaa-stack--tight" aria-label="Auto Apply">
-        <h3 className="jaa-rq-section-title">Auto Apply</h3>
-        {run !== null ? (
-          <>
-            <p className="jaa-muted">A run is open. Only one run can be open at a time.</p>
-            <div className="jaa-row">
-              <Button onClick={() => onOpenRun(run.id)}>View the run</Button>
-            </div>
-          </>
-        ) : (
-          <>
-            <p className="jaa-muted">
-              Sends ready applications for you, only to employers that allow it and only after you have
-              reviewed and approved the run. Nothing starts by itself.
-            </p>
-            <div className="jaa-row">
-              <Button variant="primary" disabled={!online || ready.items.length === 0} onClick={onReview}>
-                Review and start Auto Apply
-              </Button>
-            </div>
-            {ready.items.length === 0 && !ready.isLoading ? (
-              <p className="jaa-hint">There is no ready application to send.</p>
-            ) : null}
-          </>
-        )}
-      </section>
-      <ApplicationList
-        label="Ready applications"
-        list={ready}
-        online={online}
-        emptyTitle="No application is ready"
-        emptyDescription="Choose a job in Find Jobs and prepare its application. It appears here when every required answer is settled."
-        emptyAction={<Button onClick={() => navigate('find-jobs')}>Go to Find Jobs</Button>}
-        onOpen={onOpen}
+  const review = usePagedApplications({ bucket: 'needs_review' });
+  const saved = usePagedApplications({ status: 'shortlisted' });
+
+  const allLoaded = !ready.isLoading && !review.isLoading && !saved.isLoading;
+  const nothing = allLoaded && !visible(ready) && !visible(review) && !visible(saved);
+  if (nothing) {
+    return (
+      <EmptyState
+        icon="check-circle"
+        title="You are all caught up"
+        description="Nothing needs you right now. Find new jobs to apply to."
+        action={
+          <Button variant="primary" icon="search" onClick={() => navigate('find-jobs')}>
+            Find jobs
+          </Button>
+        }
       />
+    );
+  }
+
+  return (
+    <div className="jaa-stack jaa-stack--loose">
+      {visible(ready) ? (
+        <Section
+          title="Ready to apply"
+          tone="ready"
+          {...(ready.isLoading ? {} : { count: ready.items.length })}
+        >
+          {ready.items.length === 0 ? null : (
+            <div className="jaa-rq-apply-all">
+              <BigButton
+                icon="briefcase"
+                disabled={!online}
+                onClick={() => onApplyAll(ready.items.map((application) => application.id))}
+              >
+                Apply to all ready ({formatNumber(ready.items.length)})
+              </BigButton>
+              <p className="jaa-hint">One job at a time. We open the page, you copy your answers.</p>
+            </div>
+          )}
+          <ApplicationList label="Ready to apply" list={ready} online={online} onOpen={onOpen} />
+        </Section>
+      ) : null}
+
+      {visible(review) ? (
+        <Section
+          title="Waiting for you"
+          tone="answer"
+          {...(review.isLoading ? {} : { count: review.items.length })}
+        >
+          <ApplicationList label="Waiting for you" list={review} online={online} onOpen={onOpen} />
+        </Section>
+      ) : null}
+
+      {visible(saved) ? (
+        <Section title="Saved jobs" tone="saved">
+          <ApplicationList label="Saved jobs" list={saved} online={online} onOpen={onOpen} />
+        </Section>
+      ) : null}
+
+      {ready.items.length > 0 && run === null ? <AutoApplyEntry online={online} onReview={onReview} /> : null}
     </div>
   );
 }
 
-function InProgressPanel({
-  online,
-  onOpen,
-  run,
-  onOpenRun,
-}: PanelProps & { run: AutoRun | null; onOpenRun: (runId: string) => void }): ReactNode {
-  const list = usePagedApplications({ bucket: 'in_progress' }, { pollMs: IN_PROGRESS_POLL_MS });
+function RunCard({ run, onOpenRun }: { run: AutoRun; onOpenRun: (runId: string) => void }): ReactNode {
   return (
+    <Card
+      tone="primary"
+      icon="send"
+      title={`Sending automatically: ${RUN_STATUS_PRESENTATION[run.status].label}`}
+      level={3}
+      footer={
+        <Button variant="primary" iconEnd="arrow" onClick={() => onOpenRun(run.id)}>
+          See progress
+        </Button>
+      }
+    >
+      <p>
+        {formatNumber(run.sentCount)} sent, {formatNumber(run.counts.inFlight)} on the way,{' '}
+        {formatNumber(run.counts.pending)} waiting.
+      </p>
+    </Card>
+  );
+}
+
+function SendingPanel({
+  online,
+  run,
+  onOpen,
+  onOpenRun,
+  compact = false,
+}: {
+  online: boolean;
+  run: AutoRun | null;
+  onOpen: (application: Application) => void;
+  onOpenRun: (runId: string) => void;
+  /** Shown under To do: nothing at all while nothing is being sent. */
+  compact?: boolean;
+}): ReactNode {
+  const list = usePagedApplications({ bucket: 'in_progress' }, { pollMs: IN_PROGRESS_POLL_MS });
+  if (compact && run === null && !visible(list)) return null;
+  const body = (
     <div className="jaa-stack">
-      {run === null ? null : (
-        <div className="jaa-row">
-          <Button variant="primary" onClick={() => onOpenRun(run.id)}>
-            View the Auto Apply run
-          </Button>
-        </div>
-      )}
+      {run === null ? null : <RunCard run={run} onOpenRun={onOpenRun} />}
       <ApplicationList
-        label="Applications in progress"
+        label="Being sent"
         list={list}
         online={online}
-        emptyTitle="Nothing is in progress"
-        emptyDescription="Applications that an Auto Apply run is sending, or will retry, appear here."
         onOpen={onOpen}
+        action={{ label: 'See details', variant: 'secondary' }}
+        empty={
+          compact || run !== null
+            ? null
+            : {
+                icon: 'send',
+                title: 'Nothing is being sent',
+                description: 'Automatic sending is only for employers that allow it.',
+              }
+        }
       />
     </div>
   );
+  return compact ? (
+    <Section title="Being sent" tone="sending">
+      {body}
+    </Section>
+  ) : (
+    body
+  );
 }
 
-function QueueHome({
-  tab,
+function ListView({
+  segments,
+  segment,
   focus,
-  onTab,
+  onSegment,
   onOpen,
+  onApplyAll,
   onReview,
   onOpenRun,
 }: {
-  tab: QueueTab;
+  segments: boolean;
+  segment: Segment;
   focus: boolean;
-  onTab: (tab: QueueTab) => void;
+  onSegment: (segment: Segment) => void;
   onOpen: (application: Application) => void;
+  onApplyAll: (applicationIds: readonly string[]) => void;
   onReview: () => void;
   onOpenRun: (runId: string) => void;
 }): ReactNode {
   const { online } = useShell();
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    // Coming back from a detail view: put the keyboard at the top of the list again.
+    // Coming back from another view: put the keyboard at the top of the list again.
     if (focus) headingRef.current?.focus();
   }, [focus]);
   const counters = useApiQuery('countersGet');
@@ -184,50 +289,98 @@ function QueueHome({
         </span>
       </>
     );
-  const tabs: TabItem<QueueTab>[] = [
-    { id: 'needs_review', label: 'Needs review', badge: badge(counts?.needsReview) },
-    { id: 'ready', label: 'Ready', badge: badge(counts?.ready) },
-    { id: 'in_progress', label: 'In progress', badge: badge(counts?.inProgress) },
+  const tabs: TabItem<Segment>[] = [
+    {
+      id: 'todo',
+      label: 'To do',
+      icon: 'clock',
+      badge: badge(counts === undefined ? undefined : counts.needsReview + counts.ready),
+    },
+    { id: 'sending', label: 'Sending', icon: 'send', badge: badge(counts?.inProgress) },
+    {
+      id: 'done',
+      label: 'Done',
+      icon: 'check-circle',
+      badge: badge(counts === undefined ? undefined : counts.confirmedSubmitted + counts.manuallyReported),
+    },
   ];
+
+  const todo = (
+    <TodoPanel online={online} run={run} onOpen={onOpen} onApplyAll={onApplyAll} onReview={onReview} />
+  );
 
   return (
     <div className="jaa-stack jaa-rq-screen">
-      <h2 className="jaa-rq-title" tabIndex={-1} ref={headingRef}>
-        Review Queue
-      </h2>
-      {run === null ? null : (
+      <div className="jaa-screen-title">
+        <span className="jaa-screen-title__icon">
+          <Icon name="check-circle" size={22} />
+        </span>
+        <div className="jaa-screen-title__text">
+          <h2 className="jaa-rq-title" tabIndex={-1} ref={headingRef}>
+            My applications
+          </h2>
+          <p className="jaa-screen-title__sub">
+            {segments ? 'Apply, follow and see what is done.' : 'Jobs that need you, and what is being sent.'}
+          </p>
+        </div>
+      </div>
+      {run === null || (segments && segment === 'sending') ? null : (
         <Banner
           tone={run.status === 'active' ? 'info' : 'warning'}
-          title={`Auto Apply run: ${RUN_STATUS_PRESENTATION[run.status].label}`}
+          icon="send"
+          title={`Sending automatically: ${RUN_STATUS_PRESENTATION[run.status].label}`}
           action={
             <Button size="sm" onClick={() => onOpenRun(run.id)}>
-              View run
+              See progress
             </Button>
           }
         >
-          {formatNumber(run.sentCount)} sent, {formatNumber(run.counts.inFlight)} being sent now,{' '}
+          {formatNumber(run.sentCount)} sent, {formatNumber(run.counts.inFlight)} on the way,{' '}
           {formatNumber(run.counts.pending)} waiting.
         </Banner>
       )}
-      <Tabs label="Queue sections" tabs={tabs} activeId={tab} onChange={onTab} idPrefix={TAB_PREFIX} />
-      <TabPanel idPrefix={TAB_PREFIX} tabId={tab}>
-        {tab === 'needs_review' ? <NeedsReviewPanel online={online} onOpen={onOpen} /> : null}
-        {tab === 'ready' ? (
-          <ReadyPanel online={online} onOpen={onOpen} run={run} onReview={onReview} onOpenRun={onOpenRun} />
-        ) : null}
-        {tab === 'in_progress' ? (
-          <InProgressPanel online={online} onOpen={onOpen} run={run} onOpenRun={onOpenRun} />
-        ) : null}
-      </TabPanel>
+      {segments ? (
+        <>
+          <div className="jaa-rq-segments">
+            <Tabs
+              label="Applications"
+              variant="segmented"
+              tabs={tabs}
+              activeId={segment}
+              onChange={onSegment}
+              idPrefix={SEGMENT_PREFIX}
+            />
+          </div>
+          <TabPanel idPrefix={SEGMENT_PREFIX} tabId={segment}>
+            {segment === 'todo' ? todo : null}
+            {segment === 'sending' ? (
+              <SendingPanel online={online} run={run} onOpen={onOpen} onOpenRun={onOpenRun} />
+            ) : null}
+            {segment === 'done' ? <HistoryList /> : null}
+          </TabPanel>
+        </>
+      ) : (
+        <div className="jaa-stack jaa-stack--loose">
+          {todo}
+          <SendingPanel online={online} run={null} onOpen={onOpen} onOpenRun={onOpenRun} compact />
+        </div>
+      )}
     </div>
   );
 }
 
-/** The app shell imports this name from this path. It takes no props. */
-export function ReviewQueueScreen(): ReactNode {
-  const [tab, setTab] = useState<QueueTab>('needs_review');
+function QueueFlow({ segments }: { segments: boolean }): ReactNode {
+  const { screen } = useShell();
+  const [segment, setSegment] = useState<Segment>(screen === 'history' ? 'done' : 'todo');
+  // The shell may ask for History (e.g. the "Applied" tile on Home) while this screen is open.
+  const [lastScreen, setLastScreen] = useState(screen);
+  if (screen !== lastScreen) {
+    setLastScreen(screen);
+    if (screen === 'history') setSegment('done');
+    else if (screen === 'review-queue' && segment === 'done') setSegment('todo');
+  }
   const [view, setView] = useState<View>(() => {
-    // "Manual Apply" in Find Jobs (or "Open" in History) asks for one application to be opened.
+    // "Apply" in Find Jobs (or "Open" in History) asks for one application to be opened.
     const requested = peekQueueFocus();
     return requested === null ? { kind: 'list', focus: false } : { kind: 'detail', applicationId: requested };
   });
@@ -252,13 +405,15 @@ export function ReviewQueueScreen(): ReactNode {
           onOpenRun={openRun}
         />
       );
+    case 'one-by-one':
+      return <ApplyAllReady applicationIds={view.applicationIds} onExit={toList} />;
     case 'auto-review':
       return (
         <AutoApplyReview
           afterExpiry={view.afterExpiry}
           onCancel={toList}
           onStarted={(run) => {
-            setTab('in_progress');
+            setSegment('sending');
             openRun(run.id);
           }}
         />
@@ -274,14 +429,32 @@ export function ReviewQueueScreen(): ReactNode {
       );
     case 'list':
       return (
-        <QueueHome
-          tab={tab}
+        <ListView
+          segments={segments}
+          segment={segment}
           focus={view.focus}
-          onTab={setTab}
+          onSegment={setSegment}
           onOpen={(application) => setView({ kind: 'detail', applicationId: application.id })}
+          onApplyAll={(applicationIds) => setView({ kind: 'one-by-one', applicationIds })}
           onReview={() => setView({ kind: 'auto-review', afterExpiry: false })}
           onOpenRun={openRun}
         />
       );
   }
+}
+
+/**
+ * The whole Applied tab: three coloured segments To do / Sending / Done. The shell can mount this in
+ * place of its own segment switch. It takes no props; `useShell().screen === 'history'` opens Done.
+ */
+export function AppliedScreen(): ReactNode {
+  return <QueueFlow segments />;
+}
+
+/**
+ * The "To do" part of Applied (what needs you, then what is being sent), for a shell that shows
+ * History as a separate segment. It takes no props.
+ */
+export function ReviewQueueScreen(): ReactNode {
+  return <QueueFlow segments={false} />;
 }

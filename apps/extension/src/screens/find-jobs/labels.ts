@@ -6,6 +6,7 @@ import type {
   CoverageState,
   EmploymentType,
   JobStatus,
+  MatchResult,
   MatchClass,
   PayPeriod,
   PostingCompensation,
@@ -31,70 +32,71 @@ export const MAX_SEARCH_LOCATIONS = 20;
 
 export const ROUTE_FILTER_OPTIONS: readonly { value: RouteFilter; label: string; hint: string }[] = [
   {
-    value: 'easy_onsite',
-    label: 'Easy / on-site only',
-    hint: 'Only jobs where you apply on the site that lists the job.',
+    value: 'all',
+    label: 'All jobs',
+    hint: 'Easy apply and company sites.',
   },
   {
-    value: 'all',
-    label: 'All application types',
-    hint: 'Also jobs that send you to a company site, and jobs where this is not known.',
+    value: 'easy_onsite',
+    label: 'Easy apply only',
+    hint: 'You apply on the same site that shows the job.',
   },
 ];
 
+/** How you apply, in plain words. Unknown gets no chip on the card. */
 export const ROUTE_TYPE_LABEL: Readonly<Record<RouteType, { label: string; tone: Tone }>> = {
-  native: { label: 'Easy / on-site', tone: 'info' },
+  native: { label: 'Easy apply', tone: 'info' },
   external: { label: 'Company site', tone: 'neutral' },
-  unknown: { label: 'Application type unknown', tone: 'warning' },
+  unknown: { label: 'Not sure how to apply', tone: 'warning' },
 };
 
-/** Where the route information comes from. A user label never allows automatic submission. */
+/** Where we learned how you apply. A note of your own never lets anything be sent for you. */
 export const ROUTE_ORIGIN_LABEL: Readonly<Record<RouteEvidenceSource, string>> = {
-  source_metadata: 'job feed data',
-  user_label: 'your own label',
-  integration_verified: 'verified integration',
-  none: 'no evidence',
+  source_metadata: 'the job listing',
+  user_label: 'your own note',
+  integration_verified: 'a checked link with the employer',
+  none: 'nothing yet',
 };
 
 export const MATCH_CLASS_LABEL: Readonly<Record<MatchClass, { label: string; tone: Tone }>> = {
-  ready: { label: 'Ready', tone: 'success' },
-  needs_review: { label: 'Needs review', tone: 'warning' },
-  excluded: { label: 'Excluded', tone: 'danger' },
+  ready: { label: 'Good to go', tone: 'success' },
+  needs_review: { label: 'Check first', tone: 'warning' },
+  excluded: { label: 'Not a fit', tone: 'danger' },
 };
 
 export const COVERAGE_LABEL: Readonly<Record<CoverageState, { label: string; tone: Tone }>> = {
   fresh: { label: 'Up to date', tone: 'success' },
-  stale: { label: 'Out of date', tone: 'warning' },
-  failed: { label: 'Update failed', tone: 'danger' },
-  never: { label: 'Never updated', tone: 'neutral' },
+  stale: { label: 'A bit old', tone: 'warning' },
+  failed: { label: 'Not working', tone: 'danger' },
+  never: { label: 'Not checked yet', tone: 'neutral' },
 };
 
 export const JOB_STATUS_LABEL: Readonly<Record<JobStatus, { label: string; tone: Tone } | null>> = {
   active: null,
-  stale: { label: 'Posting may be out of date', tone: 'warning' },
-  expired: { label: 'Posting expired', tone: 'danger' },
+  stale: { label: 'May be old', tone: 'warning' },
+  expired: { label: 'Closed', tone: 'danger' },
 };
 
 export const APPLICATION_STATUS_LABEL: Readonly<Record<ApplicationStatus, string>> = {
   discovered: 'Found',
   shortlisted: 'Saved',
   draft_ready: 'Ready to apply',
-  needs_review: 'Needs your review',
-  queued: 'Queued for Auto Apply',
-  submitting: 'Being submitted',
-  submitted: 'Confirmed submitted',
-  submitted_manual: 'Submitted manually (your report)',
+  needs_review: 'Waiting for you',
+  queued: 'Waiting to be sent',
+  submitting: 'Being sent',
+  submitted: 'Applied',
+  submitted_manual: 'You applied',
   skipped: 'Skipped',
-  failed_retryable: 'Failed, will be retried',
-  failed_final: 'Failed',
-  unknown_outcome: 'Outcome unknown',
+  failed_retryable: 'Not sent yet, trying again',
+  failed_final: 'Not sent',
+  unknown_outcome: 'Not sure it was sent',
 };
 
 export const SEARCH_STATUS_LABEL: Readonly<Record<SearchRunStatus, string>> = {
-  queued: 'Search queued',
-  running: 'Search running',
+  queued: 'Getting ready',
+  running: 'Looking for jobs',
   completed: 'Search finished',
-  partial: 'Search finished with some sources missing',
+  partial: 'Search finished, some sites missing',
   failed: 'Search failed',
 };
 
@@ -179,4 +181,67 @@ export function formatScore(score: number): string {
   return new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(
     score,
   );
+}
+
+/** "Dubai, United Arab Emirates" or "Anywhere in India": short enough for a chip. */
+export function shortLocation(location: TargetLocation): string {
+  const country = countryName(location.country) ?? location.country;
+  return location.city === null ? `Anywhere in ${country}` : `${location.city}, ${country}`;
+}
+
+export type MatchTier = 'great' | 'good' | 'fair' | 'low';
+
+/** The colour and words of the match badge, from the score (0 to 100) and the server's group. */
+export function matchTier(score: number, classification: MatchClass): { tier: MatchTier; label: string } {
+  if (classification === 'excluded') return { tier: 'low', label: 'Not a fit' };
+  if (score >= 80) return { tier: 'great', label: 'Great match' };
+  if (score >= 60) return { tier: 'good', label: 'Good match' };
+  return { tier: 'fair', label: 'Fair match' };
+}
+
+/** "82.5" -> "83%". */
+export function scorePercent(score: number): string {
+  const whole = Math.round(Math.min(100, Math.max(0, score)));
+  return `${formatNumber(whole)}%`;
+}
+
+/** The match signals that can give a reason chip. */
+type ChipSignal = 'skills' | 'location' | 'experience';
+
+/**
+ * Two or three short words that say why a job fits ("Fortinet", "Dubai", "5+ years"), read from
+ * what the match found. Read defensively: the client does not validate the signals.
+ */
+export function reasonChips(match: MatchResult, max = 3): string[] {
+  const signals: unknown = (match as { signals?: unknown }).signals;
+  if (typeof signals !== 'object' || signals === null) return [];
+  const take = (key: ChipSignal, count: number): string[] => {
+    const signal: unknown = (signals as Record<string, unknown>)[key];
+    if (typeof signal !== 'object' || signal === null) return [];
+    const matched: unknown = (signal as { matched?: unknown }).matched;
+    if (!Array.isArray(matched)) return [];
+    return matched
+      .filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '')
+      .map((entry) => entry.trim().replace(/\byears\b/u, 'yrs'))
+      .filter((entry) => entry.length <= 28)
+      .slice(0, count);
+  };
+  const chips = [...take('skills', 2), ...take('location', 1), ...take('experience', 1)];
+  return [...new Set(chips)].slice(0, max);
+}
+
+const AVATAR_TONES = ['violet', 'teal', 'amber', 'sky'] as const;
+export type AvatarTone = (typeof AVATAR_TONES)[number];
+
+/** A stable colour per company, so the same employer always looks the same. */
+export function companyTone(company: string): AvatarTone {
+  let hash = 0;
+  for (const char of company) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) % 9973;
+  return AVATAR_TONES[hash % AVATAR_TONES.length] ?? 'violet';
+}
+
+/** The first letter of the company, for its round badge. */
+export function companyInitial(company: string): string {
+  const first = company.trim().match(/\p{L}|\p{N}/u)?.[0];
+  return first === undefined ? '?' : first.toLocaleUpperCase();
 }

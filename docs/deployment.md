@@ -26,6 +26,8 @@ Compose v2. A swap file (1.5 GB, `vm.swappiness=20`) is required. Inbound ports 
 /opt/jaa/state/                    deployed-sha, previous-sha, failed-sha, held-sha, attempts, last-deploy.json
 /opt/jaa/bin/                      jaa-deploy, jaa-backup, jaa-compose
 /opt/jaa/caddy/{data,config,etc}   certificates and the Caddyfile at a fixed mount path
+/opt/jaa/caddy/site                the public website (deploy/site of the running release), mounted read-only
+/opt/jaa/downloads/                the extension ZIP and its checksum, mounted read-only (publish-extension.sh)
 /opt/jaa/config/                   operator files, mounted read-only at /config in the containers (boards.json)
 /opt/jaa/data/postgres             database files
 /opt/jaa/data/objects              CV objects
@@ -36,15 +38,15 @@ Compose v2. A swap file (1.5 GB, `vm.swappiness=20`) is required. Inbound ports 
 
 One Compose project named `jaa` (`deploy/compose.prod.yml`). One application image runs with different commands.
 
-| service       | image and command                           | memory limit | notes                                                                              |
-| ------------- | ------------------------------------------- | ------------ | ---------------------------------------------------------------------------------- |
-| `caddy`       | `caddy:2.11.9-alpine`, ports 80 and 443     | 96 MB        | TLS, reverse proxy to `api:8787`; in staging also `/fixtures/*` to `fixtures:8790` |
-| `api`         | app image, `node apps/api/dist/main.mjs`    | 288 MB       | published on `127.0.0.1:8787` for the health check only                            |
-| `worker`      | app image, `node apps/worker/dist/main.mjs` | 384 MB       | includes the CV parser child                                                       |
-| `postgres`    | `postgres:19.0-alpine`                      | 256 MB       | data mounted at `/var/lib/postgresql`; never published                             |
-| `objectstore` | `versity/versitygw:v1.11.0`                 | 128 MB       | S3-compatible server on `/opt/jaa/data/objects`; never published                   |
-| `fixtures`    | app image, `node fixtures/dist/server.mjs`  | 128 MB       | Compose profile `staging` only: the sample employer and the fixture feeds          |
-| `cli`         | app image, `node apps/api/dist/cli.mjs`     | 192 MB       | Compose profile `ops`: one-off commands (migrate, seed, operator commands)         |
+| service       | image and command                           | memory limit | notes                                                                                   |
+| ------------- | ------------------------------------------- | ------------ | --------------------------------------------------------------------------------------- |
+| `caddy`       | `caddy:2.11.9-alpine`, ports 80 and 443     | 96 MB        | TLS, API paths to `api:8787`, the website and `/download/*`; staging also `/fixtures/*` |
+| `api`         | app image, `node apps/api/dist/main.mjs`    | 288 MB       | published on `127.0.0.1:8787` for the health check only                                 |
+| `worker`      | app image, `node apps/worker/dist/main.mjs` | 384 MB       | includes the CV parser child                                                            |
+| `postgres`    | `postgres:19.0-alpine`                      | 256 MB       | data mounted at `/var/lib/postgresql`; never published                                  |
+| `objectstore` | `versity/versitygw:v1.11.0`                 | 128 MB       | S3-compatible server on `/opt/jaa/data/objects`; never published                        |
+| `fixtures`    | app image, `node fixtures/dist/server.mjs`  | 128 MB       | Compose profile `staging` only: the sample employer and the fixture feeds               |
+| `cli`         | app image, `node apps/api/dist/cli.mjs`     | 192 MB       | Compose profile `ops`: one-off commands (migrate, seed, operator commands)              |
 
 All services restart unless stopped. The application containers run as a non-root user with a read-only root
 file system and all capabilities dropped. Caddy has no access log on purpose, because request lines can carry
@@ -193,6 +195,63 @@ Caddy does not route `/fixtures/*`.
 Staging data (demo accounts, fixture boards, fixture grants) remains in the database after the switch. Fixture
 grants are refused by the policy in production, but a clean database is the better start for a real launch:
 either start production on a fresh server or drop and recreate the database before step 6.
+
+## Website and extension download
+
+Caddy also serves a small static website about the extension, on the same site address as the API:
+
+| path                           | served from                             | notes                                                                        |
+| ------------------------------ | --------------------------------------- | ---------------------------------------------------------------------------- |
+| `/v1/*`, `/healthz`, `/readyz` | `api:8787`                              | unchanged; the API's default CSP `default-src 'none'`                        |
+| `/fixtures/*`                  | `fixtures:8790`                         | staging only                                                                 |
+| `/download/*`                  | `/opt/jaa/downloads` (`/srv/downloads`) | ZIP files as attachments, cached 5 minutes, no directory listing             |
+| everything else                | `/opt/jaa/caddy/site` (`/srv/site`)     | `index.html`, `install.html`, `privacy.html`; `/install` works too; 404 page |
+
+The pages are plain HTML with one stylesheet (`site.css`), one small script (`site.js`) and WebP screenshots in
+`img/`. Nothing is loaded from another host, so the site's Content-Security-Policy is strict:
+`default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none';
+base-uri 'none'; form-action 'none'`. There are no cookies, analytics or access logs. Pages are sent with
+`Cache-Control: no-cache` (revalidated through ETag), the stylesheet, script and images with one hour.
+
+**The website is part of every release.** `release.sh` copies `deploy/site` of the release into
+`/opt/jaa/caddy/site` before `compose up`. The copy is made in place (the directory is a bind mount and must
+stay the same directory) and files the release no longer has are removed. Caddy reads the files on each
+request, so a website change needs no Caddy restart. To change the site, edit `deploy/site/` and deploy as
+usual. The privacy page is `deploy/site/privacy.html`: it follows [privacy-notice-template.md](privacy-notice-template.md)
+with generic operator wording; replace the operator details before launch.
+
+**The extension ZIP is published separately**, because it is built on a workstation with the server's origin.
+The "Add to Chrome" buttons link to `/download/job-application-assistant.zip`, a stable name, and then open the
+install guide. Until a ZIP is published that link answers with the website's 404 page.
+
+1. Build the self-hosted production extension for this server (`<host>` is `JAA_SITE_ADDRESS`):
+
+   ```sh
+   JAA_PRODUCTION_API_ORIGIN=https://<host> pnpm --filter @jaa/extension exec tsx scripts/build.ts production --release --self-hosted
+   ```
+
+2. Copy the ZIP to the server and publish it:
+
+   ```sh
+   scp apps/extension/release/job-application-assistant-production-<version>.zip <server>:/tmp/jaa-extension.zip
+   ssh <server> 'sudo bash /opt/jaa/releases/$(cat /opt/jaa/state/deployed-sha)/server/publish-extension.sh /tmp/jaa-extension.zip && rm /tmp/jaa-extension.zip'
+   ```
+
+   `publish-extension.sh` checks that the file is a ZIP with `manifest.json` at its root (Manifest V3, no
+   absolute or `..` entry names), then installs it atomically as `/opt/jaa/downloads/job-application-assistant.zip`
+   with `job-application-assistant.zip.sha256` beside it. It prints the version and the checksum.
+
+3. Check: `curl -sI https://<host>/download/job-application-assistant.zip` shows `200` and
+   `Content-Disposition: attachment`; `https://<host>/` shows the website.
+
+Users install the ZIP with Load unpacked (steps on `/install.html`). The extension id must stay
+`kdambiaeipboakeknfnhhgfedgamddje` (the key in the manifest fixes it), which `ALLOWED_EXTENSION_IDS` holds.
+While the Google OAuth consent screen is in testing mode, every user's Google account must be added as a test
+user first, otherwise Google answers "Access blocked"; the install guide tells users to ask the operator.
+
+Rolling back a release does not roll back the website copy or the published ZIP. The first deploy that
+contains this change needs nothing extra: the Compose file mounts both directories and `release.sh` creates
+them.
 
 ## Backups and restore
 

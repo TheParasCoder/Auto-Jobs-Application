@@ -123,8 +123,8 @@ export function SignInScreen({ endReason = null }: SignInScreenProps): ReactNode
       </div>
 
       <p className="jaa-hint">
-        Signing in opens a Google window. Your Google password is never shown to this extension, and nothing
-        is searched or sent anywhere until you ask for it.
+        A Google window opens to sign you in. We never see your password. Nothing is searched or sent until
+        you ask.
       </p>
     </div>
   );

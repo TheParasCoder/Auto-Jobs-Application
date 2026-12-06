@@ -23,7 +23,7 @@ export function ReceiptDetails({
     ) : (
       <ErrorState
         error={receipt.error}
-        title="The receipt could not be loaded"
+        title="We could not load the receipt"
         onRetry={receipt.refetch}
         retryDisabled={!online}
       />
@@ -38,7 +38,7 @@ export function ReceiptDetails({
         <dd>{data.providerReceiptId}</dd>
       </div>
       <div>
-        <dt>Accepted by the employer’s system</dt>
+        <dt>Accepted by the employer</dt>
         <dd>
           <time dateTime={data.acceptedAt}>{formatDateTime(data.acceptedAt)}</time>
         </dd>
@@ -57,17 +57,17 @@ export function ReceiptDetails({
         <dt>How it was confirmed</dt>
         <dd>
           {data.reconciled
-            ? 'Found by a later check with the employer’s system, after an unclear first answer.'
-            : 'Confirmed directly when it was sent.'}
+            ? 'We checked again later, after an unclear first answer.'
+            : 'Right away, when it was sent.'}
         </dd>
       </div>
       <div>
-        <dt>Fields answered</dt>
+        <dt>Questions answered</dt>
         <dd>{formatNumber(data.summary.questionIds.length)}</dd>
       </div>
       {data.summary.cvSha256 === null ? null : (
         <div>
-          <dt>CV file fingerprint</dt>
+          <dt>CV file check code</dt>
           <dd className="jaa-rq-host">{data.summary.cvSha256.slice(0, 16)}…</dd>
         </div>
       )}

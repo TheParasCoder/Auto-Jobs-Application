@@ -111,9 +111,9 @@ export function formatYearMonth(value: string, locale?: string): string {
 }
 
 export function formatPeriod(start: string | null, end: string | null): string {
-  if (start === null && end === null) return 'Dates not given';
-  const from = start === null ? 'Start not given' : formatYearMonth(start);
-  const to = end === null ? 'end not given' : end === 'present' ? 'present' : formatYearMonth(end);
+  if (start === null && end === null) return 'No dates';
+  const from = start === null ? 'Start unknown' : formatYearMonth(start);
+  const to = end === null ? 'end unknown' : end === 'present' ? 'now' : formatYearMonth(end);
   return `${from} – ${to}`;
 }
 
@@ -127,12 +127,12 @@ export function locationText(value: LocationValue | null): string | null {
 // --- scalar paths (the fields a proposal can replace) ----------------------------------------
 
 export const SCALAR_LABELS: Readonly<Record<ProfileScalarPath, string>> = {
-  'contact.fullName': 'Full name',
+  'contact.fullName': 'Name',
   'contact.email': 'Email',
   'contact.phone': 'Phone',
-  'contact.location': 'Location',
-  headline: 'Headline',
-  summary: 'Summary',
+  'contact.location': 'Lives in',
+  headline: 'Job title',
+  summary: 'About me',
 };
 
 /** The text of a scalar field, or null when it is empty. */

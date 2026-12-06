@@ -1,87 +1,179 @@
-/* Design tokens. Light is the default; dark follows the system setting. Every text/background pair
-   below meets WCAG AA contrast (4.5:1 for text, 3:1 for control borders and focus rings). */
+/* Design tokens. Light is the default; dark follows the system setting with the same hues.
+   Every text/background pair below meets WCAG AA (4.5:1 for text, 3:1 for control borders and focus).
+
+   Palette (named by role, so screens never hard-code a colour):
+   - primary  indigo -> violet: header, main buttons, links, focus, selected tab
+   - success  teal / green: done, ready, saved
+   - warning  warm amber: "needs you"
+   - danger   soft coral: problems
+   - info     soft indigo: neutral notes
+   - tiles    violet, teal, amber, sky: the four Home counters
+
+   Older names (--jaa-accent, --jaa-surface, ...) are kept with the same meaning: screen CSS uses them. */
 :root {
   color-scheme: light dark;
 
+  /* --- type ------------------------------------------------------------------------------ */
   --jaa-font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --jaa-font-mono: ui-monospace, 'Cascadia Mono', Consolas, 'Liberation Mono', monospace;
-  --jaa-text-sm: 0.8125rem;
-  --jaa-text-md: 0.875rem;
-  --jaa-text-lg: 1rem;
-  --jaa-text-xl: 1.125rem;
-  --jaa-line: 1.45;
+  --jaa-text-xs: 0.75rem; /* 12 px: tab labels and tiny chips only */
+  --jaa-text-sm: 0.875rem; /* 14 px: hints */
+  --jaa-text-md: 0.9375rem; /* 15 px: body */
+  --jaa-text-lg: 1.0625rem; /* 17 px: card titles */
+  --jaa-text-xl: 1.25rem; /* 20 px: screen titles */
+  --jaa-text-2xl: 1.625rem; /* 26 px: greeting, big numbers */
+  --jaa-line: 1.5;
+  --jaa-weight-bold: 700;
 
+  /* --- space and shape ------------------------------------------------------------------- */
   --jaa-space-1: 0.25rem;
   --jaa-space-2: 0.5rem;
   --jaa-space-3: 0.75rem;
   --jaa-space-4: 1rem;
   --jaa-space-5: 1.5rem;
   --jaa-space-6: 2rem;
-  --jaa-radius: 6px;
-  --jaa-radius-lg: 10px;
-  --jaa-target: 2.25rem; /* minimum height of a click target */
+  --jaa-radius-sm: 8px;
+  --jaa-radius: 12px; /* controls */
+  --jaa-radius-lg: 16px; /* cards */
+  --jaa-radius-pill: 999px;
+  --jaa-target: 2.75rem; /* 44 px: minimum height of a click target */
+  --jaa-target-lg: 3.5rem; /* 56 px: the one big action of a screen */
+  --jaa-tabbar-height: 4rem;
 
-  --jaa-bg: #ffffff;
-  --jaa-surface: #f5f6f8;
+  /* --- surfaces -------------------------------------------------------------------------- */
+  --jaa-bg: #f6f5ff;
+  --jaa-surface: #efedfb;
   --jaa-surface-raised: #ffffff;
-  --jaa-border: #c9ced6;
-  --jaa-border-strong: #6b7280;
-  --jaa-text: #16191d;
-  --jaa-text-muted: #4b5563;
-  --jaa-accent: #1d4ed8;
-  --jaa-accent-hover: #1e40af;
-  --jaa-on-accent: #ffffff;
-  --jaa-focus: #1d4ed8;
-  --jaa-backdrop: rgb(15 23 42 / 55%);
+  --jaa-border: #dcd8f0;
+  --jaa-border-strong: #6e6a8f;
+  --jaa-text: #1b1838;
+  --jaa-text-muted: #55507a;
+  --jaa-backdrop: rgb(27 24 56 / 55%);
+  --jaa-shadow-sm: 0 1px 2px rgb(49 40 120 / 8%), 0 1px 3px rgb(49 40 120 / 6%);
+  --jaa-shadow: 0 4px 14px rgb(49 40 120 / 10%), 0 1px 3px rgb(49 40 120 / 8%);
+  --jaa-shadow-lg: 0 10px 30px rgb(49 40 120 / 18%);
 
-  --jaa-info-bg: #e8f0fe;
-  --jaa-info-text: #173a8c;
-  --jaa-info-border: #9db8f2;
-  --jaa-success-bg: #e3f4e8;
-  --jaa-success-text: #14532d;
-  --jaa-success-border: #86c79a;
-  --jaa-warning-bg: #fdf1d3;
-  --jaa-warning-text: #6b3d00;
-  --jaa-warning-border: #d9a441;
-  --jaa-danger-bg: #fde8e8;
-  --jaa-danger-text: #8f1d1d;
-  --jaa-danger-border: #e39a9a;
-  --jaa-danger: #b42318;
-  --jaa-danger-hover: #8f1d1d;
-  --jaa-neutral-bg: #e9ebef;
-  --jaa-neutral-text: #2c333d;
+  /* --- primary --------------------------------------------------------------------------- */
+  --jaa-primary: #4f46e5;
+  --jaa-primary-strong: #4338ca;
+  --jaa-primary-soft: #eceaff;
+  --jaa-primary-soft-text: #3730a3;
+  --jaa-on-primary: #ffffff;
+  --jaa-gradient: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+  --jaa-gradient-hover: linear-gradient(135deg, #4338ca 0%, #6d28d9 100%);
+  --jaa-gradient-soft: linear-gradient(135deg, #eef0ff 0%, #f5edff 100%);
+
+  /* Older names, same meaning. */
+  --jaa-accent: var(--jaa-primary);
+  --jaa-accent-hover: var(--jaa-primary-strong);
+  --jaa-on-accent: var(--jaa-on-primary);
+  --jaa-focus: #4f46e5;
+
+  /* --- status ---------------------------------------------------------------------------- */
+  --jaa-info-bg: #ecedff;
+  --jaa-info-text: #312e9a;
+  --jaa-info-border: #b4b6f5;
+  --jaa-info-strong: #5b5bd6;
+
+  --jaa-success-bg: #e3f7f1;
+  --jaa-success-text: #0b5a4f;
+  --jaa-success-border: #8fd8c6;
+  --jaa-success: #0f8a76; /* icons, progress, borders */
+
+  --jaa-warning-bg: #fff3d9;
+  --jaa-warning-text: #7a3f00;
+  --jaa-warning-border: #f2c063;
+  --jaa-warning: #d97706;
+
+  --jaa-danger-bg: #ffecea;
+  --jaa-danger-text: #9b1c24;
+  --jaa-danger-border: #f5aaa6;
+  --jaa-danger: #c0333b; /* danger buttons: white text on it is 5.6:1 */
+  --jaa-danger-hover: #a3242c;
+  --jaa-coral: #f2675f; /* decorative only */
+
+  --jaa-neutral-bg: #ebe9f5;
+  --jaa-neutral-text: #3a3660;
+
+  /* --- tiles (Home counters) ------------------------------------------------------------- */
+  --jaa-tile-violet-bg: #efe9ff;
+  --jaa-tile-violet-text: #4c1d95;
+  --jaa-tile-violet-icon: #7c3aed;
+  --jaa-tile-teal-bg: #ddf6ef;
+  --jaa-tile-teal-text: #0b5a4f;
+  --jaa-tile-teal-icon: #0f8a76;
+  --jaa-tile-amber-bg: #fff0d1;
+  --jaa-tile-amber-text: #7a3f00;
+  --jaa-tile-amber-icon: #d97706;
+  --jaa-tile-sky-bg: #dff1ff;
+  --jaa-tile-sky-text: #0b4a75;
+  --jaa-tile-sky-icon: #0284c7;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --jaa-bg: #14171c;
-    --jaa-surface: #1c2027;
-    --jaa-surface-raised: #232831;
-    --jaa-border: #3b4350;
-    --jaa-border-strong: #8e99a8;
-    --jaa-text: #eef0f3;
-    --jaa-text-muted: #b3bcc8;
-    --jaa-accent: #8ab4ff;
-    --jaa-accent-hover: #a9c7ff;
-    --jaa-on-accent: #0b1b3d;
-    --jaa-focus: #a9c7ff;
+    --jaa-bg: #12111f;
+    --jaa-surface: #1d1b32;
+    --jaa-surface-raised: #242240;
+    --jaa-border: #3a3760;
+    --jaa-border-strong: #9a96c4;
+    --jaa-text: #f2f1ff;
+    --jaa-text-muted: #bdb9e0;
     --jaa-backdrop: rgb(0 0 0 / 65%);
+    --jaa-shadow-sm: 0 1px 2px rgb(0 0 0 / 35%);
+    --jaa-shadow: 0 4px 14px rgb(0 0 0 / 40%);
+    --jaa-shadow-lg: 0 10px 30px rgb(0 0 0 / 50%);
 
-    --jaa-info-bg: #16284d;
-    --jaa-info-text: #cfe0ff;
-    --jaa-info-border: #35549a;
-    --jaa-success-bg: #12301d;
-    --jaa-success-text: #c4efd1;
-    --jaa-success-border: #2f7a48;
-    --jaa-warning-bg: #3a2a06;
-    --jaa-warning-text: #ffe2a6;
-    --jaa-warning-border: #8f6a14;
-    --jaa-danger-bg: #3d1414;
-    --jaa-danger-text: #ffd0d0;
-    --jaa-danger-border: #9a3a3a;
-    --jaa-danger: #ff9b93;
-    --jaa-danger-hover: #ffb9b3;
-    --jaa-neutral-bg: #2b313b;
-    --jaa-neutral-text: #dde2e9;
+    --jaa-primary: #a5b4fc;
+    --jaa-primary-strong: #c7d2fe;
+    --jaa-primary-soft: #2c2a5a;
+    --jaa-primary-soft-text: #dcdcff;
+    --jaa-on-primary: #ffffff;
+    --jaa-gradient: linear-gradient(135deg, #4338ca 0%, #6d28d9 100%);
+    --jaa-gradient-hover: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+    --jaa-gradient-soft: linear-gradient(135deg, #24224a 0%, #2d2150 100%);
+
+    --jaa-accent: #a5b4fc;
+    --jaa-accent-hover: #c7d2fe;
+    --jaa-on-accent: #1e1b4b;
+    --jaa-focus: #c7d2fe;
+
+    --jaa-info-bg: #232250;
+    --jaa-info-text: #d6d7ff;
+    --jaa-info-border: #4c4ba0;
+    --jaa-info-strong: #a5b4fc;
+
+    --jaa-success-bg: #0f2f2a;
+    --jaa-success-text: #b5f0e0;
+    --jaa-success-border: #22786a;
+    --jaa-success: #4fd1b5;
+
+    --jaa-warning-bg: #36260a;
+    --jaa-warning-text: #ffe0a3;
+    --jaa-warning-border: #8a6416;
+    --jaa-warning: #fbbf24;
+
+    --jaa-danger-bg: #3a1619;
+    --jaa-danger-text: #ffd2cf;
+    --jaa-danger-border: #94393f;
+    --jaa-danger: #ff8f88;
+    --jaa-danger-hover: #ffb2ac;
+    --jaa-coral: #ff8f88;
+
+    --jaa-neutral-bg: #2c2a48;
+    --jaa-neutral-text: #e0def5;
+
+    --jaa-tile-violet-bg: #2a2150;
+    --jaa-tile-violet-text: #e4d9ff;
+    --jaa-tile-violet-icon: #b794ff;
+    --jaa-tile-teal-bg: #0f2f2a;
+    --jaa-tile-teal-text: #b5f0e0;
+    --jaa-tile-teal-icon: #4fd1b5;
+    --jaa-tile-amber-bg: #36260a;
+    --jaa-tile-amber-text: #ffe0a3;
+    --jaa-tile-amber-icon: #fbbf24;
+    --jaa-tile-sky-bg: #0d2a40;
+    --jaa-tile-sky-text: #c4e6ff;
+    --jaa-tile-sky-icon: #5cc2ff;
   }
 }

@@ -6,8 +6,9 @@ import type { ChromeMock } from '../../../test/chrome-mock';
 import { apiError, json } from '../../../test/fake-api';
 import { clearQueryCache } from '../../state/query';
 import { requestQueueFocus, takeQueueFocus } from '../find-jobs/queue-handoff';
-import { ReviewQueueScreen } from '.';
+import { AppliedScreen, ReviewQueueScreen } from '.';
 import { MANUAL_REPORT_LABEL } from './ApplicationDetail';
+import { NOT_AVAILABLE_TEXT } from './AutoApplyReview';
 import { saveBlob } from './save-blob';
 import {
   COUNTERS,
@@ -19,6 +20,7 @@ import {
   makeJob,
   makeJobDetail,
   makeKit,
+  makeMe,
   makeResume,
   makeRun,
   page,
@@ -34,30 +36,32 @@ const APP = `/v1/applications/${IDS.app1}`;
 let chromeMock: ChromeMock;
 let backend: Backend;
 
+const platform = () =>
+  makeApplication({
+    id: IDS.app2,
+    jobId: IDS.job2,
+    job: makeJob({ id: IDS.job2, title: 'Platform Engineer', company: 'Fabrikam' }),
+    status: 'unknown_outcome',
+  });
+
 beforeEach(async () => {
   chromeMock = await signIn();
   backend = createBackend();
   backend.on('GET', '/v1/counters', COUNTERS);
   backend.on('GET', '/v1/auto-runs/current', { run: null });
+  backend.on('GET', '/v1/policy', {
+    env: 'test',
+    submissionsEnabled: false,
+    killSwitch: { global: false, providers: [] },
+    providers: [],
+  });
   backend.on('GET', '/v1/applications', (request) => {
     const bucket = request.url.searchParams.get('bucket');
-    if (bucket === 'needs_review') {
-      return json(
-        200,
-        page([
-          makeApplication(),
-          makeApplication({
-            id: IDS.app2,
-            jobId: IDS.job2,
-            job: makeJob({ id: IDS.job2, title: 'Platform Engineer', company: 'Fabrikam' }),
-            status: 'unknown_outcome',
-          }),
-        ]),
-      );
-    }
+    if (bucket === 'needs_review') return json(200, page([makeApplication(), platform()]));
     return json(200, page([]));
   });
   backend.on('GET', APP, makeDetail());
+  backend.on('GET', `/v1/applications/${IDS.app2}`, makeDetail({ ...platform(), draft: null }));
   backend.on('GET', `/v1/jobs/${IDS.job1}`, makeJobDetail());
   backend.on('GET', '/v1/resumes', {
     items: [
@@ -71,10 +75,11 @@ afterEach(() => {
   takeQueueFocus();
 });
 
+/** Opens the application through the hand-over that Find Jobs and History use. */
 async function openDetail(): Promise<ReturnType<typeof userEvent.setup>> {
   const user = userEvent.setup();
+  requestQueueFocus(IDS.app1);
   renderInShell(<ReviewQueueScreen />);
-  await user.click(await screen.findByRole('button', { name: 'Review: Backend Engineer' }));
   await screen.findByRole('heading', { level: 2, name: 'Backend Engineer' });
   return user;
 }
@@ -86,57 +91,97 @@ const question = (label: string): HTMLElement => {
   return item;
 };
 
-describe('Review Queue lists', () => {
-  it('loads the Needs review bucket first, with a loading state, counts on the tabs and one status per item', async () => {
+const readyApp = (id: string, job: string, title: string, company: string) =>
+  makeApplication({
+    id,
+    jobId: job,
+    job: makeJob({ id: job, title, company }),
+    status: 'draft_ready',
+    bucket: 'ready',
+  });
+
+describe('Applied: To do', () => {
+  it('loads every to-do list with a loading state, one status per card and one action', async () => {
     renderInShell(<ReviewQueueScreen />);
 
-    expect(screen.getByRole('status', { busy: true })).toHaveTextContent(/Loading/);
-    const list = await screen.findByRole('list', { name: 'Applications that need review' });
+    expect(screen.getAllByRole('status', { busy: true }).length).toBeGreaterThan(0);
+    const list = await screen.findByRole('list', { name: 'Waiting for you' });
     expect(within(list).getByRole('heading', { level: 3, name: 'Backend Engineer' })).toBeInTheDocument();
-    expect(within(list).getByText('Outcome unknown, needs your check')).toBeInTheDocument();
-    expect(within(list).getAllByText('Easy / on-site apply', { exact: false })).toHaveLength(2);
+    for (const card of within(list).getAllByRole('listitem')) {
+      const statuses = [...card.querySelectorAll('.jaa-badge')].filter((badge) =>
+        badge.closest('p')?.textContent?.startsWith('Status:'),
+      );
+      expect(statuses).toHaveLength(1);
+    }
+    expect(within(list).getByText('Not sure it arrived')).toBeInTheDocument();
     // Money always carries its currency code.
     expect(within(list).getAllByText(/AED\s18,000 – AED\s22,000 per month/)).toHaveLength(2);
 
-    expect(await screen.findByRole('tab', { name: 'Needs review, 2 applications' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    expect(screen.getByRole('tab', { name: 'Ready, 1 application' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'In progress, 0 applications' })).toBeInTheDocument();
+    // "Answer 2 questions" is read from the detail; the unclear one asks what happened.
+    expect(
+      await within(list).findByRole('button', { name: /^Answer 2 questions:?\s*Backend Engineer$/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(list).getByRole('button', { name: /^Tell us what happened:?\s*Platform Engineer$/ }),
+    ).toBeInTheDocument();
+    expect(within(list).getAllByRole('button')).toHaveLength(2);
 
     const listCalls = backend.calls('GET', '/v1/applications');
-    expect(listCalls.some((call) => call.url.searchParams.get('bucket') === 'needs_review')).toBe(true);
+    for (const bucket of ['ready', 'needs_review', 'in_progress']) {
+      expect(listCalls.some((call) => call.url.searchParams.get('bucket') === bucket)).toBe(true);
+    }
     expect(listCalls.some((call) => call.url.searchParams.get('status') === 'shortlisted')).toBe(true);
   });
 
-  it('moves between the tabs with the arrow keys and shows the empty state of a bucket', async () => {
+  it('opens the checklist of an application from its card', async () => {
     const user = userEvent.setup();
     renderInShell(<ReviewQueueScreen />);
-    const first = await screen.findByRole('tab', { name: /Needs review/ });
 
-    first.focus();
-    await user.keyboard('{ArrowRight}');
+    await user.click(
+      await screen.findByRole('button', { name: /^Answer 2 questions:?\s*Backend Engineer$/ }),
+    );
 
-    expect(screen.getByRole('tab', { name: /Ready/ })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tab', { name: /Ready/ })).toHaveFocus();
-    expect(await screen.findByRole('heading', { name: 'No application is ready' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Backend Engineer' })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Back to my list' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'My applications' })).toHaveFocus();
+  });
+
+  it('says "Apply now" on a ready card and offers to apply to all ready jobs', async () => {
+    backend.on('GET', '/v1/applications', (request) =>
+      json(
+        200,
+        page(
+          request.url.searchParams.get('bucket') === 'ready'
+            ? [readyApp(IDS.app1, IDS.job1, 'Backend Engineer', 'Northwind Labs')]
+            : [],
+        ),
+      ),
+    );
+    renderInShell(<ReviewQueueScreen />);
+
+    const list = await screen.findByRole('list', { name: 'Ready to apply' });
     expect(
-      backend
-        .calls('GET', '/v1/applications')
-        .some((call) => call.url.searchParams.get('bucket') === 'ready'),
-    ).toBe(true);
-    // Nothing is ready, so Auto Apply cannot be started from here.
-    expect(screen.getByRole('button', { name: 'Review and start Auto Apply' })).toBeDisabled();
+      within(list).getByRole('button', { name: /^Apply now:?\s*Backend Engineer$/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply to all ready (1)' })).toBeEnabled();
+  });
 
-    await user.keyboard('{ArrowRight}');
-    expect(await screen.findByRole('heading', { name: 'Nothing is in progress' })).toBeInTheDocument();
+  it('shows a friendly empty state that leads to Find jobs', async () => {
+    const user = userEvent.setup();
+    backend.on('GET', '/v1/applications', page([]));
+    const view = renderInShell(<ReviewQueueScreen />);
+
+    expect(await screen.findByRole('heading', { name: 'You are all caught up' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Find jobs' }));
+    expect(view.navigate).toHaveBeenCalledWith('find-jobs');
   });
 
   it('shows the message of the error envelope and retries', async () => {
     const user = userEvent.setup();
-    backend.on('GET', '/v1/applications', () =>
-      apiError(503, 'service_unavailable', 'The queue is being maintained.'),
+    backend.on('GET', '/v1/applications', (request) =>
+      request.url.searchParams.get('bucket') === 'needs_review'
+        ? apiError(503, 'service_unavailable', 'The queue is being maintained.')
+        : json(200, page([])),
     );
     renderInShell(<ReviewQueueScreen />);
 
@@ -144,9 +189,11 @@ describe('Review Queue lists', () => {
     expect(alert).toHaveTextContent('The queue is being maintained.');
     expect(alert).toHaveTextContent('Reference: req_test_1');
 
-    backend.on('GET', '/v1/applications', page([makeApplication()]));
+    backend.on('GET', '/v1/applications', (request) =>
+      json(200, page(request.url.searchParams.get('bucket') === 'needs_review' ? [makeApplication()] : [])),
+    );
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('button', { name: 'Review: Backend Engineer' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 3, name: 'Backend Engineer' })).toBeInTheDocument();
   });
 
   it('loads the next page with the cursor of the previous one', async () => {
@@ -162,11 +209,11 @@ describe('Review Queue lists', () => {
     });
     renderInShell(<ReviewQueueScreen />);
 
-    await user.click(await screen.findByRole('button', { name: 'Load more' }));
+    await user.click(await screen.findByRole('button', { name: 'Show more' }));
 
     expect(await screen.findByRole('heading', { level: 3, name: 'Data Engineer' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 3, name: 'Backend Engineer' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   });
 
   it('opens the application that Find Jobs asked for', async () => {
@@ -177,51 +224,231 @@ describe('Review Queue lists', () => {
     expect(backend.calls('GET', APP)).not.toHaveLength(0);
   });
 
-  it('shows an open Auto Apply run on every tab', async () => {
+  it('shows an open automatic sending round above the lists', async () => {
     backend.on('GET', '/v1/auto-runs/current', { run: makeRun({ status: 'paused' }) });
     renderInShell(<ReviewQueueScreen />);
 
-    expect(await screen.findByText('Auto Apply run: Paused')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'View run' })).toBeEnabled();
+    expect(await screen.findByText('Sending automatically: Paused')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'See progress' })).toBeEnabled();
+  });
+
+  it('says kindly that automatic sending is not available, never as an error', async () => {
+    backend.on('GET', '/v1/applications', (request) =>
+      json(
+        200,
+        page(
+          request.url.searchParams.get('bucket') === 'ready'
+            ? [readyApp(IDS.app1, IDS.job1, 'Backend Engineer', 'Northwind Labs')]
+            : [],
+        ),
+      ),
+    );
+    renderInShell(<ReviewQueueScreen />, {
+      me: makeMe({ features: { submissionsEnabled: false, devAuth: false } }),
+    });
+
+    expect(await screen.findByText(NOT_AVAILABLE_TEXT)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Not available for these jobs' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check and send' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 
-describe('Review Queue item detail', () => {
-  it('shows the job, destination, route, CV, fields, answers with evidence, open questions and the checklist', async () => {
-    await openDetail();
+describe('Applied: segments', () => {
+  it('shows To do, Sending and Done with counts, moved through with the arrow keys', async () => {
+    const user = userEvent.setup();
+    backend.on('GET', '/v1/applications', (request) =>
+      json(200, page(request.url.searchParams.get('bucket') === 'needs_review' ? [makeApplication()] : [])),
+    );
+    renderInShell(<AppliedScreen />);
+
+    const todo = await screen.findByRole('tab', { name: 'To do, 3 applications' });
+    expect(todo).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Sending, 0 applications' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Done, 0 applications' })).toBeInTheDocument();
+
+    todo.focus();
+    await user.keyboard('{ArrowRight}');
+    const sending = screen.getByRole('tab', { name: /^Sending/ });
+    expect(sending).toHaveAttribute('aria-selected', 'true');
+    expect(sending).toHaveFocus();
+    expect(await screen.findByRole('heading', { name: 'Nothing is being sent' })).toBeInTheDocument();
+
+    await user.keyboard('{ArrowRight}');
+    expect(await screen.findByRole('heading', { name: 'No applications yet' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sent by you' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('opens on Done when the shell asks for History', async () => {
+    renderInShell(<AppliedScreen />, { screen: 'history' });
+
+    expect(await screen.findByRole('tab', { name: /^Done/ })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('heading', { name: 'No applications yet' })).toBeInTheDocument();
+  });
+});
+
+describe('Apply to all ready, one by one', () => {
+  const READY_2 = `/v1/applications/${IDS.app2}`;
+
+  beforeEach(() => {
+    backend.on('GET', '/v1/applications', (request) =>
+      json(
+        200,
+        page(
+          request.url.searchParams.get('bucket') === 'ready'
+            ? [
+                readyApp(IDS.app1, IDS.job1, 'Backend Engineer', 'Northwind Labs'),
+                readyApp(IDS.app2, IDS.job2, 'Platform Engineer', 'Fabrikam'),
+              ]
+            : [],
+        ),
+      ),
+    );
+    const resolvedDraft = makeDraft({
+      status: 'ready',
+      answers: makeDraft().answers.map((answer) =>
+        answer.status === 'needs_review'
+          ? {
+              questionId: answer.questionId,
+              status: 'resolved' as const,
+              value: answer.questionId === 'q_auth' ? true : 20000,
+              display: answer.questionId === 'q_auth' ? 'Yes' : 'AED 20,000 per month',
+              source: {},
+              evidence: [],
+              conversion: null,
+            }
+          : answer,
+      ),
+    });
+    backend.on('GET', APP, makeDetail({ status: 'draft_ready', bucket: 'ready', draft: resolvedDraft }));
+    backend.on(
+      'GET',
+      READY_2,
+      makeDetail({
+        ...readyApp(IDS.app2, IDS.job2, 'Platform Engineer', 'Fabrikam'),
+        draft: resolvedDraft,
+      }),
+    );
+    backend.on('GET', `/v1/jobs/${IDS.job2}`, makeJobDetail({ id: IDS.job2 }));
+    backend.on('POST', `${APP}/handoff`, {
+      url: 'https://jobs.northwind.example/postings/42/apply',
+      hostname: 'jobs.northwind.example',
+      idn: false,
+      routeType: 'native',
+      portal: null,
+    });
+  });
+
+  it('opens each job page from the click, offers the answers to copy and marks it sent on "Done"', async () => {
+    const user = userEvent.setup();
+    renderInShell(<ReviewQueueScreen />);
+    backend.on('POST', `${APP}/manual-report`, makeApplication({ status: 'submitted_manual' }));
+
+    await user.click(await screen.findByRole('button', { name: 'Apply to all ready (2)' }));
+
+    expect(await screen.findByRole('heading', { level: 3, name: 'Backend Engineer' })).toHaveFocus();
+    expect(screen.getByText('Job 1 of 2')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'Jobs done' })).toHaveAttribute('aria-valuenow', '0');
+    const answers = screen.getByRole('list', { name: 'Your answers' });
+    expect(within(answers).getByRole('button', { name: 'Copy answer to Seniority' })).toBeEnabled();
+    expect(within(answers).getByRole('button', { name: 'Copy answer to Expected salary' })).toBeEnabled();
+    expect(chromeMock.api.tabs.create).not.toHaveBeenCalled();
+
+    await screen.findByText('jobs.northwind.example');
+    await user.click(screen.getByRole('button', { name: 'Open application page' }));
+    await waitFor(() =>
+      expect(chromeMock.api.tabs.create).toHaveBeenCalledWith({
+        url: 'https://jobs.northwind.example/postings/42/apply',
+        active: true,
+      }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Done, next job' }));
+
+    expect(await screen.findByRole('heading', { level: 3, name: 'Platform Engineer' })).toBeInTheDocument();
+    const calls = backend.calls('POST', `${APP}/manual-report`);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.headers.get('Idempotency-Key')).toMatch(/^[\w-]{16,128}$/);
+    expect(screen.getByText('Job 2 of 2')).toBeInTheDocument();
+
+    // Skip changes nothing on the server.
+    await user.click(screen.getByRole('button', { name: 'Skip for now' }));
+    expect(await screen.findByRole('heading', { name: 'All done!' })).toHaveFocus();
+    expect(screen.getByText('You applied to 1 job. Well done!')).toBeInTheDocument();
+    expect(backend.calls('POST', `${READY_2}/manual-report`)).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Back to my list' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'My applications' })).toBeInTheDocument();
+  });
+
+  it('keeps the same key when "Done" is pressed again after a failure, and works offline only for reading', async () => {
+    const user = userEvent.setup();
+    const view = renderInShell(<ReviewQueueScreen />);
+    backend.on('POST', `${APP}/manual-report`, () =>
+      apiError(503, 'service_unavailable', 'Please try again shortly.'),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Apply to all ready (2)' }));
+    await screen.findByRole('heading', { level: 3, name: 'Backend Engineer' });
+
+    await user.click(screen.getByRole('button', { name: 'Done, next job' }));
+    expect(await screen.findByText('Please try again shortly.')).toBeInTheDocument();
+    expect(screen.getByText('Job 1 of 2')).toBeInTheDocument();
+
+    backend.on('POST', `${APP}/manual-report`, makeApplication({ status: 'submitted_manual' }));
+    await user.click(screen.getByRole('button', { name: 'Done, next job' }));
+    await screen.findByRole('heading', { level: 3, name: 'Platform Engineer' });
+    const keys = backend
+      .calls('POST', `${APP}/manual-report`)
+      .map((call) => call.headers.get('Idempotency-Key'));
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+
+    view.setOnline(false);
+    expect(screen.getByRole('button', { name: 'Done, next job' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Open application page' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Copy answer to Seniority' })).toBeEnabled();
+  });
+});
+
+describe('Application checklist', () => {
+  it('shows the job, where you apply, the CV, your answers, the questions waiting and the extras', async () => {
+    const user = await openDetail();
 
     expect(screen.getByText('Northwind Labs')).toBeInTheDocument();
     expect(await screen.findByText('jobs.northwind.example')).toBeInTheDocument();
-    expect(screen.getAllByText(/verified by the integration/).length).toBeGreaterThan(0);
+    expect(screen.getByText('Quick apply')).toBeInTheDocument();
     expect(screen.getByText('Version 1')).toBeInTheDocument();
     expect(screen.getAllByText('asha-verma-cv.pdf').length).toBeGreaterThan(0);
 
-    const fields = screen.getByRole('list', { name: 'Expected fields' });
-    expect(within(fields).getAllByRole('heading', { level: 4 })).toHaveLength(5);
-    expect(screen.getByText('2 of 5 fields need your answer.')).toBeInTheDocument();
+    const answers = screen.getByRole('list', { name: 'Your answers' });
+    expect(within(answers).getAllByRole('heading', { level: 4 })).toHaveLength(3);
+    const waiting = screen.getByRole('list', { name: 'Questions waiting' });
+    expect(within(waiting).getAllByRole('heading', { level: 4 })).toHaveLength(2);
+    expect(screen.getByText('2 left')).toBeInTheDocument();
 
     const name = question('Full name');
     expect(within(name).getByText('Asha Verma')).toBeInTheDocument();
-    expect(within(name).getByRole('list', { name: 'Evidence for Full name' })).toHaveTextContent(
+    expect(within(name).getByText('From your profile')).toBeInTheDocument();
+    await user.click(within(name).getByText('Where we found it'));
+    expect(within(name).getByRole('list', { name: 'Found in your CV: Full name' })).toHaveTextContent(
       'ASHA VERMA, Backend Engineer',
     );
     expect(within(name).getByText(/Your CV, page 1/)).toBeInTheDocument();
-    expect(within(name).getByText('Source: your approved profile.')).toBeInTheDocument();
 
     const salary = question('Expected salary');
-    expect(within(salary).getByText('Needs your answer')).toBeInTheDocument();
-    expect(within(salary).getByText(/does not say whether it means gross or net/)).toBeInTheDocument();
+    expect(within(salary).getByText('It does not say gross or net, base or total.')).toBeInTheDocument();
     expect(within(salary).getByText('Your saved figure is gross base pay per month.')).toBeInTheDocument();
     // The unit is spelled out next to the input.
     expect(
       within(salary).getAllByText(/AED per month, gross, base pay, expected pay/).length,
     ).toBeGreaterThan(0);
 
-    const checklist = screen.getByRole('region', { name: 'Checklist before you apply' });
-    expect(within(checklist).getByText(/done, required/)).toBeInTheDocument();
-    expect(within(checklist).getByText(/to do, required/)).toBeInTheDocument();
-
-    const auto = screen.getByRole('region', { name: 'Auto Apply' });
+    await user.click(screen.getByText('More options'));
+    const checklist = screen.getByRole('region', { name: 'Before you apply' });
+    expect(within(checklist).getByText(/\(done\)/)).toBeInTheDocument();
+    expect(within(checklist).getByText(/\(to do\)/)).toBeInTheDocument();
+    const auto = screen.getByRole('region', { name: 'Automatic sending' });
+    expect(within(auto).getByText('Not available for this job. You can apply yourself.')).toBeInTheDocument();
     expect(within(auto).getByText('A required answer needs your review.')).toBeInTheDocument();
   });
 
@@ -277,9 +504,10 @@ describe('Review Queue item detail', () => {
 
     await waitFor(() => expect(backend.calls('PUT', `${APP}/draft/answers/q_salary`)).toHaveLength(1));
     expect(backend.calls('PUT', `${APP}/draft/answers/q_salary`)[0]!.body).toEqual({ value: 20000 });
-    expect(await within(question('Expected salary')).findByText('AED 20,000 per month')).toBeInTheDocument();
-    expect(screen.getByText('1 of 5 fields need your answer.')).toBeInTheDocument();
-    // Keyboard users land on the question they just answered.
+    // The answered question moves to "Your answers", and the keyboard follows it.
+    const answers = screen.getByRole('list', { name: 'Your answers' });
+    expect(await within(answers).findByText('AED 20,000 per month')).toBeInTheDocument();
+    expect(screen.getByText('1 left')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 4, name: 'Expected salary' })).toHaveFocus();
   });
 
@@ -293,7 +521,7 @@ describe('Review Queue item detail', () => {
       within(salary).getByRole('checkbox', { name: /Also save this answer for future applications/ }),
     );
     await user.selectOptions(
-      within(salary).getByRole('combobox', { name: /When may the saved answer be reused/ }),
+      within(salary).getByRole('combobox', { name: /When may we use it again/ }),
       'Use it automatically',
     );
     await user.click(within(salary).getByRole('button', { name: 'Save answer to Expected salary' }));
@@ -305,15 +533,15 @@ describe('Review Queue item detail', () => {
     });
   });
 
-  it('never offers reuse for a sensitive question and sends a yes/no answer chosen with the keyboard', async () => {
+  it('never offers reuse for a personal question and sends a yes/no answer chosen with the keyboard', async () => {
     const user = await openDetail();
     const path = `${APP}/draft/answers/q_auth`;
     backend.on('PUT', path, makeDetail());
     const auth = question('Are you legally authorised to work in the UAE?');
 
-    expect(within(auth).getByText('Sensitive: Work authorisation statement')).toBeInTheDocument();
+    expect(within(auth).getByText('Personal: Right to work')).toBeInTheDocument();
     expect(within(auth).queryByRole('checkbox', { name: /save this answer/i })).toBeNull();
-    expect(within(auth).getByText(/Sensitive answers are never saved for reuse/)).toBeInTheDocument();
+    expect(within(auth).getByText(/We never save them/)).toBeInTheDocument();
 
     await user.click(within(auth).getByRole('button', { name: /Save answer/ }));
     expect(within(auth).getByText('Choose Yes or No.')).toBeInTheDocument();
@@ -355,7 +583,7 @@ describe('Review Queue item detail', () => {
     expect(backend.calls('PUT', path)[0]!.body).toEqual({ value: 'Short note' });
   });
 
-  it('changes the CV version by preparing the application again with that version', async () => {
+  it('changes the CV by preparing the application again with that version', async () => {
     const user = await openDetail();
     backend.on(
       'POST',
@@ -368,17 +596,20 @@ describe('Review Queue item detail', () => {
       }),
     );
 
-    const select = await screen.findByRole('combobox', { name: 'CV version for this application' });
+    const change = screen.getByRole('button', { name: 'Change the CV' });
+    expect(change).toHaveAttribute('aria-expanded', 'false');
+    await user.click(change);
+    const select = await screen.findByRole('combobox', { name: 'CV for this job' });
     expect(select).toHaveValue(IDS.cv1);
-    await user.selectOptions(select, 'Version 2: asha-verma-cv-v2.pdf');
-    await user.click(screen.getByRole('button', { name: 'Use this CV and prepare again' }));
+    await user.selectOptions(select, 'asha-verma-cv-v2.pdf (version 2)');
+    await user.click(screen.getByRole('button', { name: 'Use this CV' }));
 
     await waitFor(() => expect(backend.calls('POST', `${APP}/draft`)).toHaveLength(1));
     expect(backend.calls('POST', `${APP}/draft`)[0]!.body).toEqual({ cvAssetId: IDS.cv2 });
     expect(await screen.findByText('Version 2')).toBeInTheDocument();
   });
 
-  it('offers to prepare an application that has no draft yet', async () => {
+  it('offers to get an application ready that has no draft yet', async () => {
     backend.on(
       'GET',
       APP,
@@ -387,17 +618,17 @@ describe('Review Queue item detail', () => {
     backend.on('POST', `${APP}/draft`, makeDetail());
     const user = await openDetail();
 
-    expect(screen.getByText('This application has not been prepared yet.')).toBeInTheDocument();
-    expect(screen.queryByRole('list', { name: 'Expected fields' })).toBeNull();
-    await user.click(await screen.findByRole('button', { name: 'Prepare application' }));
+    expect(screen.getByText('We have not prepared this application yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Your answers' })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Get it ready' }));
 
     await waitFor(() => expect(backend.calls('POST', `${APP}/draft`)).toHaveLength(1));
     expect(backend.calls('POST', `${APP}/draft`)[0]!.body).toEqual({ cvAssetId: IDS.cv1 });
-    expect(await screen.findByRole('list', { name: 'Expected fields' })).toBeInTheDocument();
+    expect(await screen.findByRole('list', { name: 'Your answers' })).toBeInTheDocument();
   });
 });
 
-describe('Review Queue handoff and manual actions', () => {
+describe('Application page and manual actions', () => {
   const handoff = (overrides: object = {}) => ({
     url: 'https://jobs.northwind.example/postings/42/apply',
     hostname: 'jobs.northwind.example',
@@ -440,7 +671,7 @@ describe('Review Queue handoff and manual actions', () => {
     await user.click(screen.getByRole('button', { name: 'Open application page' }));
 
     expect(await screen.findByText('Check the address before you continue')).toBeInTheDocument();
-    expect(screen.getByText('Internationalised address: check it carefully')).toBeInTheDocument();
+    expect(screen.getByText('Unusual address: check it carefully')).toBeInTheDocument();
     expect(chromeMock.api.tabs.create).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Open xn--nrthwind-n4a.example' }));
@@ -466,7 +697,7 @@ describe('Review Queue handoff and manual actions', () => {
 
     const refusal = (await screen.findByText('The page was not opened')).closest('[role="alert"]');
     expect(refusal).toHaveTextContent(
-      'The service named jobs.northwind.example, but the address it gave leads to apply.elsewhere.example.',
+      'We expected jobs.northwind.example, but the link goes to apply.elsewhere.example.',
     );
     expect(screen.queryByRole('button', { name: /^Open (jobs|apply)\./ })).toBeNull();
     expect(chromeMock.api.tabs.create).not.toHaveBeenCalled();
@@ -510,7 +741,7 @@ describe('Review Queue handoff and manual actions', () => {
     await user.click(screen.getByRole('button', { name: 'Open application page' }));
 
     expect(await screen.findByText('Check the address before you continue')).toBeInTheDocument();
-    expect(screen.getByText('Internationalised address: check it carefully')).toBeInTheDocument();
+    expect(screen.getByText('Unusual address: check it carefully')).toBeInTheDocument();
     expect(chromeMock.api.tabs.create).not.toHaveBeenCalled();
   });
 
@@ -530,26 +761,26 @@ describe('Review Queue handoff and manual actions', () => {
     expect(chromeMock.api.tabs.create).not.toHaveBeenCalled();
   });
 
-  it('does not offer the application page of an expired posting', async () => {
+  it('does not offer the application page of a closed job', async () => {
     backend.on('GET', APP, makeDetail({ job: makeJob({ status: 'expired' }) }));
     await openDetail();
 
-    expect(screen.getByText(/This posting has expired/)).toBeInTheDocument();
+    expect(screen.getByText('This job has closed. You cannot apply to it any more.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open application page' })).toBeNull();
-    expect(screen.getByText(/its application page is not opened/)).toBeInTheDocument();
+    expect(screen.getByText('This job has closed, so its page is not opened.')).toBeInTheDocument();
   });
 
-  it('reports a manual submission only after confirmation and retries with the same idempotency key', async () => {
+  it('marks it applied only after confirmation and retries with the same idempotency key', async () => {
     const user = await openDetail();
     const path = `${APP}/manual-report`;
     backend.on('POST', path, () => apiError(503, 'service_unavailable', 'Please try again shortly.'));
 
     await user.click(screen.getByRole('button', { name: MANUAL_REPORT_LABEL }));
-    const dialog = await screen.findByRole('dialog', { name: 'Mark as submitted manually?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Did you send this application?' });
     expect(backend.calls('POST', path)).toHaveLength(0);
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
 
-    await user.click(within(dialog).getByRole('button', { name: 'Yes, I sent it myself' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Yes, I sent it' }));
     expect(await within(dialog).findByText('Please try again shortly.')).toBeInTheDocument();
 
     backend.on('POST', path, makeApplication({ status: 'submitted_manual', bucket: 'manually_reported' }));
@@ -562,7 +793,7 @@ describe('Review Queue handoff and manual actions', () => {
         manualReportedAt: '2026-12-03T08:00:00.000Z',
       }),
     );
-    await user.click(within(dialog).getByRole('button', { name: 'Yes, I sent it myself' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Yes, I sent it' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const calls = backend.calls('POST', path);
@@ -570,7 +801,8 @@ describe('Review Queue handoff and manual actions', () => {
     const key = calls[0]!.headers.get('Idempotency-Key');
     expect(key).toMatch(/^[\w-]{16,128}$/);
     expect(calls[1]!.headers.get('Idempotency-Key')).toBe(key);
-    expect(await screen.findByText('Submitted manually (your report)')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Sent by you' })).toBeInTheDocument();
+    expect(screen.getByText(/The employer has not confirmed it to us/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: MANUAL_REPORT_LABEL })).toBeNull();
   });
 
@@ -579,6 +811,7 @@ describe('Review Queue handoff and manual actions', () => {
     backend.on('POST', `${APP}/skip`, makeApplication({ status: 'skipped', bucket: null }));
     backend.on('GET', APP, makeDetail({ status: 'skipped', bucket: null }));
 
+    await user.click(screen.getByText('More options'));
     await user.click(screen.getByRole('button', { name: 'Skip this job' }));
 
     const restore = await screen.findByRole('button', { name: 'Restore this job' });
@@ -593,32 +826,32 @@ describe('Review Queue handoff and manual actions', () => {
     expect(backend.calls('POST', `${APP}/restore`)).toHaveLength(1);
   });
 
-  it('settles an unknown outcome with one of the three choices', async () => {
+  it('settles an unclear outcome with one of the three choices', async () => {
     backend.on('GET', APP, makeDetail({ status: 'unknown_outcome' }));
     const user = await openDetail();
     const path = `${APP}/reconcile`;
     backend.on('POST', path, makeApplication({ status: 'draft_ready', bucket: 'ready' }));
-    const panelName = 'We could not confirm whether this application arrived';
+    const panelName = 'Did your application arrive?';
 
     const panel = screen.getByRole('region', { name: panelName });
     expect(within(panel).getAllByRole('radio')).toHaveLength(3);
     // No manual page opening while an application may already have arrived.
     expect(screen.queryByRole('button', { name: 'Open application page' })).toBeNull();
 
-    await user.click(within(panel).getByRole('button', { name: 'Confirm my choice' }));
-    expect(within(panel).getByRole('alert')).toHaveTextContent('Choose one of the three options first.');
+    await user.click(within(panel).getByRole('button', { name: 'Save my answer' }));
+    expect(within(panel).getByRole('alert')).toHaveTextContent('Choose one answer first.');
     expect(backend.calls('POST', path)).toHaveLength(0);
 
-    await user.click(within(panel).getByRole('radio', { name: 'It did not arrive: prepare it again' }));
+    await user.click(within(panel).getByRole('radio', { name: 'It did not arrive: get it ready again' }));
     backend.on('GET', APP, makeDetail({ status: 'draft_ready', bucket: 'ready' }));
-    await user.click(within(panel).getByRole('button', { name: 'Confirm my choice' }));
+    await user.click(within(panel).getByRole('button', { name: 'Save my answer' }));
 
     await waitFor(() => expect(backend.calls('POST', path)).toHaveLength(1));
     expect(backend.calls('POST', path)[0]!.body).toEqual({ resolution: 'not_received_retry' });
     await waitFor(() => expect(screen.queryByRole('region', { name: panelName })).toBeNull());
   });
 
-  it('opens the profile kit from the keyboard, copies a field and downloads the selected CV', async () => {
+  it('opens the profile details from the keyboard, copies a field and downloads the CV', async () => {
     const user = await openDetail();
     backend.on('GET', '/v1/profile/kit', makeKit());
     backend.on(
@@ -633,15 +866,16 @@ describe('Review Queue handoff and manual actions', () => {
           },
         }),
     );
+    await user.click(screen.getByText('More options'));
     expect(backend.calls('GET', '/v1/profile/kit')).toHaveLength(0);
 
-    const toggle = screen.getByRole('button', { name: 'Show profile kit' });
+    const toggle = screen.getByRole('button', { name: 'Show my profile details' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     toggle.focus();
     await user.keyboard('{Enter}');
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
-    const kit = await screen.findByRole('group', { name: 'Show profile kit' });
+    const kit = await screen.findByRole('group', { name: 'Show my profile details' });
     await user.click(await within(kit).findByRole('button', { name: 'Copy Email' }));
     expect(await navigator.clipboard.readText()).toBe('asha.verma@example.com');
     expect(within(kit).getByRole('button', { name: 'Copy Notice period' })).toBeInTheDocument();
@@ -654,9 +888,11 @@ describe('Review Queue handoff and manual actions', () => {
 
   it('keeps loaded data readable offline and disables everything that writes', async () => {
     const user = userEvent.setup();
+    requestQueueFocus(IDS.app1);
     const view = renderInShell(<ReviewQueueScreen />);
-    await user.click(await screen.findByRole('button', { name: 'Review: Backend Engineer' }));
-    await screen.findByRole('combobox', { name: 'CV version for this application' });
+    await screen.findByRole('heading', { level: 2, name: 'Backend Engineer' });
+    await user.click(screen.getByRole('button', { name: 'Change the CV' }));
+    await screen.findByRole('combobox', { name: 'CV for this job' });
 
     view.setOnline(false);
 
@@ -664,7 +900,8 @@ describe('Review Queue handoff and manual actions', () => {
     expect(screen.getByRole('button', { name: 'Open application page' })).toBeDisabled();
     expect(screen.getByRole('button', { name: MANUAL_REPORT_LABEL })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Skip this job' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Prepare again' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Get it ready again' })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'CV for this job' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Save answer to Expected salary' })).toBeDisabled();
     // Copying needs no network.
     expect(screen.getByRole('button', { name: 'Copy answer to Full name' })).toBeEnabled();

@@ -25,9 +25,9 @@ describe('Account screen', () => {
   it('shows who is signed in and the build target, version and server', () => {
     renderInShell(<AccountScreen />);
 
-    expect(screen.getByRole('heading', { level: 2, name: 'Account' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'My account' })).toBeInTheDocument();
     expect(screen.getByText('asha.verma@example.com')).toBeInTheDocument();
-    const build = screen.getByRole('region', { name: 'About this build' });
+    const build = screen.getByRole('region', { name: 'About this app' });
     expect(build).toHaveTextContent('0.0.0');
     expect(build).toHaveTextContent('local-test');
     expect(build).toHaveTextContent('https://api.jaa-unit.example (test)');
@@ -86,20 +86,20 @@ describe('Account screen', () => {
         : apiError(404, 'not_found');
     renderInShell(<AccountScreen />);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Export my data' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Download my data' }));
 
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]?.name).toBe('jaa-export-2026-12-06.json');
     expect(JSON.parse(await saved[0]!.blob.text())).toEqual({ formatVersion: 1, answers: [] });
     expect(api.to('/v1/account/export')[0]?.method).toBe('GET');
-    expect(await screen.findByText(/Export downloaded/)).toBeInTheDocument();
+    expect(await screen.findByText(/Look in your browser/)).toBeInTheDocument();
   });
 
   it('shows the server message when the export fails', async () => {
     handler = () => apiError(429, 'rate_limited', 'Too many exports. Try again later.');
     renderInShell(<AccountScreen />);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Export my data' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Download my data' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many exports. Try again later.');
   });
@@ -113,7 +113,7 @@ describe('Account screen', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
     const dialog = screen.getByRole('dialog', { name: 'Delete your account?' });
-    const confirm = within(dialog).getByRole('button', { name: 'Delete account for good' });
+    const confirm = within(dialog).getByRole('button', { name: 'Delete for good' });
     const box = within(dialog).getByRole('textbox', { name: /Type DELETE MY ACCOUNT to confirm/ });
     expect(confirm).toBeDisabled();
 
@@ -139,7 +139,7 @@ describe('Account screen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
     const dialog = screen.getByRole('dialog');
     await userEvent.type(within(dialog).getByRole('textbox'), 'DELETE MY ACCOUNT');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete account for good' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete for good' }));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'An Auto Apply run is still active. Stop it first.',
@@ -162,7 +162,7 @@ describe('Account screen', () => {
 
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Sign out everywhere' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Export my data' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Download my data' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Delete my account' })).toBeDisabled();
     expect(screen.getByText(/You are offline/)).toBeInTheDocument();
   });

@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import type { ApplicationRef, JobSummary, MatchClass, RouteFilter, SearchResult } from '@jaa/contracts';
-import { Banner, Button, EmptyState, ErrorState, errorMessage, Select, Skeleton } from '../../components';
+import { Banner, Button, EmptyState, ErrorState, errorMessage, Skeleton } from '../../components';
 import { isNetworkFailure } from '../../lib/api-client';
 import { formatNumber } from '../../lib/format';
 import { announce } from '../../state/announce';
@@ -9,21 +9,20 @@ import { useShell } from '../../state/shell';
 import { ResultCard } from './ResultCard';
 import type { Results } from './use-results';
 
-const CLASS_OPTIONS = [
-  { value: 'any', label: 'All matches' },
-  { value: 'ready', label: 'Ready' },
-  { value: 'needs_review', label: 'Needs review' },
-  { value: 'excluded', label: 'Excluded' },
-] as const;
-
-const toClass = (value: string): MatchClass | null =>
-  value === 'ready' || value === 'needs_review' || value === 'excluded' ? value : null;
-
 export interface ResultsPanelProps {
   results: Results;
   routeFilter: RouteFilter;
   classification: MatchClass | null;
   onClassification: (classification: MatchClass | null) => void;
+  /** Back to "All jobs" from "Easy apply only". */
+  onAllRoutes: () => void;
+  /** Search again without the city of each place; null when no place has a city. */
+  onWiderPlace: (() => void) | null;
+  /** The "Find jobs" button cannot run now (offline, already running...). */
+  searchBlocked: boolean;
+  askAboutDuplicates: boolean;
+  /** One short line under the heading, e.g. when the search ran. */
+  summary?: ReactNode;
   onOpen: (jobId: string) => void;
   onApplication: (jobId: string, application: ApplicationRef) => void;
 }
@@ -39,6 +38,11 @@ export function ResultsPanel({
   routeFilter,
   classification,
   onClassification,
+  onAllRoutes,
+  onWiderPlace,
+  searchBlocked,
+  askAboutDuplicates,
+  summary,
   onOpen,
   onApplication,
 }: ResultsPanelProps): ReactNode {
@@ -79,18 +83,43 @@ export function ResultsPanel({
       />
     );
   } else if (results.items.length === 0) {
-    body = (
-      <EmptyState
-        title="No jobs to show"
-        description={
-          classification !== null
-            ? 'No job of this search is in the group you chose. Choose “All matches” to see the others.'
-            : routeFilter === 'easy_onsite'
-              ? 'No job of this search is known to be Easy / on-site. Choose “All application types” to see the others.'
-              : 'This search found no job that matches your titles and skills. Try other titles or locations, or add a job from a portal.'
-        }
-      />
-    );
+    body =
+      classification !== null ? (
+        <EmptyState
+          icon="search"
+          title="No jobs in this group"
+          description="Other jobs from this search are hidden by your filter."
+          action={
+            <Button variant="soft" onClick={() => onClassification(null)}>
+              Show all matches
+            </Button>
+          }
+        />
+      ) : routeFilter === 'easy_onsite' ? (
+        <EmptyState
+          icon="search"
+          title="No Easy apply jobs this time"
+          description="Jobs on company sites are hidden by your filter."
+          action={
+            <Button variant="soft" onClick={onAllRoutes}>
+              Show all jobs
+            </Button>
+          }
+        />
+      ) : (
+        <EmptyState
+          icon="search"
+          title="No jobs found yet"
+          description="Try a wider place or other job titles. Or search on a job site below."
+          action={
+            onWiderPlace === null ? undefined : (
+              <Button variant="primary" icon="search" disabled={searchBlocked} onClick={onWiderPlace}>
+                Try a wider place
+              </Button>
+            )
+          }
+        />
+      );
   } else {
     body = (
       <>
@@ -105,17 +134,17 @@ export function ResultsPanel({
               onDuplicateDismissed={(jobId) =>
                 results.patch(jobId, (current) => ({ ...current, probableDuplicateOf: null }))
               }
+              askAboutDuplicates={askAboutDuplicates}
             />
           ))}
         </ul>
-        <p className="jaa-hint" role="status">
+        <p className="jaa-hint jaa-fj-center" role="status">
           Showing {formatNumber(results.items.length)} {results.items.length === 1 ? 'job' : 'jobs'}
           {results.nextCursor === null ? '. That is all of them.' : '. There are more.'}
         </p>
         {results.moreError === undefined ? null : (
           <p className="jaa-field-error" role="alert">
-            <span aria-hidden="true">! </span>More results could not be loaded:{' '}
-            {errorMessage(results.moreError)}
+            <span aria-hidden="true">! </span>More jobs could not be loaded: {errorMessage(results.moreError)}
           </p>
         )}
         {results.nextCursor === null ? null : (
@@ -128,14 +157,11 @@ export function ResultsPanel({
   }
 
   return (
-    <section className="jaa-stack" aria-labelledby={headingId}>
-      <h3 id={headingId}>Results</h3>
-      <Select
-        label="Show"
-        value={classification ?? 'any'}
-        onValueChange={(value) => onClassification(toClass(value))}
-        options={CLASS_OPTIONS}
-      />
+    <section className="jaa-stack jaa-stack--tight" aria-labelledby={headingId}>
+      <h3 id={headingId} className="jaa-fj-section-title">
+        <span aria-hidden="true">✨ </span>Your matches
+      </h3>
+      {summary === undefined ? null : <p className="jaa-hint">{summary}</p>}
       {merged === null ? null : (
         <Banner
           tone="success"
@@ -147,7 +173,7 @@ export function ResultsPanel({
           }
           onDismiss={() => setMerged(null)}
         >
-          They are now shown and counted as one job. This affects only your own list.
+          Now shown as one job.
           {unmerge.error === undefined ? null : ` Undo did not work: ${errorMessage(unmerge.error)}`}
         </Banner>
       )}

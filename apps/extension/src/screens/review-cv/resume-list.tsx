@@ -1,21 +1,20 @@
 import { useState, type ReactNode } from 'react';
 import type { Resume } from '@jaa/contracts';
-import { Badge, Button, errorMessage } from '../../components';
+import { Badge, Button, errorMessage, Icon } from '../../components';
 import { api } from '../../lib/api-client';
-import { formatBytes, formatDateTime } from '../../lib/format';
+import { formatBytes, formatDate } from '../../lib/format';
 import { announce } from '../../state/announce';
-import { queryKey, useApiMutation } from '../../state/api';
+import { useApiMutation } from '../../state/api';
 import { safeFilename, saveBlob } from '../account/save-file';
+import { AFTER_RESUME_CHANGE } from './progress';
 import { isProcessing, resumeMessage, STATUS_LABELS } from './resume-messages';
 import './review-cv.css';
-
-const AFTER_RESUME_CHANGE = [queryKey('resumeList'), queryKey('profileGet')] as const;
 
 export interface ResumeListProps {
   resumes: readonly Resume[];
   /** Offline: everything that writes is switched off. */
   disabled: boolean;
-  /** "Finish manually": continue to the profile editor without a readable CV. */
+  /** "Fill in by hand": continue to the details without a readable CV. */
   onFinishManually: () => void;
   /** "Upload a different file": move the focus to the file picker. */
   onReplace: () => void;
@@ -49,7 +48,7 @@ function ResumeRow({
   const select = useApiMutation('resumeSelect', {
     invalidate: AFTER_RESUME_CHANGE,
     onSuccess: () => {
-      announce(`${resume.filename} is now the CV used for applications`);
+      announce(`We will send ${resume.filename} with your applications`);
       onActiveChanged();
     },
   });
@@ -90,22 +89,26 @@ function ResumeRow({
   };
 
   return (
-    <li className="jaa-rc-item" aria-busy={processing || undefined}>
-      <div className="jaa-rc-item__head">
-        <strong className="jaa-rc-wrap">{resume.filename}</strong>
-        <span className="jaa-row">
-          {resume.isActive ? <Badge tone="success">Active CV</Badge> : null}
-          <Badge tone={status.tone}>{status.label}</Badge>
+    <li className="jaa-rc-cv" aria-busy={processing || undefined}>
+      <div className="jaa-rc-cv__head">
+        <span className="jaa-rc-cv__icon">
+          <Icon name="file" size={20} />
         </span>
+        <div className="jaa-rc-cv__text">
+          <strong className="jaa-rc-wrap">{resume.filename}</strong>
+          <span className="jaa-hint">
+            {resume.type.toUpperCase()} · {formatBytes(resume.sizeBytes)}
+            {resume.pageCount === null
+              ? ''
+              : ` · ${resume.pageCount} ${resume.pageCount === 1 ? 'page' : 'pages'}`}
+            {` · ${formatDate(resume.createdAt)}`}
+          </span>
+        </div>
       </div>
-      <p className="jaa-hint">
-        Version {resume.versionNo} · {resume.type.toUpperCase()} · {formatBytes(resume.sizeBytes)}
-        {resume.pageCount === null
-          ? ''
-          : ` · ${resume.pageCount} ${resume.pageCount === 1 ? 'page' : 'pages'}`}
-        {' · uploaded '}
-        {formatDateTime(resume.createdAt)}
-      </p>
+      <div className="jaa-row">
+        {resume.isActive ? <Badge tone="success">We send this one</Badge> : null}
+        <Badge tone={status.tone}>{status.label}</Badge>
+      </div>
       {message === '' ? null : <p>{message}</p>}
       {failure === undefined ? null : (
         <p className="jaa-field-error" role="alert">
@@ -127,7 +130,7 @@ function ResumeRow({
         ) : null}
         {resume.actionable.canFinishManually ? (
           <Button size="sm" disabled={disabled} onClick={onFinishManually}>
-            Finish manually
+            Fill in by hand
           </Button>
         ) : null}
         {resume.actionable.canReplace ? (
@@ -146,7 +149,13 @@ function ResumeRow({
           </Button>
         ) : null}
         {processing || resume.status === 'rejected' ? null : (
-          <Button size="sm" busy={downloading} disabled={disabled || busy} onClick={() => void download()}>
+          <Button
+            size="sm"
+            variant="ghost"
+            busy={downloading}
+            disabled={disabled || busy}
+            onClick={() => void download()}
+          >
             Download <span className="jaa-visually-hidden">{version}</span>
           </Button>
         )}
@@ -163,7 +172,7 @@ function ResumeRow({
       </div>
       {confirmingDelete ? (
         <div className="jaa-rc-confirm" role="group" aria-label={`Delete ${version}?`}>
-          <p>Delete this file for good? Your profile keeps the details you already confirmed.</p>
+          <p>Delete this file? Your saved details stay.</p>
           <div className="jaa-row">
             <Button
               size="sm"

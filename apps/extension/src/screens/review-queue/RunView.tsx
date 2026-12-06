@@ -2,7 +2,16 @@
 // Pause / Resume / Stop. All of it comes from the API; this view holds no run state of its own.
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import type { AutoRun, EventType, RunEvent, RunStatus } from '@jaa/contracts';
-import { Badge, Banner, Button, ErrorState, errorMessage, Skeleton } from '../../components';
+import {
+  Badge,
+  Banner,
+  Button,
+  Disclosure as MoreOptions,
+  ErrorState,
+  errorMessage,
+  Icon,
+  Skeleton,
+} from '../../components';
 import { isApiError } from '../../lib/api-client';
 import { formatDateTime, formatNumber } from '../../lib/format';
 import { readKillSwitch } from '../../lib/kill-switch';
@@ -22,16 +31,15 @@ const isOpen = (status: RunStatus): boolean => OPEN.includes(status);
 
 /** What is worth saying aloud when it happens; everything else is only listed. */
 const ANNOUNCEMENTS: Partial<Record<EventType, (subject: string) => string>> = {
-  attempt_accepted: (subject) => `${subject}: submission confirmed by the employer.`,
-  reconcile_accepted: (subject) => `${subject}: submission confirmed by the employer.`,
-  attempt_ambiguous: (subject) =>
-    `${subject}: no clear answer from the employer. The outcome is being checked.`,
-  attempt_rejected: (subject) => `${subject}: rejected by the employer.`,
-  preflight_blocked: (subject) => `${subject}: not sent, it needs your review.`,
-  run_stopped: () => 'Auto Apply run stopped.',
-  run_completed: () => 'Auto Apply run finished.',
-  run_expired: () => 'Auto Apply run expired. Review again to start a new one.',
-  run_cap_reached: () => 'The sending limit of the run was reached.',
+  attempt_accepted: (subject) => `${subject}: confirmed by the employer.`,
+  reconcile_accepted: (subject) => `${subject}: confirmed by the employer.`,
+  attempt_ambiguous: (subject) => `${subject}: no clear answer from the employer. We are checking.`,
+  attempt_rejected: (subject) => `${subject}: refused by the employer.`,
+  preflight_blocked: (subject) => `${subject}: not sent, it needs you.`,
+  run_stopped: () => 'Automatic sending stopped.',
+  run_completed: () => 'Automatic sending finished.',
+  run_expired: () => 'Your permission ended. Check again to start new sending.',
+  run_cap_reached: () => 'The sending limit was reached.',
 };
 
 function announcementFor(event: RunEvent, title: string | null): string | null {
@@ -44,7 +52,8 @@ function InFlight({ run }: { run: AutoRun }): ReactNode {
   if (count === 0) {
     return (
       <p className="jaa-rq-inflight jaa-rq-inflight--idle" data-testid="in-flight">
-        <span aria-hidden="true">○ </span>Nothing is being sent at this moment.
+        <Icon name="clock" size={18} />
+        Nothing is being sent at this moment.
       </p>
     );
   }
@@ -63,9 +72,7 @@ function InFlight({ run }: { run: AutoRun }): ReactNode {
           ))}
         </ul>
       )}
-      <p className="jaa-hint">
-        A request that is on its way cannot be recalled. Pause and Stop leave it to finish.
-      </p>
+      <p className="jaa-hint">It cannot be called back. Pause and Stop let it finish.</p>
     </div>
   );
 }
@@ -111,16 +118,18 @@ function Loaded({
     announce(message);
   };
   const pause = useApiMutation('autoRunPause', {
-    onSuccess: (next) => store(next, 'Auto Apply run paused.'),
+    onSuccess: (next) => store(next, 'Automatic sending paused.'),
   });
   const resume = useApiMutation('autoRunResume', {
-    onSuccess: (next) => store(next, 'Auto Apply run resumed.'),
+    onSuccess: (next) => store(next, 'Automatic sending resumed.'),
   });
   const stop = useApiMutation('autoRunStop', {
     onSuccess: (next) =>
       store(
         next,
-        next.status === 'stopping' ? 'Stopping. Waiting for what is being sent.' : 'Auto Apply run stopped.',
+        next.status === 'stopping'
+          ? 'Stopping. Waiting for what is being sent.'
+          : 'Automatic sending stopped.',
       ),
   });
 
@@ -143,34 +152,31 @@ function Loaded({
 
   return (
     <div className="jaa-stack">
-      <p className="jaa-row">
-        <span className="jaa-visually-hidden">Run status: </span>
-        <Badge tone={status.tone}>{status.label}</Badge>
-        <span className="jaa-muted">
-          {formatNumber(run.sentCount)} sent · limit {formatNumber(run.caps.perRun)} in this run,{' '}
-          {formatNumber(run.caps.perDay)} per day
-        </span>
-      </p>
-      <p className="jaa-muted">
-        {run.status === 'expired' ? 'Permission ended' : 'Permission ends'} {formatDateTime(run.expiresAt)}
-      </p>
+      <div className="jaa-card jaa-card--primary jaa-rq-run-head">
+        <p className="jaa-row">
+          <span className="jaa-visually-hidden">Status: </span>
+          <Badge tone={status.tone}>{status.label}</Badge>
+          <span className="jaa-rq-run-head__sent">{formatNumber(run.sentCount)} sent</span>
+        </p>
+        <p className="jaa-hint">
+          Up to {formatNumber(run.caps.perRun)} this time, {formatNumber(run.caps.perDay)} per day.{' '}
+          {run.status === 'expired' ? 'Permission ended' : 'Permission ends'} {formatDateTime(run.expiresAt)}.
+        </p>
+      </div>
 
       {stale ? (
         <Banner tone="warning" title="This may be out of date">
-          The latest reload did not work. You are seeing what was loaded before.
+          We could not refresh it. You see what we loaded before.
         </Banner>
       ) : null}
 
       {halt === null ? null : halt.global ? (
-        <Banner tone="warning" title="Sending is halted by the service operator">
-          Automatic sending is switched off for everyone. Nothing new is sent while that lasts, even though
-          this run is still open. You can still apply by hand.
+        <Banner tone="warning" title="Sending is paused for everyone">
+          Automatic sending is switched off for now. Nothing new is sent. You can still apply yourself.
         </Banner>
       ) : halt.providers.length > 0 ? (
-        <Banner tone="warning" title="Sending is halted for some application systems">
-          The service operator has switched automatic sending off for {halt.providers.join(', ')}.
-          Applications in this run that go through {halt.providers.length === 1 ? 'it' : 'them'} are not sent
-          while that lasts.
+        <Banner tone="warning" title="Sending is paused for some employers">
+          Nothing new is sent through {halt.providers.join(', ')} for now.
         </Banner>
       ) : null}
 
@@ -179,20 +185,19 @@ function Loaded({
       {consentExpired ? (
         <Banner
           tone="warning"
-          title="Consent expired: review again"
+          title="Your permission ended"
           action={
             <Button variant="primary" size="sm" onClick={onReviewAgain}>
-              Review again
+              Check again
             </Button>
           }
         >
-          The permission for this run has ended, so it cannot be resumed. Applications that were not sent are
-          back in Ready. To continue, review the details and start a new run.
+          This cannot be resumed. Jobs not sent are back in your list. Check the details to start again.
         </Banner>
       ) : null}
       {run.status === 'stopping' ? (
         <Banner tone="info" title="Stopping">
-          Nothing new is sent. The run ends when the application that is being sent has finished.
+          Nothing new is sent. It ends when the job being sent has finished.
         </Banner>
       ) : null}
       {actionError === undefined ? null : (
@@ -202,14 +207,20 @@ function Loaded({
       )}
 
       {run.status === 'active' || run.status === 'paused' ? (
-        <div className="jaa-row" role="group" aria-label="Run controls">
+        <div className="jaa-rq-controls" role="group" aria-label="Sending controls">
           {run.status === 'active' ? (
-            <Button busy={pause.isPending} disabled={!online || busy} onClick={() => void pause.run(params)}>
+            <Button
+              icon="clock"
+              busy={pause.isPending}
+              disabled={!online || busy}
+              onClick={() => void pause.run(params)}
+            >
               Pause
             </Button>
           ) : (
             <Button
               variant="primary"
+              icon="send"
               busy={resume.isPending}
               disabled={!online || busy || consentExpired}
               onClick={() => void resume.run(params)}
@@ -219,6 +230,7 @@ function Loaded({
           )}
           <Button
             variant="danger"
+            icon="close"
             busy={stop.isPending}
             disabled={!online || busy}
             onClick={() => void stop.run(params)}
@@ -228,12 +240,26 @@ function Loaded({
         </div>
       ) : null}
 
-      <section className="jaa-card jaa-stack jaa-stack--tight" aria-label="Applications in this run">
-        <h3 className="jaa-rq-section-title">Applications in this run ({formatNumber(run.counts.total)})</h3>
-        <p className="jaa-muted">
-          Waiting {formatNumber(run.counts.pending)} · Sending {formatNumber(run.counts.inFlight)} · Confirmed{' '}
-          {formatNumber(run.counts.done)} · Needs review {formatNumber(run.counts.review)} · Cancelled{' '}
-          {formatNumber(run.counts.cancelled)} · Failed {formatNumber(run.counts.failed)}
+      <section className="jaa-card jaa-stack jaa-stack--tight" aria-label="Jobs in this round">
+        <h3 className="jaa-rq-section-title">Jobs in this round ({formatNumber(run.counts.total)})</h3>
+        <p className="jaa-row jaa-rq-counts">
+          {(
+            [
+              ['Waiting', run.counts.pending],
+              ['Sending', run.counts.inFlight],
+              ['Confirmed', run.counts.done],
+              ['Needs you', run.counts.review],
+              ['Stopped', run.counts.cancelled],
+              ['Could not send', run.counts.failed],
+            ] as const
+          )
+            // Only what is there: a row of zeros is noise.
+            .filter(([, count]) => count > 0)
+            .map(([label, count]) => (
+              <span key={label}>
+                {label} {formatNumber(count)}
+              </span>
+            ))}
         </p>
         <ul className="jaa-rq-plain-list jaa-rq-plain-list--spaced">
           {run.items.map((item) => {
@@ -253,44 +279,43 @@ function Loaded({
         </ul>
       </section>
 
-      <section className="jaa-card jaa-stack jaa-stack--tight" aria-label="Run activity">
-        <h3 className="jaa-rq-section-title">Activity</h3>
-        <p className="jaa-hint">
-          {isOpen(run.status)
-            ? 'Updates by itself while this panel is open. Newest first.'
-            : 'The run has ended. Newest first.'}
-        </p>
-        {feed.error === undefined ? null : (
-          <p className="jaa-field-error" role="alert">
-            <span aria-hidden="true">! </span>
-            The activity list could not be updated: {errorMessage(feed.error)}
+      <MoreOptions summary="What happened so far" hint="Newest first">
+        <section className="jaa-stack jaa-stack--tight" aria-label="Activity">
+          <p className="jaa-hint">
+            {isOpen(run.status) ? 'Updates by itself while this panel is open.' : 'This round has ended.'}
           </p>
-        )}
-        {!feed.loaded && feed.error === undefined ? (
-          <Skeleton lines={3} label="Loading run activity" />
-        ) : feed.events.length === 0 ? (
-          <p className="jaa-muted">No activity yet.</p>
-        ) : (
-          <ol className="jaa-rq-timeline" reversed>
-            {[...feed.events].reverse().map((event) => {
-              const title = titleOf(event.applicationId);
-              const detail = eventDetail(event);
-              return (
-                <li key={event.seq} className="jaa-rq-timeline__item">
-                  <span className="jaa-rq-timeline__what">
-                    {EVENT_LABEL[event.type]}
-                    {title === null ? null : <span>: {title}</span>}
-                  </span>
-                  {detail === null ? null : <span className="jaa-muted">{detail}</span>}
-                  <time className="jaa-muted" dateTime={event.at}>
-                    {formatDateTime(event.at)}
-                  </time>
-                </li>
-              );
-            })}
-          </ol>
-        )}
-      </section>
+          {feed.error === undefined ? null : (
+            <p className="jaa-field-error" role="alert">
+              <span aria-hidden="true">! </span>
+              We could not update this list: {errorMessage(feed.error)}
+            </p>
+          )}
+          {!feed.loaded && feed.error === undefined ? (
+            <Skeleton lines={3} label="Loading what happened" />
+          ) : feed.events.length === 0 ? (
+            <p className="jaa-muted">Nothing yet.</p>
+          ) : (
+            <ol className="jaa-rq-timeline" reversed>
+              {[...feed.events].reverse().map((event) => {
+                const title = titleOf(event.applicationId);
+                const detail = eventDetail(event);
+                return (
+                  <li key={event.seq} className="jaa-rq-timeline__item">
+                    <span className="jaa-rq-timeline__what">
+                      {EVENT_LABEL[event.type]}
+                      {title === null ? null : <span>: {title}</span>}
+                    </span>
+                    {detail === null ? null : <span className="jaa-muted">{detail}</span>}
+                    <time className="jaa-muted" dateTime={event.at}>
+                      {formatDateTime(event.at)}
+                    </time>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </section>
+      </MoreOptions>
     </div>
   );
 }
@@ -317,13 +342,21 @@ export function RunView({ runId, onBack, onReviewAgain }: RunViewProps): ReactNo
   return (
     <div className="jaa-stack jaa-rq-screen">
       <div className="jaa-row">
-        <Button variant="ghost" size="sm" onClick={onBack}>
-          <span aria-hidden="true">← </span>Back to the queue
+        <Button variant="ghost" size="sm" icon="arrow-left" onClick={onBack}>
+          Back to my list
         </Button>
       </div>
-      <h2 className="jaa-rq-title" tabIndex={-1} ref={headingRef}>
-        Auto Apply run
-      </h2>
+      <div className="jaa-screen-title">
+        <span className="jaa-screen-title__icon">
+          <Icon name="send" size={22} />
+        </span>
+        <div className="jaa-screen-title__text">
+          <h2 className="jaa-rq-title" tabIndex={-1} ref={headingRef}>
+            Automatic sending
+          </h2>
+          <p className="jaa-screen-title__sub">Only to employers that allow it.</p>
+        </div>
+      </div>
       {run.data !== undefined ? (
         <Loaded
           key={run.data.id}
@@ -334,11 +367,11 @@ export function RunView({ runId, onBack, onReviewAgain }: RunViewProps): ReactNo
           onReviewAgain={onReviewAgain}
         />
       ) : run.isLoading ? (
-        <Skeleton lines={6} label="Loading the run" />
+        <Skeleton lines={6} label="Loading automatic sending" />
       ) : (
         <ErrorState
           error={run.error}
-          title="The run could not be loaded"
+          title="We could not load this"
           onRetry={run.refetch}
           retryDisabled={!online}
         />

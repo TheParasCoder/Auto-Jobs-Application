@@ -63,3 +63,76 @@ export function currencyName(code: string, locale?: string): string | null {
   const name = nameOf(displayNames('currency', locale), code);
   return name === null || name === code ? null : name;
 }
+
+/** Countries most job seekers here pick, offered first. Plain ISO codes. */
+export const COMMON_COUNTRIES: readonly string[] = [
+  'AE',
+  'IN',
+  'SA',
+  'QA',
+  'KW',
+  'OM',
+  'BH',
+  'GB',
+  'US',
+  'CA',
+  'AU',
+  'SG',
+  'DE',
+];
+
+/** The usual currency of a country, to fill the salary row with a sensible first choice. */
+export const CURRENCY_OF_COUNTRY: Readonly<Record<string, string>> = {
+  AE: 'AED',
+  IN: 'INR',
+  SA: 'SAR',
+  QA: 'QAR',
+  KW: 'KWD',
+  OM: 'OMR',
+  BH: 'BHD',
+  GB: 'GBP',
+  US: 'USD',
+  CA: 'CAD',
+  AU: 'AUD',
+  SG: 'SGD',
+  DE: 'EUR',
+  PK: 'PKR',
+  BD: 'BDT',
+  NP: 'NPR',
+  LK: 'LKR',
+  PH: 'PHP',
+  EG: 'EGP',
+};
+
+/** Currencies offered in the salary row; any other three-letter code works under More options. */
+export const COMMON_CURRENCIES: readonly string[] = [
+  'AED',
+  'INR',
+  'SAR',
+  'QAR',
+  'KWD',
+  'OMR',
+  'BHD',
+  'USD',
+  'GBP',
+  'EUR',
+];
+
+let cachedCommonFirst: SelectOption[] | null = null;
+
+/** The common countries first, a divider, then every other country. */
+export function countryOptionsCommonFirst(): readonly SelectOption[] {
+  if (cachedCommonFirst === null) {
+    const all = countryOptions();
+    const common = COMMON_COUNTRIES.map((code) => all.find((option) => option.value === code)).filter(
+      (option): option is SelectOption => option !== undefined,
+    );
+    const rest = all.filter((option) => !COMMON_COUNTRIES.includes(option.value));
+    cachedCommonFirst = [
+      ...common.map((option) => ({ ...option, label: countryName(option.value) })),
+      { value: '-', label: '──────────', disabled: true },
+      ...rest,
+    ];
+  }
+  return cachedCommonFirst;
+}

@@ -1,5 +1,5 @@
-// "Add a job from this portal": the candidate copies what they see on the portal. The link is stored
-// and checked by the server; nothing is ever fetched from it.
+// "Add a job you found": the candidate copies what they see on a job site. The link is stored and
+// checked by the server; nothing is ever fetched from it.
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { JobDetail, Portal, RouteBody } from '@jaa/contracts';
 import { Banner, Button, Dialog, errorMessage, Field, Select } from '../../components';
@@ -28,7 +28,7 @@ const FIELD_NAMES: readonly FieldName[] = [
 
 const ROUTE_OPTIONS = [
   { value: 'unsure', label: 'Not sure' },
-  { value: 'native', label: 'Easy Apply (I apply on this portal)' },
+  { value: 'native', label: 'Easy apply (I apply on that site)' },
   { value: 'external', label: 'Company site (it sends me to another site)' },
 ] as const;
 type RouteChoice = (typeof ROUTE_OPTIONS)[number]['value'];
@@ -61,21 +61,24 @@ export function importErrors(error: unknown): { fields: FieldErrors; general: st
 }
 
 export interface ManualImportDialogProps {
-  /** The portal the job was found on; null closes the dialog. */
-  portal: Portal | null;
+  open: boolean;
+  /** The job sites the candidate can choose from; the first one is chosen at the start. */
+  portals: readonly Portal[];
   onClose: () => void;
   onImported: (job: JobDetail) => void;
 }
 
 interface FormProps {
-  portal: Portal;
+  portals: readonly Portal[];
   formId: string;
   onImported: (job: JobDetail) => void;
   onPending: (pending: boolean) => void;
 }
 
-function ImportForm({ portal, formId, onImported, onPending }: FormProps): ReactNode {
+function ImportForm({ portals, formId, onImported, onPending }: FormProps): ReactNode {
   const { online } = useShell();
+  const [portalId, setPortalId] = useState<string>(portals[0]?.id ?? '');
+  const portal = portals.find((entry) => entry.id === portalId) ?? portals[0];
   const [url, setUrl] = useState('');
   const [title, setTitle] = useState('');
   const [company, setCompany] = useState('');
@@ -102,8 +105,8 @@ function ImportForm({ portal, formId, onImported, onPending }: FormProps): React
     setErrors(found);
     setGeneral(null);
     const firstInvalid = FIELD_NAMES.find((name) => found[name] !== undefined);
-    if (firstInvalid !== undefined) {
-      document.getElementById(fieldId(firstInvalid))?.focus();
+    if (firstInvalid !== undefined || portal === undefined) {
+      if (firstInvalid !== undefined) document.getElementById(fieldId(firstInvalid))?.focus();
       return;
     }
 
@@ -142,10 +145,10 @@ function ImportForm({ portal, formId, onImported, onPending }: FormProps): React
   };
 
   return (
-    <form id={formId} className="jaa-stack" onSubmit={submit} noValidate>
+    <form id={formId} className="jaa-stack jaa-fj-import" onSubmit={submit} noValidate>
       {online ? null : (
         <Banner tone="warning" title="You are offline">
-          The job can be added when the connection is back.
+          You can add the job when you are back online.
         </Banner>
       )}
       {general === null ? null : (
@@ -153,12 +156,18 @@ function ImportForm({ portal, formId, onImported, onPending }: FormProps): React
           {general}
         </Banner>
       )}
+      <Select
+        label="Where did you find it?"
+        value={portal?.id ?? ''}
+        onValueChange={setPortalId}
+        options={portals.map((entry) => ({ value: entry.id, label: entry.name }))}
+      />
       <Field
         id={fieldId('url')}
         label="Link to the job"
         type="url"
         required
-        hint="Copy it from the address bar of the job page. It is saved so you can open the page again; the assistant never visits it."
+        hint="Copy it from the address bar of the job page. We never visit it."
         value={url}
         onValueChange={(value) => {
           setUrl(value);
@@ -195,7 +204,7 @@ function ImportForm({ portal, formId, onImported, onPending }: FormProps): React
       <Field
         id={fieldId('locationText')}
         label="Location"
-        hint="As the posting writes it, for example “Dubai, UAE” or “Remote”."
+        hint="For example “Dubai, UAE” or “Remote”."
         value={locationText}
         onValueChange={(value) => {
           setLocationText(value);
@@ -207,7 +216,7 @@ function ImportForm({ portal, formId, onImported, onPending }: FormProps): React
       <Field
         id={fieldId('descriptionText')}
         label="Description"
-        hint="Paste the text of the posting. It is used to match the job to your profile."
+        hint="Paste the job text. It helps us match it to you."
         multiline
         rows={5}
         value={descriptionText}
@@ -221,7 +230,7 @@ function ImportForm({ portal, formId, onImported, onPending }: FormProps): React
       <Select
         id={fieldId('routeLabel')}
         label="How do you apply?"
-        hint="Your own label. It only affects the Easy / on-site filter and never allows automatic submission."
+        hint="Only used by the Easy apply filter. We never send anything because of it."
         value={route}
         onValueChange={(value) => {
           if (isRouteChoice(value)) setRoute(value);
@@ -234,16 +243,21 @@ function ImportForm({ portal, formId, onImported, onPending }: FormProps): React
   );
 }
 
-export function ManualImportDialog({ portal, onClose, onImported }: ManualImportDialogProps): ReactNode {
+export function ManualImportDialog({
+  open,
+  portals,
+  onClose,
+  onImported,
+}: ManualImportDialogProps): ReactNode {
   const { online } = useShell();
   const formId = useId();
   const [pending, setPending] = useState(false);
-  if (portal === null) return null;
+  if (!open || portals.length === 0) return null;
   return (
     <Dialog
       open
-      title={`Add a job from ${portal.name}`}
-      description="Shown with a “Manual entry” badge. It is never treated as checked against a job feed."
+      title="Add a job you found"
+      description="We keep it in your list, marked “Added by you”."
       onClose={onClose}
       footer={
         <>
@@ -254,14 +268,7 @@ export function ManualImportDialog({ portal, onClose, onImported }: ManualImport
         </>
       }
     >
-      {/* Keyed by portal: a form opened for another portal starts empty. */}
-      <ImportForm
-        key={portal.id}
-        portal={portal}
-        formId={formId}
-        onImported={onImported}
-        onPending={setPending}
-      />
+      <ImportForm portals={portals} formId={formId} onImported={onImported} onPending={setPending} />
     </Dialog>
   );
 }

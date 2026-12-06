@@ -86,8 +86,8 @@ export function MoneyForm({ subject, draft, onChange, errors, disabled = false }
         autoComplete="off"
         hint={
           knownCurrency === null
-            ? 'Three letters, for example AED, INR or USD. Amounts are never converted between currencies.'
-            : `${draft.currency}: ${knownCurrency}. Amounts are never converted between currencies.`
+            ? 'Three letters, like AED, INR or USD.'
+            : `${draft.currency}: ${knownCurrency}`
         }
         error={errors.currency}
         disabled={disabled}
@@ -124,10 +124,10 @@ export function MoneyForm({ subject, draft, onChange, errors, disabled = false }
         required
       />
       <Checkbox
-        label={`${subject}: allow converting between monthly and yearly figures`}
+        label={`${subject}: may we turn monthly into yearly?`}
         checked={draft.allowPeriodConversion}
         onCheckedChange={(allowPeriodConversion) => set({ allowPeriodConversion })}
-        hint="Only month × 12 and year ÷ 12, in the same currency. Without this, a form that asks for the other period goes to your review instead."
+        hint="Month × 12 or year ÷ 12, same currency. Otherwise we ask you."
         disabled={disabled}
       />
       <p className="jaa-pf-units">Units: {units}</p>

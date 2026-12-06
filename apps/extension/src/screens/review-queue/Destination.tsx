@@ -5,7 +5,7 @@
 // (punycode) host always needs a second, explicit click.
 import { useState, type ReactNode } from 'react';
 import type { ApplicationDetail, Handoff } from '@jaa/contracts';
-import { Badge, Banner, Button, errorMessage } from '../../components';
+import { Badge, Banner, BigButton, Button, errorMessage, Icon } from '../../components';
 import { assessExternalUrl, openExternal } from '../../lib/navigation';
 import { announce } from '../../state/announce';
 import { queryKey, useApiMutation, useApiQuery } from '../../state/api';
@@ -27,7 +27,7 @@ type Step =
   | { step: 'refused'; hostname: string | null; mismatch: string | null };
 
 export function IdnFlag(): ReactNode {
-  return <Badge tone="warning">Internationalised address: check it carefully</Badge>;
+  return <Badge tone="warning">Unusual address: check it carefully</Badge>;
 }
 
 /** The host of an address that already passed the guard, without a port. */
@@ -57,12 +57,25 @@ export function assessHandoff(
 
 export interface DestinationProps {
   detail: ApplicationDetail;
-  /** False with the reason when opening is not offered in this status. */
+  /** The reason opening is not offered in this status, or null when it is. */
   blockedReason: string | null;
   online: boolean;
+  /** Called after the job page was opened in a new tab. */
+  onOpened?: (hostname: string) => void;
+  /** What to do after the page opened, e.g. "Come back and press I have applied." */
+  afterOpenHint?: string;
+  /** The big main button of the screen (default), or a plain full-width one. */
+  prominent?: boolean;
 }
 
-export function Destination({ detail, blockedReason, online }: DestinationProps): ReactNode {
+export function Destination({
+  detail,
+  blockedReason,
+  online,
+  onOpened,
+  afterOpenHint = 'When you have sent it, come back and press “I have applied”.',
+  prominent = true,
+}: DestinationProps): ReactNode {
   const job = useApiQuery('jobGet', { params: { jobId: detail.jobId } });
   const handoff = useApiMutation('applicationHandoff');
   const [state, setState] = useState<Step>({ step: 'idle' });
@@ -76,6 +89,7 @@ export function Destination({ detail, blockedReason, online }: DestinationProps)
       if (result.ok) {
         setState({ step: 'opened', hostname: result.hostname });
         announce(`Opened ${result.hostname} in a new tab`);
+        onOpened?.(result.hostname);
       } else {
         refused();
       }
@@ -101,39 +115,46 @@ export function Destination({ detail, blockedReason, online }: DestinationProps)
 
   return (
     <div className="jaa-stack jaa-stack--tight">
-      <p>
-        <span className="jaa-muted">Destination: </span>
-        {shown !== null ? (
-          <strong className="jaa-rq-host">{shown.hostname}</strong>
-        ) : job.isLoading ? (
-          <span className="jaa-muted">checking the address…</span>
-        ) : stored !== null ? (
-          <span className="jaa-rq-reason">the stored address did not pass the safety check</span>
-        ) : (
-          <span className="jaa-muted">shown before anything opens</span>
-        )}
+      <p className="jaa-rq-dest">
+        <Icon name="external" size={18} className="jaa-rq-dest__icon" />
+        <span>
+          <span className="jaa-muted">You apply on </span>
+          {shown !== null ? (
+            <strong className="jaa-rq-host">{shown.hostname}</strong>
+          ) : job.isLoading ? (
+            <span className="jaa-muted">…</span>
+          ) : stored !== null ? (
+            <span className="jaa-rq-reason">a link that did not pass our safety check</span>
+          ) : (
+            <span className="jaa-muted">the job page (shown before it opens)</span>
+          )}
+        </span>
       </p>
       {shown?.idn === true ? (
         <p className="jaa-row">
           <IdnFlag />
         </p>
       ) : null}
-      <p className="jaa-muted">
-        {ROUTE_LABEL[detail.job.route.type]}. You fill in and send the application yourself on that page.
-      </p>
 
       {blockedReason !== null ? (
         <p className="jaa-hint">{blockedReason}</p>
       ) : (
-        <div className="jaa-row">
-          <Button variant="primary" busy={handoff.isPending} disabled={!online} onClick={start}>
-            Open application page
-          </Button>
-        </div>
+        <>
+          <p className="jaa-hint">{ROUTE_LABEL[detail.job.route.type]}. You fill in the form and send it.</p>
+          {prominent ? (
+            <BigButton iconEnd="external" busy={handoff.isPending} disabled={!online} onClick={start}>
+              Open application page
+            </BigButton>
+          ) : (
+            <Button block iconEnd="external" busy={handoff.isPending} disabled={!online} onClick={start}>
+              Open application page
+            </Button>
+          )}
+        </>
       )}
 
       {handoff.error === undefined ? null : (
-        <Banner tone="danger" title="The application page was not opened">
+        <Banner tone="danger" title="The job page was not opened">
           {errorMessage(handoff.error)}
         </Banner>
       )}
@@ -153,7 +174,7 @@ export function Destination({ detail, blockedReason, online }: DestinationProps)
           }
         >
           <p>
-            This will open <strong className="jaa-rq-host">{state.target.hostname}</strong> in a new tab.
+            This opens <strong className="jaa-rq-host">{state.target.hostname}</strong> in a new tab.
           </p>
           {state.target.idn ? (
             <>
@@ -161,33 +182,29 @@ export function Destination({ detail, blockedReason, online }: DestinationProps)
                 <IdnFlag />
               </p>
               <p>
-                This address contains non-English characters, shown here in their technical form. Look-alike
-                addresses are a known trick: continue only if you recognise it.
+                This address uses special letters. Fake sites copy real names this way. Open it only if you
+                know it.
               </p>
             </>
           ) : null}
         </Banner>
       ) : null}
       {state.step === 'opened' ? (
-        <Banner tone="info" title={`Opened ${state.hostname} in a new tab`}>
-          When you have sent your application there, come back and mark it as submitted manually.
+        <Banner tone="success" icon="external" title={`Opened ${state.hostname} in a new tab`}>
+          {afterOpenHint}
         </Banner>
       ) : null}
       {state.step === 'refused' ? (
         <Banner tone="danger" title="The page was not opened">
           {state.mismatch !== null ? (
             <>
-              The service named <strong className="jaa-rq-host">{state.mismatch}</strong>, but the address it
-              gave leads to <strong className="jaa-rq-host">{state.hostname}</strong>. The two must be the
-              same site, so no tab was opened.
+              We expected <strong className="jaa-rq-host">{state.mismatch}</strong>, but the link goes to{' '}
+              <strong className="jaa-rq-host">{state.hostname}</strong>. To keep you safe, nothing was opened.
             </>
           ) : state.hostname !== null ? (
-            <>
-              The address ({state.hostname}) did not pass the safety check in this browser, so no tab was
-              opened.
-            </>
+            <>The link ({state.hostname}) did not pass our safety check, so nothing was opened.</>
           ) : (
-            <>The address did not pass the safety check in this browser, so no tab was opened.</>
+            <>The link did not pass our safety check, so nothing was opened.</>
           )}
         </Banner>
       ) : null}

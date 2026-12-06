@@ -1,4 +1,6 @@
-import { useRef, useState, type ReactNode } from 'react';
+// One question of the employer's form: an answer row (value + Copy + Change) or, when the question
+// waits for the candidate, a simple input. Answers are copied as the text to paste, never as a code.
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type {
   DraftConfirmation,
   FormQuestion,
@@ -11,7 +13,7 @@ import { announce } from '../../state/announce';
 import { useApiMutation } from '../../state/api';
 import { AnswerEditor } from './AnswerEditor';
 import { storeApplicationDetail } from './cache';
-import { REVIEW_REASON_TEXT, SENSITIVITY_LABEL, unitText } from './labels';
+import { REVIEW_REASON_TEXT, SENSITIVITY_LABEL } from './labels';
 
 type Resolved = Extract<ResolvedAnswer, { status: 'resolved' }>;
 
@@ -27,12 +29,10 @@ export function copyTextFor(question: FormQuestion, answer: Resolved): string {
 }
 
 function sourceText(answer: Resolved, confirmed: boolean): string {
-  if (answer.source.cvAssetId !== undefined) return 'Source: the CV selected for this application.';
-  if (answer.source.answerId !== undefined) return 'Source: your saved answers.';
-  if (answer.source.profileField !== undefined) return 'Source: your approved profile.';
-  return confirmed
-    ? 'Source: you entered this for this application.'
-    : 'Source: entered for this application.';
+  if (answer.source.cvAssetId !== undefined) return 'From your CV';
+  if (answer.source.answerId !== undefined) return 'From your saved answers';
+  if (answer.source.profileField !== undefined) return 'From your profile';
+  return confirmed ? 'You answered this for this job' : 'Answered for this job';
 }
 
 export interface QuestionItemProps {
@@ -43,6 +43,13 @@ export interface QuestionItemProps {
   /** False when the application is past the point where answers can change. */
   editable: boolean;
   online: boolean;
+  /**
+   * Put the keyboard on this question when it appears. Saving an answer moves a question from the
+   * waiting list to the answers list, which mounts it anew: focus follows it there.
+   */
+  focusOnMount?: boolean;
+  /** Called after an answer was saved, before the new detail is stored. */
+  onSaved?: (questionId: string) => void;
 }
 
 export function QuestionItem({
@@ -52,14 +59,20 @@ export function QuestionItem({
   confirmation,
   editable,
   online,
+  focusOnMount = false,
+  onSaved,
 }: QuestionItemProps): ReactNode {
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const focusFirst = useRef(focusOnMount);
+  useEffect(() => {
+    if (focusFirst.current) headingRef.current?.focus();
+  }, []);
   const [editing, setEditing] = useState(false);
   const save = useApiMutation('applicationAnswer');
   const sensitivity = SENSITIVITY_LABEL[question.sensitivity];
   const sensitive = question.sensitivity !== 'none';
-  const unit = unitText(question.unit);
   const isFile = question.type === 'file';
+  const waiting = answer?.status === 'needs_review';
 
   const submit = (value: QuestionValue, reusePermission: ReusePermission | null): void => {
     void save
@@ -71,12 +84,13 @@ export function QuestionItem({
       })
       .then((result) => {
         if (!result.ok) return;
+        onSaved?.(question.id);
         storeApplicationDetail(result.data);
         setEditing(false);
         const ready = result.data.draft?.status === 'ready';
         announce(
           ready
-            ? `Answer saved for ${question.label}. Every required answer is now done.`
+            ? `Answer saved for ${question.label}. All questions are answered now.`
             : `Answer saved for ${question.label}.`,
         );
         headingRef.current?.focus();
@@ -106,53 +120,56 @@ export function QuestionItem({
   );
 
   let body: ReactNode;
+  let actions: ReactNode = null;
   if (answer === undefined) {
-    body = (
-      <p className="jaa-hint">No answer has been worked out for this yet. Prepare the application again.</p>
-    );
+    body = <p className="jaa-hint">We have no answer for this yet. Get the application ready again.</p>;
   } else if (answer.status === 'resolved') {
-    body = editing ? (
-      editor(answer.value, null, true)
-    ) : (
-      <>
-        <p className="jaa-rq-answer">{answer.display}</p>
-        {answer.conversion === null ? null : (
-          <p className="jaa-hint">Converted: {answer.conversion.description}</p>
-        )}
-        <p className="jaa-hint">{sourceText(answer, confirmation !== undefined)}</p>
-        {answer.evidence.length === 0 ? null : (
-          <EvidenceList
-            label={`Evidence for ${question.label}`}
-            items={answer.evidence.map((item) => ({
-              text: item.text,
-              source: item.page === null ? 'Your CV' : `Your CV, page ${item.page}`,
-            }))}
-          />
-        )}
-        <div className="jaa-row">
-          {isFile ? (
-            <span className="jaa-hint">Upload this file yourself on the application page.</span>
-          ) : (
-            <CopyButton value={copyTextFor(question, answer)} subject={`answer to ${question.label}`} />
+    if (editing) body = editor(answer.value, null, true);
+    else {
+      body = (
+        <>
+          <p className="jaa-rq-answer">{answer.display}</p>
+          {answer.conversion === null ? null : (
+            <p className="jaa-hint">Changed to fit: {answer.conversion.description}</p>
           )}
-          {editable && !isFile ? (
-            <Button size="sm" onClick={() => setEditing(true)}>
-              Change for this application
-              <span className="jaa-visually-hidden">: {question.label}</span>
+          <p className="jaa-hint">{sourceText(answer, confirmation !== undefined)}</p>
+          {answer.evidence.length === 0 ? null : (
+            <details className="jaa-rq-where">
+              <summary>
+                Where we found it<span className="jaa-visually-hidden">: {question.label}</span>
+              </summary>
+              <EvidenceList
+                label={`Found in your CV: ${question.label}`}
+                items={answer.evidence.map((item) => ({
+                  text: item.text,
+                  source: item.page === null ? 'Your CV' : `Your CV, page ${item.page}`,
+                }))}
+              />
+            </details>
+          )}
+          {isFile ? <p className="jaa-hint">Upload this file yourself on the job page.</p> : null}
+        </>
+      );
+      actions = isFile ? null : (
+        <div className="jaa-rq-q__actions">
+          <CopyButton value={copyTextFor(question, answer)} subject={`answer to ${question.label}`} />
+          {editable ? (
+            <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
+              Change<span className="jaa-visually-hidden">: {question.label}</span>
             </Button>
           ) : null}
         </div>
-      </>
-    );
+      );
+    }
   } else if (answer.status === 'omitted') {
     body = editing ? (
       editor(null, null, true)
     ) : (
       <>
-        <p className="jaa-hint">Optional. Nothing will be given for this question.</p>
+        <p className="jaa-hint">Optional. We leave it empty.</p>
         {editable && !isFile ? (
           <div className="jaa-row">
-            <Button size="sm" onClick={() => setEditing(true)}>
+            <Button size="sm" variant="ghost" icon="sparkle" onClick={() => setEditing(true)}>
               Add an answer <span className="jaa-visually-hidden">to {question.label}</span>
             </Button>
           </div>
@@ -162,17 +179,14 @@ export function QuestionItem({
   } else {
     body = (
       <>
-        <p className="jaa-row">
-          <Badge tone="warning">Needs your answer</Badge>
-        </p>
-        <p className="jaa-rq-reason">{REVIEW_REASON_TEXT[answer.reason]}</p>
+        <p className="jaa-rq-why">{REVIEW_REASON_TEXT[answer.reason]}</p>
         {answer.detail === '' ? null : <p className="jaa-hint">{answer.detail}</p>}
         {editable ? (
           editor(null, answer.suggestion, false)
         ) : (
           <>
             {answer.suggestion === null ? null : <p className="jaa-rq-pre">{answer.suggestion}</p>}
-            <p className="jaa-hint">This application cannot be changed in its current status.</p>
+            <p className="jaa-hint">This cannot be changed any more.</p>
           </>
         )}
       </>
@@ -180,15 +194,19 @@ export function QuestionItem({
   }
 
   return (
-    <li className="jaa-rq-question">
-      <h4 className="jaa-rq-question__title" tabIndex={-1} ref={headingRef}>
-        {question.label}
-      </h4>
-      <p className="jaa-row">
-        <Badge>{question.required ? 'Required' : 'Optional'}</Badge>
-        {sensitivity === null ? null : <Badge tone="warning">Sensitive: {sensitivity}</Badge>}
-        {unit === null ? null : <span className="jaa-muted">Asked in: {unit}</span>}
-      </p>
+    <li className={`jaa-rq-q${waiting ? ' jaa-rq-q--waiting' : ''}`}>
+      <div className="jaa-rq-q__head">
+        <h4 className="jaa-rq-q__title" tabIndex={-1} ref={headingRef}>
+          {question.label}
+        </h4>
+        {actions}
+      </div>
+      {sensitivity !== null || (waiting && !question.required) ? (
+        <p className="jaa-row">
+          {sensitivity === null ? null : <Badge tone="warning">Personal: {sensitivity}</Badge>}
+          {waiting && !question.required ? <Badge>Optional</Badge> : null}
+        </p>
+      ) : null}
       {body}
     </li>
   );

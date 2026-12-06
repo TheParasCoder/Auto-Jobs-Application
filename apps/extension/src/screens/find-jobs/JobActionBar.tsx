@@ -1,7 +1,8 @@
 import { useId, type ReactNode } from 'react';
 import type { ApplicationRef, ApplicationStatus, JobStatus } from '@jaa/contracts';
-import { Button, errorMessage } from '../../components';
+import { BigButton, Button, Card, errorMessage, Icon } from '../../components';
 import { useShell } from '../../state/shell';
+import { FjIcon } from './JobBadges';
 import { APPLICATION_STATUS_LABEL } from './labels';
 import { useJobActions, type JobActionId } from './use-job-actions';
 
@@ -11,9 +12,11 @@ export interface JobActionBarProps {
   jobStatus: JobStatus;
   application: ApplicationRef | null;
   onApplication: (application: ApplicationRef) => void;
-  /** The server's eligibility decision for automatic submission and its reasons. */
+  /** The server's eligibility decision for automatic sending and its reasons. */
   autoEligible: boolean;
   autoBlockers: readonly string[];
+  /** card: Apply + a small Save icon. detail: the big Apply button, Save and automatic sending. */
+  layout?: 'card' | 'detail';
 }
 
 const CLOSED: readonly ApplicationStatus[] = ['submitted', 'submitted_manual', 'skipped', 'failed_final'];
@@ -21,11 +24,14 @@ const IN_RUN: readonly ApplicationStatus[] = ['queued', 'submitting'];
 
 const ACTION_NAME: Readonly<Record<JobActionId, string>> = {
   save: 'Saving',
-  manual: 'Manual Apply',
+  manual: 'Apply',
   auto: 'Adding to Auto Apply',
 };
 
-/** Save · Manual Apply · Add to Auto Apply, each disabled with a visible reason when it cannot run. */
+/**
+ * Apply (opens the job in Applied with your answers ready), Save, and Add to Auto Apply when the
+ * server allows it. A button that cannot be used says why in words.
+ */
 export function JobActionBar({
   jobId,
   jobTitle,
@@ -34,6 +40,7 @@ export function JobActionBar({
   onApplication,
   autoEligible,
   autoBlockers,
+  layout = 'card',
 }: JobActionBarProps): ReactNode {
   const { online, navigate } = useShell();
   const actions = useJobActions({ jobId, jobTitle, application, onApplication });
@@ -46,86 +53,133 @@ export function JobActionBar({
   const busy = actions.pending !== null;
 
   let blockedReason: string | null = null;
-  if (!online) blockedReason = 'You are offline. Actions are available again when the connection is back.';
-  else if (jobStatus === 'expired')
-    blockedReason = 'This posting has expired, so it can no longer be applied to.';
+  if (!online) blockedReason = 'You are offline. Try again when you are back online.';
+  else if (jobStatus === 'expired') blockedReason = 'This job is closed. You can no longer apply.';
   else if (closed && status !== null) {
-    blockedReason = `This application is closed (${APPLICATION_STATUS_LABEL[status]}). You can find it in History.`;
+    blockedReason = `You are done with this one (${APPLICATION_STATUS_LABEL[status]}). See it in Applied.`;
   }
   const blocked = blockedReason !== null;
+  const describedBy = blocked ? reasonId : undefined;
 
-  // Reasons the server gave: from the match, or from the preview after the click.
+  // Reasons the server gave: from the match, or from the check after the click.
   let autoReasons: readonly string[] = [];
   if (actions.auto.state === 'blocked') autoReasons = actions.auto.blockers;
-  else if (inRun) autoReasons = ['This application is already in an Auto Apply run.'];
+  else if (inRun) autoReasons = ['This job is already on the automatic list.'];
   else if (!autoEligible) {
-    autoReasons =
-      autoBlockers.length > 0 ? autoBlockers : ['The server marked this job as not eligible for Auto Apply.'];
+    autoReasons = autoBlockers.length > 0 ? autoBlockers : ['This employer has not allowed it.'];
   }
-  const autoDisabled = blocked || busy || autoReasons.length > 0 || actions.auto.state === 'added';
+  const autoAvailable = autoReasons.length === 0 && actions.auto.state !== 'added';
   const subject = <span className="jaa-visually-hidden">: {jobTitle}</span>;
+  const saved = application !== null;
 
-  return (
-    <div className="jaa-stack jaa-stack--tight">
-      {status === null ? null : (
-        <p>
-          <span className="jaa-muted">Your application: </span>
-          <strong>{APPLICATION_STATUS_LABEL[status]}</strong>
-        </p>
-      )}
-      <div className="jaa-row">
-        <Button
-          size="sm"
-          busy={actions.pending === 'save'}
-          disabled={blocked || busy || application !== null}
-          aria-describedby={blocked ? reasonId : undefined}
-          onClick={actions.save}
-        >
-          {application === null ? 'Save' : 'Saved'}
-          {subject}
-        </Button>
-        <Button
-          size="sm"
-          busy={actions.pending === 'manual'}
-          disabled={blocked || busy}
-          aria-describedby={blocked ? reasonId : undefined}
-          onClick={actions.manualApply}
-        >
-          Manual Apply{subject}
-        </Button>
-        <Button
-          size="sm"
-          busy={actions.pending === 'auto'}
-          disabled={autoDisabled}
-          aria-describedby={blocked ? reasonId : autoReasons.length > 0 ? autoReasonId : undefined}
-          onClick={actions.addToAuto}
-        >
-          Add to Auto Apply{subject}
-        </Button>
-      </div>
-      {blockedReason === null ? null : (
-        <p className="jaa-hint" id={reasonId}>
-          {blockedReason}
-        </p>
-      )}
-      {blocked || autoReasons.length === 0 ? null : (
-        <div className="jaa-hint" id={autoReasonId}>
-          <p>Auto Apply is not available for this job:</p>
-          <ul className="jaa-fj-list">
+  const save =
+    layout === 'card' ? (
+      <Button
+        className={`jaa-fj-save${saved ? ' jaa-fj-save--on' : ''}`}
+        busy={actions.pending === 'save'}
+        disabled={blocked || busy || saved}
+        aria-label={`${saved ? 'Saved' : 'Save'}: ${jobTitle}`}
+        aria-describedby={describedBy}
+        title={saved ? 'Saved' : 'Save for later'}
+        onClick={actions.save}
+      >
+        {actions.pending === 'save' ? null : <FjIcon name="bookmark" size={20} />}
+      </Button>
+    ) : (
+      <Button
+        className={`jaa-fj-save-wide${saved ? ' jaa-fj-save--on' : ''}`}
+        busy={actions.pending === 'save'}
+        disabled={blocked || busy || saved}
+        aria-describedby={describedBy}
+        onClick={actions.save}
+      >
+        {actions.pending === 'save' ? null : <FjIcon name="bookmark" size={18} />}
+        {saved ? 'Saved' : 'Save'}
+        {subject}
+      </Button>
+    );
+
+  const applyProps = {
+    busy: actions.pending === 'manual',
+    disabled: blocked || busy,
+    'aria-describedby': describedBy,
+    onClick: actions.manualApply,
+  };
+
+  const autoButton = !autoAvailable ? null : (
+    <Button
+      variant="soft"
+      size="sm"
+      icon="send"
+      busy={actions.pending === 'auto'}
+      disabled={blocked || busy}
+      aria-describedby={describedBy}
+      onClick={actions.addToAuto}
+    >
+      Add to Auto Apply{subject}
+    </Button>
+  );
+
+  // Not allowed is a normal state here, not an error: say it kindly.
+  const autoNote =
+    blocked || autoReasons.length === 0 ? null : layout === 'detail' || actions.auto.state === 'blocked' ? (
+      <Card tone="info" icon="info" title="Automatic sending is not available" level={3}>
+        <div id={autoReasonId} className="jaa-stack jaa-stack--tight">
+          <p>You can apply yourself. It only takes a minute.</p>
+          <ul className="jaa-fj-list jaa-hint">
             {autoReasons.map((reason) => (
               <li key={reason}>{reason}</li>
             ))}
           </ul>
         </div>
-      )}
-      {actions.auto.state !== 'added' ? null : (
-        <div className="jaa-fj-note" role="status">
-          <p>
-            <span aria-hidden="true">✓ </span>On the Auto Apply list. Nothing is sent until you review and
-            start a run in the Review Queue.
+      </Card>
+    ) : null;
+
+  return (
+    <div className="jaa-stack jaa-stack--tight">
+      {layout === 'detail' && status !== null ? (
+        <p>
+          <span className="jaa-muted">Your application: </span>
+          <strong>{APPLICATION_STATUS_LABEL[status]}</strong>
+        </p>
+      ) : null}
+      {layout === 'card' ? (
+        <div className="jaa-fj-actions">
+          <Button variant="primary" iconEnd="arrow" className="jaa-fj-apply" {...applyProps}>
+            Apply{subject}
+          </Button>
+          {save}
+        </div>
+      ) : (
+        <>
+          <BigButton iconEnd="arrow" {...applyProps}>
+            Apply{subject}
+          </BigButton>
+          <p className="jaa-fj-safe">
+            <Icon name="shield" size={16} />
+            <span>We fill in your answers. You check them before anything is sent.</span>
           </p>
-          <Button size="sm" onClick={() => navigate('review-queue')}>
-            Open Review Queue
+          <div className="jaa-row">
+            {save}
+            {autoButton}
+          </div>
+        </>
+      )}
+      {layout === 'card' && autoButton !== null ? <div className="jaa-row">{autoButton}</div> : null}
+      {blockedReason === null ? null : (
+        <p className="jaa-hint" id={reasonId}>
+          {blockedReason}
+        </p>
+      )}
+      {autoNote}
+      {actions.auto.state !== 'added' ? null : (
+        <div className="jaa-fj-note jaa-fj-note--success" role="status">
+          <p>
+            <span aria-hidden="true">✓ </span>On the Auto Apply list. Nothing is sent until you check it in
+            Applied.
+          </p>
+          <Button size="sm" iconEnd="arrow" onClick={() => navigate('review-queue')}>
+            Open Applied
           </Button>
         </div>
       )}

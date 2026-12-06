@@ -36,11 +36,11 @@ function slug(label: string): string {
 export const ROLE_SPEC: ItemSpec<ProfileRole> = {
   fields: [
     { key: 'title', label: 'Job title', required: true, maxLength: 300 },
-    { key: 'employer', label: 'Employer', maxLength: 200 },
-    { key: 'location', label: 'Role location', maxLength: 300 },
-    { key: 'start', label: 'Role start month', kind: 'month' },
-    { key: 'end', label: 'Role end month', kind: 'month-or-present', presentLabel: 'I work here now' },
-    { key: 'description', label: 'Role description', kind: 'long', maxLength: 4000 },
+    { key: 'employer', label: 'Company', maxLength: 200 },
+    { key: 'location', label: 'City', maxLength: 300 },
+    { key: 'start', label: 'Started (month)', kind: 'month' },
+    { key: 'end', label: 'Ended (month)', kind: 'month-or-present', presentLabel: 'I work here now' },
+    { key: 'description', label: 'What you did', kind: 'long', maxLength: 4000 },
   ],
   toForm: (role) => ({
     title: role?.title ?? '',
@@ -63,11 +63,7 @@ export const ROLE_SPEC: ItemSpec<ProfileRole> = {
   }),
   summarize: (role) => ({
     title: role.title,
-    lines: present([
-      present([role.employer, role.location]).join(' · '),
-      formatPeriod(role.start, role.end),
-      role.description,
-    ]),
+    lines: present([present([role.employer, role.location]).join(' · '), formatPeriod(role.start, role.end)]),
   }),
 };
 
@@ -87,9 +83,9 @@ export const EDUCATION_SPEC: ItemSpec<ProfileEducation> = {
   fields: [
     { key: 'institution', label: 'School or university', required: true, maxLength: 200 },
     { key: 'degree', label: 'Degree', maxLength: 300 },
-    { key: 'field', label: 'Field of study', maxLength: 300 },
-    { key: 'start', label: 'Education start month', kind: 'month' },
-    { key: 'end', label: 'Education end month', kind: 'month' },
+    { key: 'field', label: 'Subject', maxLength: 300 },
+    { key: 'start', label: 'Started (month)', kind: 'month' },
+    { key: 'end', label: 'Finished (month)', kind: 'month' },
   ],
   toForm: (item) => ({
     institution: item?.institution ?? '',
@@ -119,7 +115,7 @@ export const CERTIFICATION_SPEC: ItemSpec<ProfileCertification> = {
   fields: [
     { key: 'name', label: 'Certification name', required: true, maxLength: 300 },
     { key: 'issuer', label: 'Issued by', maxLength: 200 },
-    { key: 'date', label: 'Certification month', kind: 'month' },
+    { key: 'date', label: 'Month received', kind: 'month' },
   ],
   toForm: (item) => ({ name: item?.name ?? '', issuer: item?.issuer ?? '', date: item?.date ?? '' }),
   fromForm: (form, base) => ({
@@ -139,7 +135,7 @@ export const CERTIFICATION_SPEC: ItemSpec<ProfileCertification> = {
 export const LANGUAGE_SPEC: ItemSpec<ProfileLanguage> = {
   fields: [
     { key: 'name', label: 'Language', required: true, maxLength: 120 },
-    { key: 'proficiency', label: 'Proficiency', maxLength: 120 },
+    { key: 'proficiency', label: 'How well (e.g. fluent)', maxLength: 120 },
   ],
   toForm: (item) => ({ name: item?.name ?? '', proficiency: item?.proficiency ?? '' }),
   fromForm: (form, base) => ({

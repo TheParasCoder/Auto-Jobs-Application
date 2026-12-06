@@ -31,11 +31,11 @@ export function Timeline({ applicationId, online }: { applicationId: string; onl
   const base = first.data;
   if (base === undefined) {
     return first.isLoading ? (
-      <Skeleton lines={3} label="Loading the timeline" />
+      <Skeleton lines={3} label="Loading what happened" />
     ) : (
       <ErrorState
         error={first.error}
-        title="The timeline could not be loaded"
+        title="We could not load what happened"
         onRetry={first.refetch}
         retryDisabled={!online}
       />
@@ -65,7 +65,7 @@ export function Timeline({ applicationId, online }: { applicationId: string; onl
       );
   };
 
-  if (events.length === 0) return <p className="jaa-muted">Nothing has been recorded yet.</p>;
+  if (events.length === 0) return <p className="jaa-muted">Nothing happened yet.</p>;
   return (
     <div className="jaa-stack jaa-stack--tight">
       <ol className="jaa-rq-timeline" aria-label="Timeline, oldest first">
@@ -83,13 +83,13 @@ export function Timeline({ applicationId, online }: { applicationId: string; onl
         })}
       </ol>
       {loading.error === undefined ? null : (
-        <Banner tone="danger" title="More events could not be loaded">
+        <Banner tone="danger" title="We could not load more">
           {errorMessage(loading.error)}
         </Banner>
       )}
       {hasMore ? (
         <Button size="sm" busy={loading.busy} disabled={!online} onClick={loadMore}>
-          Load later events
+          Show more
         </Button>
       ) : null}
     </div>
