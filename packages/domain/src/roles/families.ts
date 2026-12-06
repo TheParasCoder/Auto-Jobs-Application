@@ -8,7 +8,12 @@ export interface RoleFamily {
   relatedSkillIds: readonly string[];
 }
 
-type Row = readonly [id: string, title: string, aliases: readonly string[], relatedSkillIds: readonly string[]];
+type Row = readonly [
+  id: string,
+  title: string,
+  aliases: readonly string[],
+  relatedSkillIds: readonly string[],
+];
 
 // prettier-ignore
 const ROWS: readonly Row[] = [

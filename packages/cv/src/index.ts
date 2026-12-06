@@ -21,3 +21,19 @@ export type {
   TextLine,
   UnreadableReason,
 } from './types';
+
+// Deterministic fact extraction: positioned text to a ProfileData proposal.
+export {
+  CONFIDENCE,
+  EXTRACTION_WARNINGS,
+  extractProfile,
+  HEADING_VOCABULARY,
+  SECTION_KINDS,
+} from './extract/index';
+export type {
+  ConfidenceLevel,
+  ExtractionWarning,
+  ExtractProfileOptions,
+  ExtractProfileResult,
+  SectionKind,
+} from './extract/index';

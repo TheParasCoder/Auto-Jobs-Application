@@ -13,7 +13,8 @@ const MAX_PART = 120;
 const WORK_MODE_WORDS =
   /(?<![\p{L}\p{N}])(?:(?:fully|100%)\s+)?(?:remote(?:ly)?|hybrid|on-?site|work(?:ing)?[\s-]from[\s-]home|wfh|in-office|telecommute|anywhere)(?![\p{L}\p{N}])/giu;
 const NEGATED_REMOTE = /(?<![\p{L}\p{N}])(?:no|not|non)[\s-]+(?:a\s+|fully\s+)?remote/iu;
-const REMOTE = /(?<![\p{L}\p{N}])(?:remote(?:ly)?|work(?:ing)?[\s-]from[\s-]home|wfh|telecommut(?:e|ing)|work from anywhere)(?![\p{L}\p{N}])/iu;
+const REMOTE =
+  /(?<![\p{L}\p{N}])(?:remote(?:ly)?|work(?:ing)?[\s-]from[\s-]home|wfh|telecommut(?:e|ing)|work from anywhere)(?![\p{L}\p{N}])/iu;
 
 /** True when a location text says the job can be done remotely ("Remote - India", "WFH"). */
 export function isRemoteText(text: string): boolean {
@@ -35,7 +36,8 @@ interface Part {
 function makePart(raw: string): Part {
   const key = foldKey(raw);
   // "UK" is two capitals but neither an ISO code nor a US state: it stays a name.
-  const code = /^[A-Z]{2}$/.test(raw) && (isCountryCode(raw) || usStateByCode(raw) !== undefined) ? raw : null;
+  const code =
+    /^[A-Z]{2}$/.test(raw) && (isCountryCode(raw) || usStateByCode(raw) !== undefined) ? raw : null;
   return {
     raw,
     key,
@@ -61,7 +63,8 @@ function tidySegment(segment: string): string {
 /** Splits one comma-free segment into parts: "Dubai UAE" -> Dubai + UAE, "Dubai Marina" -> Dubai. */
 function expandSegment(segment: string): Part[] {
   const whole = makePart(segment);
-  if (whole.country !== null || whole.cities.length > 0 || whole.isRegion || whole.code !== null) return [whole];
+  if (whole.country !== null || whole.cities.length > 0 || whole.isRegion || whole.code !== null)
+    return [whole];
   const words = segment.split(' ');
   if (words.length < 2) return [whole];
 
@@ -109,7 +112,9 @@ function resolve(parts: Part[], raw: string): LocationValue {
     const isRegionOfCity = parts.some(
       (other) =>
         other !== part &&
-        other.cities.some((c) => c.region !== null && foldKey(c.region) === part.key && c.country !== part.country),
+        other.cities.some(
+          (c) => c.region !== null && foldKey(c.region) === part.key && c.country !== part.country,
+        ),
     );
     if (isRegionOfCity) {
       part.country = null;
@@ -127,7 +132,8 @@ function resolve(parts: Part[], raw: string): LocationValue {
     (countryPart !== null && countryPart.cities.some((c) => c.country === country) ? countryPart : null);
   const knownCities = cityPart?.cities ?? [];
 
-  const codePart = parts.findLast((part, index) => part.code !== null && (index > 0 || parts.length === 1)) ?? null;
+  const codePart =
+    parts.findLast((part, index) => part.code !== null && (index > 0 || parts.length === 1)) ?? null;
   let codeUnresolved = false;
   if (codePart?.code != null) {
     const code = codePart.code;
@@ -135,7 +141,10 @@ function resolve(parts: Part[], raw: string): LocationValue {
     const iso = isCountryCode(code);
     if (country !== null) {
       if (state !== undefined && country === 'US') region = state.name;
-    } else if (state !== undefined && knownCities.some((c) => c.country === 'US' && c.region === state.name)) {
+    } else if (
+      state !== undefined &&
+      knownCities.some((c) => c.country === 'US' && c.region === state.name)
+    ) {
       country = 'US';
       region = state.name;
     } else if (iso && knownCities.some((c) => c.country === code)) {
@@ -143,7 +152,8 @@ function resolve(parts: Part[], raw: string): LocationValue {
     } else if (state !== undefined && !iso) {
       country = 'US';
       region = state.name;
-    } else if (iso && state === undefined) {
+    } else if (iso && (state === undefined || parts.length === 1)) {
+      // A code on its own ("IN", "CA") is a country field, not a US state.
       country = code;
     } else {
       // A code that is both a US state and a country ("CA", "IN", "MA") stays unresolved unless the
@@ -154,7 +164,11 @@ function resolve(parts: Part[], raw: string): LocationValue {
 
   if (cityPart !== null) {
     const entry =
-      country !== null ? knownCities.find((c) => c.country === country) : codeUnresolved ? undefined : knownCities[0];
+      country !== null
+        ? knownCities.find((c) => c.country === country)
+        : codeUnresolved
+          ? undefined
+          : knownCities[0];
     if (entry !== undefined) {
       city = entry.name;
       region = entry.region ?? region;
@@ -181,7 +195,9 @@ function resolve(parts: Part[], raw: string): LocationValue {
   if (country !== null && anchor !== null) {
     const before = parts
       .slice(0, parts.indexOf(anchor))
-      .filter((part) => part !== cityPart && part !== regionPart && part.code === null && part.country === null);
+      .filter(
+        (part) => part !== cityPart && part !== regionPart && part.code === null && part.country === null,
+      );
     if (city === null && cityPart === null) {
       city = before[0]?.raw ?? null;
       region ??= before[1]?.raw ?? null;

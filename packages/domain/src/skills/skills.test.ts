@@ -42,7 +42,8 @@ describe('SKILLS taxonomy', () => {
           .map((token) => token.norm)
           .join(' ');
         const previous = owner.get(key);
-        if (previous !== undefined && previous !== skill.id) clashes.push(`${key}: ${previous} / ${skill.id}`);
+        if (previous !== undefined && previous !== skill.id)
+          clashes.push(`${key}: ${previous} / ${skill.id}`);
         owner.set(key, skill.id);
       }
     }
@@ -113,6 +114,7 @@ describe('findSkills', () => {
     ['SQL Server and SQL', ['mssql', 'sql']],
     ['Windows Server 2019, Windows 11', ['windows-server', 'windows']],
     ['Cisco switching', ['cisco', 'switching']],
+    ['Cisco routing and switching', ['cisco', 'routing', 'switching']],
     ['Cisco IOS', ['cisco']],
     ['CompTIA A+, Network+, Security+', ['comptia-a-plus', 'comptia-network-plus', 'comptia-security-plus']],
     ['Fortinet NSE 4', ['fortinet-nse']],

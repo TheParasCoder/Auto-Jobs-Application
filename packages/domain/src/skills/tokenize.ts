@@ -31,7 +31,7 @@ export function tokenize(text: string, suffixVocabulary?: ReadonlySet<string>): 
 
 // What may sit between two tokens of one multi-word alias: a space or two, a line wrap, a single
 // dot, or one of - / _ with optional spaces ("Wi-Fi", "TCP / IP", "node.js", "Active\nDirectory").
-const TIGHT_GAP = /^(?:[ \t ]{1,2}|[ \t]*\r?\n[ \t]*|\.|[ \t ]?[-‐‑–/_][ \t ]?)$/;
+const TIGHT_GAP = /^(?:[ \t\u00A0]{1,2}|[ \t]*\r?\n[ \t]*|\.|[ \t\u00A0]?[-\u2010\u2011–/_][ \t\u00A0]?)$/;
 
 export function isTightGap(gap: string): boolean {
   return TIGHT_GAP.test(gap);

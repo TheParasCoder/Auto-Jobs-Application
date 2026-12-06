@@ -106,6 +106,8 @@ describe('parseLocation', () => {
     ['Whitefield, Karnataka, India', 'Whitefield', 'Karnataka', 'IN'],
     ['Smalltown, Some Province, India', 'Smalltown', 'Some Province', 'IN'],
     ['India', null, null, 'IN'],
+    ['IN', null, null, 'IN'],
+    ['AE', null, null, 'AE'],
     ['Remote - India', null, null, 'IN'],
     ['India (Remote)', null, null, 'IN'],
     ['Dubai, UAE (Hybrid)', 'Dubai', 'Dubai', 'AE'],
@@ -135,8 +137,18 @@ describe('parseLocation', () => {
 
   it('does not guess when a two-letter code is ambiguous', () => {
     // MA is Massachusetts and Morocco; the gazetteer's Cambridge is the English one.
-    expect(parseLocation('Cambridge, MA')).toEqual({ raw: 'Cambridge, MA', city: 'Cambridge', region: null, country: null });
-    expect(parseLocation('Springfield, IL')).toEqual({ raw: 'Springfield, IL', city: null, region: null, country: null });
+    expect(parseLocation('Cambridge, MA')).toEqual({
+      raw: 'Cambridge, MA',
+      city: 'Cambridge',
+      region: null,
+      country: null,
+    });
+    expect(parseLocation('Springfield, IL')).toEqual({
+      raw: 'Springfield, IL',
+      city: null,
+      region: null,
+      country: null,
+    });
   });
 
   it('normalises and caps the raw text', () => {
@@ -160,7 +172,9 @@ describe('parseLocations', () => {
   });
 
   it('always returns at least the whole text', () => {
-    expect(parseLocations('Somewhere odd')).toEqual([{ raw: 'Somewhere odd', city: null, region: null, country: null }]);
+    expect(parseLocations('Somewhere odd')).toEqual([
+      { raw: 'Somewhere odd', city: null, region: null, country: null },
+    ]);
   });
 });
 
@@ -213,7 +227,10 @@ describe('locationsMatch', () => {
   });
 
   it('matches against a list of targets', () => {
-    const targets = [locationFromTarget({ city: 'Dubai', country: 'AE' }), locationFromTarget({ city: null, country: 'IN' })];
+    const targets = [
+      locationFromTarget({ city: 'Dubai', country: 'AE' }),
+      locationFromTarget({ city: null, country: 'IN' }),
+    ];
     expect(matchesAnyLocation(loc('Pune, India'), targets)).toBe(true);
     expect(matchesAnyLocation(loc('Abu Dhabi, UAE'), targets)).toBe(false);
     expect(matchesAnyLocation(loc('Dubai'), [])).toBe(false);

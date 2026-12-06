@@ -22,7 +22,13 @@ function field<T>(value: T | null) {
 type Role = ProfileData['roles'][number];
 type Skill = ProfileData['skills'][number];
 
-function role(id: string, title: string, start: string | null, end: Role['end'], extra: Partial<Role> = {}): Role {
+function role(
+  id: string,
+  title: string,
+  start: string | null,
+  end: Role['end'],
+  extra: Partial<Role> = {},
+): Role {
   return {
     id,
     origin: 'extracted',
@@ -41,12 +47,27 @@ function role(id: string, title: string, start: string | null, end: Role['end'],
 }
 
 function skill(skillId: string, extra: Partial<Skill> = {}): Skill {
-  return { id: `s-${skillId}`, origin: 'extracted', confirmed: true, confidence: 0.8, evidence: [], skillId, label: skillId, ...extra };
+  return {
+    id: `s-${skillId}`,
+    origin: 'extracted',
+    confirmed: true,
+    confidence: 0.8,
+    evidence: [],
+    skillId,
+    label: skillId,
+    ...extra,
+  };
 }
 
 function profile(roles: Role[], skills: Skill[]): ProfileData {
   return {
-    contact: { fullName: field('Asha Verma'), email: field(null), phone: field(null), location: field(null), links: [] },
+    contact: {
+      fullName: field('Asha Verma'),
+      email: field(null),
+      phone: field(null),
+      location: field(null),
+      links: [],
+    },
     headline: field(null),
     summary: field(null),
     roles,
@@ -92,14 +113,27 @@ describe('ROLE_FAMILIES', () => {
   it('has unique ids and the families the specification names', () => {
     const ids = ROLE_FAMILIES.map((family) => family.id);
     expect(new Set(ids).size).toBe(ids.length);
-    for (const id of ['it-support', 'network-engineer', 'av-support', 'sysadmin', 'security', 'devops', 'software', 'data', 'qa', 'product', 'project']) {
+    for (const id of [
+      'it-support',
+      'network-engineer',
+      'av-support',
+      'sysadmin',
+      'security',
+      'devops',
+      'software',
+      'data',
+      'qa',
+      'product',
+      'project',
+    ]) {
       expect(getRoleFamily(id), id).toBeDefined();
     }
   });
 
   it('references only skills of the taxonomy', () => {
     for (const family of ROLE_FAMILIES) {
-      for (const skillId of family.relatedSkillIds) expect(isKnownSkill(skillId), `${family.id}: ${skillId}`).toBe(true);
+      for (const skillId of family.relatedSkillIds)
+        expect(isKnownSkill(skillId), `${family.id}: ${skillId}`).toBe(true);
     }
   });
 
@@ -110,7 +144,8 @@ describe('ROLE_FAMILIES', () => {
       for (const alias of [family.title, ...family.aliases]) {
         const key = normalizeTitle(alias);
         const previous = owner.get(key);
-        if (previous !== undefined && previous !== family.id) clashes.push(`${key}: ${previous} / ${family.id}`);
+        if (previous !== undefined && previous !== family.id)
+          clashes.push(`${key}: ${previous} / ${family.id}`);
         owner.set(key, family.id);
       }
     }
@@ -188,7 +223,9 @@ describe('titleSimilarity', () => {
   });
 
   it('picks the best candidate', () => {
-    expect(bestTitleSimilarity('NOC Engineer', ['Pastry Chef', 'Network Engineer'])).toBeGreaterThanOrEqual(0.8);
+    expect(bestTitleSimilarity('NOC Engineer', ['Pastry Chef', 'Network Engineer'])).toBeGreaterThanOrEqual(
+      0.8,
+    );
     expect(bestTitleSimilarity('NOC Engineer', [])).toBe(0);
   });
 });
@@ -200,9 +237,21 @@ describe('suggestTitles', () => {
       role('r3', 'AV Support Technician (part-time)', '2019-01', '2019-12', { employer: 'Initech Events' }),
       role('r1', 'Network Engineer', '2021-03', 'present', { employer: 'Acme Networks' }),
     ],
-    ['fortinet', 'cisco', 'vpn', 'tcp-ip', 'dns', 'dhcp', 'active-directory', 'microsoft-365', 'windows-server', 'wifi', 'itil', 'crestron', 'zoom-rooms'].map(
-      (id) => skill(id),
-    ),
+    [
+      'fortinet',
+      'cisco',
+      'vpn',
+      'tcp-ip',
+      'dns',
+      'dhcp',
+      'active-directory',
+      'microsoft-365',
+      'windows-server',
+      'wifi',
+      'itil',
+      'crestron',
+      'zoom-rooms',
+    ].map((id) => skill(id)),
   );
 
   it('lists confirmed roles most recent first, each with a reason', () => {
@@ -236,7 +285,10 @@ describe('suggestTitles', () => {
 
   it('counts evidence-backed skills that are not confirmed yet', () => {
     const evidence = [{ text: 'Docker, Kubernetes', page: 1, line: 3, cvAssetId: null }];
-    const draft = profile([], [skill('docker', { confirmed: false, evidence }), skill('kubernetes', { confirmed: false, evidence })]);
+    const draft = profile(
+      [],
+      [skill('docker', { confirmed: false, evidence }), skill('kubernetes', { confirmed: false, evidence })],
+    );
     expect(suggestTitles(draft).map((t) => t.title)).toContain('DevOps Engineer');
   });
 

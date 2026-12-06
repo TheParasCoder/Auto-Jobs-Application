@@ -66,7 +66,11 @@ export interface FormatLocationOptions {
 /** "Dubai, United Arab Emirates"; falls back to the raw text when nothing was parsed. */
 export function formatLocation(location: LocationValue, options: FormatLocationOptions = {}): string {
   const country =
-    location.country === null ? null : isCountryCode(location.country) ? countryName(location.country) : location.country;
+    location.country === null
+      ? null
+      : isCountryCode(location.country)
+        ? countryName(location.country)
+        : location.country;
   const pieces: string[] = [];
   const push = (piece: string | null): void => {
     if (piece === null || piece === '') return;

@@ -317,12 +317,14 @@ function lines(data: string): string[][] {
 }
 
 /** City gazetteer: the United Arab Emirates and India in depth, plus major cities elsewhere. */
-export const CITIES: readonly City[] = lines(CITY_DATA).map(([name = '', region = '', country = '', aliases = '']) => ({
-  name,
-  region: region === '' ? null : region,
-  country,
-  aliases: aliases === '' ? [] : aliases.split(','),
-}));
+export const CITIES: readonly City[] = lines(CITY_DATA).map(
+  ([name = '', region = '', country = '', aliases = '']) => ({
+    name,
+    region: region === '' ? null : region,
+    country,
+    aliases: aliases === '' ? [] : aliases.split(','),
+  }),
+);
 
 export const REGIONS: readonly Region[] = lines(REGION_DATA).map(([name = '', country = '', code = '']) => ({
   name,
@@ -357,7 +359,10 @@ function buildRegionIndex(): Map<string, Region[]> {
 const CITY_INDEX: ReadonlyMap<string, readonly City[]> = buildCityIndex();
 const REGION_INDEX: ReadonlyMap<string, readonly Region[]> = buildRegionIndex();
 const US_STATE_BY_CODE: ReadonlyMap<string, Region> = new Map(
-  REGIONS.filter((region) => region.country === 'US' && region.code !== null).map((region) => [region.code ?? '', region]),
+  REGIONS.filter((region) => region.country === 'US' && region.code !== null).map((region) => [
+    region.code ?? '',
+    region,
+  ]),
 );
 
 /** Gazetteer entries for a `foldKey`ed city name or alias (default entry first). */

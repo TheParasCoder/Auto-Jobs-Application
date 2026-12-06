@@ -1,12 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
-import { containsWords, foldKey, foldText, normalizeWhitespace, slugify, snippetAround, toPlainLines, truncate } from './index';
+import {
+  containsWords,
+  foldKey,
+  foldText,
+  normalizeWhitespace,
+  slugify,
+  snippetAround,
+  toPlainLines,
+  truncate,
+} from './index';
 
 describe('normalizeWhitespace', () => {
   it.each([
     ['  a  b  ', 'a b'],
-    ['a b\tc\r\nd', 'a b c d'],
-    ['zero​width﻿', 'zerowidth'],
+    ['a\u00A0b\tc\r\nd', 'a b c d'],
+    ['zero\u200Bwidth\uFEFF', 'zerowidth'],
     ['', ''],
     [' \n\t ', ''],
   ])('%j -> %j', (input, expected) => {
@@ -38,7 +47,12 @@ describe('truncate', () => {
 
 describe('toPlainLines', () => {
   it('splits on every kind of line break and drops blank lines', () => {
-    expect(toPlainLines('one\r\n\r\n two  words \n three\rfour')).toEqual(['one', 'two words', 'three', 'four']);
+    expect(toPlainLines('one\r\n\r\n two  words \n\u2028three\rfour')).toEqual([
+      'one',
+      'two words',
+      'three',
+      'four',
+    ]);
     expect(toPlainLines('')).toEqual([]);
   });
 });

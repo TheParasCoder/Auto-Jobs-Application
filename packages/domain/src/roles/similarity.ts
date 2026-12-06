@@ -8,7 +8,9 @@ interface FamilyAlias {
   tokenCount: number;
 }
 
-const FAMILY_BY_ID: ReadonlyMap<string, RoleFamily> = new Map(ROLE_FAMILIES.map((family) => [family.id, family]));
+const FAMILY_BY_ID: ReadonlyMap<string, RoleFamily> = new Map(
+  ROLE_FAMILIES.map((family) => [family.id, family]),
+);
 
 function buildAliases(): { exact: Map<string, RoleFamily>; phrases: FamilyAlias[] } {
   const exact = new Map<string, RoleFamily>();

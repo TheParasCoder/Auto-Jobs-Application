@@ -46,7 +46,16 @@ VN Vietnam;VU Vanuatu;WF Wallis and Futuna;WS Samoa;YE Yemen;YT Mayotte;ZA South
 const ALIAS_DATA: Readonly<Record<string, readonly string[]>> = {
   AE: ['UAE', 'Emirates', 'The United Arab Emirates'],
   US: ['USA', 'US', 'United States of America', 'America', 'The United States'],
-  GB: ['UK', 'Great Britain', 'Britain', 'England', 'Scotland', 'Wales', 'Northern Ireland', 'The United Kingdom'],
+  GB: [
+    'UK',
+    'Great Britain',
+    'Britain',
+    'England',
+    'Scotland',
+    'Wales',
+    'Northern Ireland',
+    'The United Kingdom',
+  ],
   SA: ['KSA', 'Kingdom of Saudi Arabia', 'Saudi'],
   IN: ['Bharat', 'Republic of India'],
   KR: ['Korea', 'Republic of Korea'],

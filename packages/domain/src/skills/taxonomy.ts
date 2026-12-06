@@ -100,7 +100,7 @@ const NETWORKING = rows('networking', [
   ['wifi', 'Wi-Fi', 'wifi', 'wireless networking', 'wireless lan', 'wlan', '802.11', 'wireless networks', 'wireless access points', 'access points'],
   ['lan-wan', 'LAN/WAN', 'lan', 'wan', 'local area network', 'wide area network'],
   ['sd-wan', 'SD-WAN', 'sdwan'],
-  ['routing', 'Routing', 'routing protocols', 'static routing', 'eigrp', 'routers', 'routing and switching'],
+  ['routing', 'Routing', 'routing protocols', 'static routing', 'eigrp', 'routers'],
   ['bgp', 'BGP', 'border gateway protocol'],
   ['ospf', 'OSPF'],
   ['mpls', 'MPLS'],

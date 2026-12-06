@@ -1,5 +1,5 @@
 // Characters that take no space but survive copy/paste from PDFs and web pages.
-const INVISIBLE = /[­​-‍⁠﻿]/g;
+const INVISIBLE = /[\u00AD\u200B-\u200D\u2060\uFEFF]/g;
 
 /** Collapses every run of whitespace (including NBSP and line breaks) to one space and trims. */
 export function normalizeWhitespace(text: string): string {
@@ -22,7 +22,7 @@ export function truncate(text: string, maxLength: number, ellipsis = '…'): str
 /** Splits on any line break and returns the non-empty lines with their whitespace normalised. */
 export function toPlainLines(text: string): string[] {
   const lines: string[] = [];
-  for (const line of text.split(/\r\n|[\n\r\v\f\u0085  ]/)) {
+  for (const line of text.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/)) {
     const clean = normalizeWhitespace(line);
     if (clean !== '') lines.push(clean);
   }
