@@ -50,7 +50,9 @@ RUN pnpm install --offline --frozen-lockfile \
 #    PGlite (the development and test database engine, 27 MB) is pulled in as an optional peer of drizzle-orm;
 #    it is removed together with the links to it: production always talks to PostgreSQL.
 ARG EXTRA_EXTERNALS="jose"
-RUN pnpm --filter "@jaa/api" --prod deploy --offline /out/api \
+# No --offline here: pnpm checks the deployed lockfile against its supply-chain policy, which needs
+# registry metadata that `pnpm fetch` does not cache. The tarballs still come from the local store.
+RUN pnpm --filter "@jaa/api" --prod deploy /out/api \
  && mkdir -p /out/app/apps/api /out/app/apps/worker /out/app/fixtures /out/app/packages/db \
  && mv /out/api/node_modules /out/app/node_modules \
  && rm -rf /out/app/node_modules/.pnpm/@electric-sql+pglite@* \
