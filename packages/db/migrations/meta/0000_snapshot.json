@@ -1,5 +1,5 @@
 {
-  "id": "2b3eb6a9-72fd-4a19-8c52-1857b764d470",
+  "id": "bc547646-2ee6-4eb4-8f67-172ce4713f4a",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -180,22 +180,24 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "application_attempts_run_id_idx": {
+          "name": "application_attempts_run_id_idx",
+          "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
-        "application_attempts_application_id_applications_id_fk": {
-          "name": "application_attempts_application_id_applications_id_fk",
-          "tableFrom": "application_attempts",
-          "tableTo": "applications",
-          "columnsFrom": [
-            "application_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
         "application_attempts_user_id_users_id_fk": {
           "name": "application_attempts_user_id_users_id_fk",
           "tableFrom": "application_attempts",
@@ -205,6 +207,21 @@
           ],
           "columnsTo": [
             "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "application_attempts_application_id_user_id_fk": {
+          "name": "application_attempts_application_id_user_id_fk",
+          "tableFrom": "application_attempts",
+          "tableTo": "applications",
+          "columnsFrom": [
+            "application_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
@@ -218,6 +235,14 @@
           "columns": [
             "application_id",
             "attempt_no"
+          ]
+        },
+        "application_attempts_id_application_id_uq": {
+          "name": "application_attempts_id_application_id_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "application_id"
           ]
         }
       },
@@ -350,19 +375,6 @@
         }
       },
       "foreignKeys": {
-        "application_drafts_application_id_applications_id_fk": {
-          "name": "application_drafts_application_id_applications_id_fk",
-          "tableFrom": "application_drafts",
-          "tableTo": "applications",
-          "columnsFrom": [
-            "application_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
         "application_drafts_user_id_users_id_fk": {
           "name": "application_drafts_user_id_users_id_fk",
           "tableFrom": "application_drafts",
@@ -400,6 +412,21 @@
             "id"
           ],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "application_drafts_application_id_user_id_fk": {
+          "name": "application_drafts_application_id_user_id_fk",
+          "tableFrom": "application_drafts",
+          "tableTo": "applications",
+          "columnsFrom": [
+            "application_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -587,15 +614,32 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "application_events_application_id_applications_id_fk": {
-          "name": "application_events_application_id_applications_id_fk",
+        "application_events_application_id_user_id_fk": {
+          "name": "application_events_application_id_user_id_fk",
           "tableFrom": "application_events",
           "tableTo": "applications",
           "columnsFrom": [
-            "application_id"
+            "application_id",
+            "user_id"
           ],
           "columnsTo": [
-            "id"
+            "id",
+            "user_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "application_events_run_id_user_id_fk": {
+          "name": "application_events_run_id_user_id_fk",
+          "tableFrom": "application_events",
+          "tableTo": "auto_runs",
+          "columnsFrom": [
+            "run_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
@@ -627,7 +671,7 @@
         },
         "application_events_subject_ck": {
           "name": "application_events_subject_ck",
-          "value": "\"application_events\".\"application_id\" is not null or \"application_events\".\"run_id\" is not null"
+          "value": "case when \"application_events\".\"type\" in ('run_started', 'run_paused', 'run_resumed', 'run_stopping', 'run_stopped', 'run_completed', 'run_expired', 'run_cap_reached') then \"application_events\".\"run_id\" is not null and \"application_events\".\"application_id\" is null else \"application_events\".\"application_id\" is not null end"
         }
       },
       "isRLSEnabled": false
@@ -809,6 +853,14 @@
           "columns": [
             "user_id",
             "canonical_job_id"
+          ]
+        },
+        "applications_id_user_id_uq": {
+          "name": "applications_id_user_id_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "user_id"
           ]
         }
       },
@@ -1109,19 +1161,6 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "auto_runs_consent_receipt_id_consent_receipts_id_fk": {
-          "name": "auto_runs_consent_receipt_id_consent_receipts_id_fk",
-          "tableFrom": "auto_runs",
-          "tableTo": "consent_receipts",
-          "columnsFrom": [
-            "consent_receipt_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
         "auto_runs_cv_asset_id_cv_assets_id_fk": {
           "name": "auto_runs_cv_asset_id_cv_assets_id_fk",
           "tableFrom": "auto_runs",
@@ -1134,10 +1173,34 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
+        },
+        "auto_runs_consent_receipt_id_user_id_fk": {
+          "name": "auto_runs_consent_receipt_id_user_id_fk",
+          "tableFrom": "auto_runs",
+          "tableTo": "consent_receipts",
+          "columnsFrom": [
+            "consent_receipt_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "auto_runs_id_user_id_uq": {
+          "name": "auto_runs_id_user_id_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "user_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "auto_runs_status_ck": {
@@ -1255,7 +1318,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "consent_receipts_id_user_id_uq": {
+          "name": "consent_receipts_id_user_id_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "user_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "consent_receipts_kind_ck": {
@@ -1564,32 +1636,6 @@
         }
       },
       "foreignKeys": {
-        "provider_receipts_attempt_id_application_attempts_id_fk": {
-          "name": "provider_receipts_attempt_id_application_attempts_id_fk",
-          "tableFrom": "provider_receipts",
-          "tableTo": "application_attempts",
-          "columnsFrom": [
-            "attempt_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "provider_receipts_application_id_applications_id_fk": {
-          "name": "provider_receipts_application_id_applications_id_fk",
-          "tableFrom": "provider_receipts",
-          "tableTo": "applications",
-          "columnsFrom": [
-            "application_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
         "provider_receipts_user_id_users_id_fk": {
           "name": "provider_receipts_user_id_users_id_fk",
           "tableFrom": "provider_receipts",
@@ -1599,6 +1645,36 @@
           ],
           "columnsTo": [
             "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "provider_receipts_attempt_id_application_id_fk": {
+          "name": "provider_receipts_attempt_id_application_id_fk",
+          "tableFrom": "provider_receipts",
+          "tableTo": "application_attempts",
+          "columnsFrom": [
+            "attempt_id",
+            "application_id"
+          ],
+          "columnsTo": [
+            "id",
+            "application_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "provider_receipts_application_id_user_id_fk": {
+          "name": "provider_receipts_application_id_user_id_fk",
+          "tableFrom": "provider_receipts",
+          "tableTo": "applications",
+          "columnsFrom": [
+            "application_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
@@ -1997,6 +2073,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "owner_user_id": {
+          "name": "owner_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "provider": {
           "name": "provider",
           "type": "text",
@@ -2155,17 +2237,31 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
+        },
+        "job_source_aliases_owner_user_id_users_id_fk": {
+          "name": "job_source_aliases_owner_user_id_users_id_fk",
+          "tableFrom": "job_source_aliases",
+          "tableTo": "users",
+          "columnsFrom": [
+            "owner_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "job_source_aliases_provider_tenant_source_job_id_uq": {
           "name": "job_source_aliases_provider_tenant_source_job_id_uq",
-          "nullsNotDistinct": false,
+          "nullsNotDistinct": true,
           "columns": [
             "provider",
             "tenant",
-            "source_job_id"
+            "source_job_id",
+            "owner_user_id"
           ]
         }
       },
@@ -2174,6 +2270,10 @@
         "job_source_aliases_provider_ck": {
           "name": "job_source_aliases_provider_ck",
           "value": "\"job_source_aliases\".\"provider\" in ('greenhouse', 'lever', 'ashby', 'sample_employer', 'manual')"
+        },
+        "job_source_aliases_owner_ck": {
+          "name": "job_source_aliases_owner_ck",
+          "value": "(\"job_source_aliases\".\"provider\" = 'manual') = (\"job_source_aliases\".\"owner_user_id\" is not null)"
         }
       },
       "isRLSEnabled": false
@@ -2312,19 +2412,6 @@
         }
       },
       "foreignKeys": {
-        "search_results_run_id_search_runs_id_fk": {
-          "name": "search_results_run_id_search_runs_id_fk",
-          "tableFrom": "search_results",
-          "tableTo": "search_runs",
-          "columnsFrom": [
-            "run_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
         "search_results_user_id_users_id_fk": {
           "name": "search_results_user_id_users_id_fk",
           "tableFrom": "search_results",
@@ -2347,6 +2434,21 @@
           ],
           "columnsTo": [
             "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "search_results_run_id_user_id_fk": {
+          "name": "search_results_run_id_user_id_fk",
+          "tableFrom": "search_results",
+          "tableTo": "search_runs",
+          "columnsFrom": [
+            "run_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
@@ -2487,7 +2589,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "search_runs_id_user_id_uq": {
+          "name": "search_runs_id_user_id_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "user_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "search_runs_status_ck": {
@@ -3725,6 +3836,12 @@
           "name": "jobs_dedupe_key_uq",
           "columns": [
             {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
               "expression": "dedupe_key",
               "isExpression": false,
               "asc": true,
@@ -3789,7 +3906,11 @@
         },
         "jobs_attempts_ck": {
           "name": "jobs_attempts_ck",
-          "value": "\"jobs\".\"attempts\" >= 0 and \"jobs\".\"max_attempts\" >= 1"
+          "value": "\"jobs\".\"attempts\" >= 0 and \"jobs\".\"max_attempts\" >= 1 and \"jobs\".\"attempts\" <= \"jobs\".\"max_attempts\""
+        },
+        "jobs_running_lease_ck": {
+          "name": "jobs_running_lease_ck",
+          "value": "(\"jobs\".\"status\" = 'running') = (\"jobs\".\"locked_until\" is not null and \"jobs\".\"locked_by\" is not null)"
         }
       },
       "isRLSEnabled": false
@@ -4015,6 +4136,14 @@
             "user_id",
             "version_no"
           ]
+        },
+        "cv_assets_id_user_id_uq": {
+          "name": "cv_assets_id_user_id_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "user_id"
+          ]
         }
       },
       "policies": {},
@@ -4122,19 +4251,6 @@
         }
       },
       "foreignKeys": {
-        "cv_extractions_cv_asset_id_cv_assets_id_fk": {
-          "name": "cv_extractions_cv_asset_id_cv_assets_id_fk",
-          "tableFrom": "cv_extractions",
-          "tableTo": "cv_assets",
-          "columnsFrom": [
-            "cv_asset_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
         "cv_extractions_user_id_users_id_fk": {
           "name": "cv_extractions_user_id_users_id_fk",
           "tableFrom": "cv_extractions",
@@ -4144,6 +4260,21 @@
           ],
           "columnsTo": [
             "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "cv_extractions_cv_asset_id_user_id_fk": {
+          "name": "cv_extractions_cv_asset_id_user_id_fk",
+          "tableFrom": "cv_extractions",
+          "tableTo": "cv_assets",
+          "columnsFrom": [
+            "cv_asset_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
@@ -4307,6 +4438,14 @@
           "columns": [
             "user_id",
             "revision_no"
+          ]
+        },
+        "profile_revisions_id_user_id_uq": {
+          "name": "profile_revisions_id_user_id_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "user_id"
           ]
         }
       },

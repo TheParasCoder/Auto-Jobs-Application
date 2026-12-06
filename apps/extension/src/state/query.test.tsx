@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../lib/api-client';
 import { clearQueryCache, invalidateQueries, setQueryData, useMutation, useQuery } from './query';
 
 afterEach(() => {
@@ -132,5 +133,118 @@ describe('useMutation', () => {
     expect(outcome).toEqual({ ok: true, data: 42 });
     expect(result.current.error).toBeUndefined();
     await waitFor(() => expect(listFetcher).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('writes during a load', () => {
+  const deferred = <T,>(): {
+    promise: Promise<T>;
+    resolve: (value: T) => void;
+    reject: (e: unknown) => void;
+  } => {
+    let resolve: (value: T) => void = () => undefined;
+    let reject: (error: unknown) => void = () => undefined;
+    const promise = new Promise<T>((done, fail) => {
+      resolve = done;
+      reject = fail;
+    });
+    return { promise, resolve, reject };
+  };
+
+  it('keeps the answer of a mutation when an older load finishes after it', async () => {
+    const first = deferred<string>();
+    const fetcher = vi.fn<() => Promise<string>>().mockResolvedValueOnce('active');
+    const { result } = renderHook(() => useQuery('run', fetcher));
+    await waitFor(() => expect(result.current.data).toBe('active'));
+
+    // A poll leaves, the candidate presses Stop, the poll comes back with what it saw before.
+    fetcher.mockReturnValueOnce(first.promise);
+    act(() => result.current.refetch());
+    expect(result.current.isFetching).toBe(true);
+    act(() => setQueryData('run', 'stopping'));
+    await act(async () => {
+      first.resolve('active');
+      await first.promise;
+    });
+
+    await waitFor(() => expect(result.current.isFetching).toBe(false));
+    expect(result.current.data).toBe('stopping');
+    expect(result.current.error).toBeUndefined();
+  });
+
+  it('does not let a failed older load mark fresh data as failed', async () => {
+    const first = deferred<string>();
+    const fetcher = vi.fn<() => Promise<string>>().mockReturnValueOnce(first.promise);
+    const { result } = renderHook(() => useQuery('run-2', fetcher));
+    await waitFor(() => expect(result.current.isFetching).toBe(true));
+
+    act(() => setQueryData('run-2', 'paused'));
+    await act(async () => {
+      first.reject(new Error('timeout'));
+      await first.promise.catch(() => undefined);
+    });
+
+    await waitFor(() => expect(result.current.isFetching).toBe(false));
+    expect(result.current).toMatchObject({ data: 'paused', status: 'success', error: undefined });
+  });
+
+  it('loads again when an invalidation arrives while a load is on its way', async () => {
+    const first = deferred<string>();
+    const fetcher = vi.fn<() => Promise<string>>().mockReturnValueOnce(first.promise);
+    const { result } = renderHook(() => useQuery('answers:', fetcher));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+
+    // The write happened after the first load read the list: its answer is already out of date.
+    fetcher.mockResolvedValueOnce('after the write');
+    act(() => invalidateQueries('answers:'));
+    await act(async () => {
+      first.resolve('before the write');
+      await first.promise;
+    });
+
+    await waitFor(() => expect(result.current.data).toBe('after the write'));
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(result.current.isFetching).toBe(false);
+  });
+});
+
+describe('coming back online', () => {
+  const networkFailure = (): ApiError =>
+    new ApiError({
+      code: 'network_error',
+      message: 'Could not reach the server.',
+      status: 0,
+      kind: 'network',
+    });
+
+  it('retries a query that is not polled and failed for lack of a connection', async () => {
+    const fetcher = vi.fn<() => Promise<string>>().mockRejectedValueOnce(networkFailure());
+    const { result } = renderHook(() => useQuery('offline-first', fetcher));
+    await waitFor(() => expect(result.current.status).toBe('error'));
+
+    fetcher.mockResolvedValueOnce('loaded');
+    act(() => void window.dispatchEvent(new Event('online')));
+
+    await waitFor(() => expect(result.current.data).toBe('loaded'));
+    expect(result.current.error).toBeUndefined();
+  });
+
+  it('leaves a query alone that loaded, or that the server refused', async () => {
+    const good = vi.fn(async () => 'value');
+    const refused = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValue(
+        new ApiError({ code: 'not_found', message: 'Not found.', status: 404, kind: 'api' }),
+      );
+    const first = renderHook(() => useQuery('fine', good));
+    const second = renderHook(() => useQuery('refused', refused));
+    await waitFor(() => expect(first.result.current.data).toBe('value'));
+    await waitFor(() => expect(second.result.current.status).toBe('error'));
+
+    act(() => void window.dispatchEvent(new Event('online')));
+    await act(() => Promise.resolve());
+
+    expect(good).toHaveBeenCalledTimes(1);
+    expect(refused).toHaveBeenCalledTimes(1);
   });
 });

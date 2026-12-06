@@ -13,6 +13,10 @@ const CHECK_VIOLATION = '23514';
 const NOT_NULL_VIOLATION = '23502';
 const SERIALIZATION_FAILURE = '40001';
 const DEADLOCK_DETECTED = '40P01';
+// The three guard rails createDb() sets on every PostgreSQL connection (PGlite enforces none of them).
+const LOCK_NOT_AVAILABLE = '55P03';
+const QUERY_CANCELED = '57014';
+const IDLE_IN_TRANSACTION_SESSION_TIMEOUT = '25P03';
 
 const SQLSTATE = /^[0-9A-Z]{5}$/;
 const MAX_CAUSE_DEPTH = 8;
@@ -74,4 +78,40 @@ export function isNotNullViolation(error: unknown): boolean {
 export function isSerializationFailure(error: unknown): boolean {
   const code = dbErrorInfo(error)?.code;
   return code === SERIALIZATION_FAILURE || code === DEADLOCK_DETECTED;
+}
+
+/**
+ * A statement gave up waiting for a lock (`lock_timeout`, 10 s; also `NOWAIT`): another transaction
+ * holds the row, the table or the advisory lock for too long. Nothing was changed; retrying later is safe.
+ */
+export function isLockTimeout(error: unknown): boolean {
+  return matches(error, LOCK_NOT_AVAILABLE);
+}
+
+/**
+ * The server cancelled the statement: `statement_timeout` (30 s by default), or an operator's cancel
+ * request, which PostgreSQL reports with the same SQLSTATE. Not retried automatically: a statement
+ * that ran out of time once usually does so again.
+ */
+export function isStatementTimeout(error: unknown): boolean {
+  return matches(error, QUERY_CANCELED);
+}
+
+/**
+ * The server ended the session because a transaction sat idle for 60 s
+ * (`idle_in_transaction_session_timeout`): the transaction was held open across slow work that is not
+ * a database statement, typically a provider call. The transaction is rolled back. This is a
+ * programming error to fix (no transaction may span a provider call), not a condition to retry blindly.
+ */
+export function isIdleTransactionTimeout(error: unknown): boolean {
+  return matches(error, IDLE_IN_TRANSACTION_SESSION_TIMEOUT);
+}
+
+/**
+ * The transaction did nothing wrong and nothing of it was applied: it lost a serialization race or a
+ * deadlock, or could not get a lock in time. Running the WHOLE transaction again is safe and likely
+ * to succeed. For job handlers: fail with a retry, not dead.
+ */
+export function isRetryableDbError(error: unknown): boolean {
+  return isSerializationFailure(error) || isLockTimeout(error);
 }

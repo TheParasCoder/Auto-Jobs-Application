@@ -17,7 +17,7 @@ import { installChromeMock } from '../../../test/chrome-mock';
 import { apiError, installFakeApi, json, tokens, type FakeApi, type Handler } from '../../../test/fake-api';
 import { writeSession } from '../../lib/session-store';
 import { clearQueryCache } from '../../state/query';
-import { captureDownloads, renderInShell } from '../account/testing';
+import { captureDownloads, makeMe, renderInShell } from '../account/testing';
 import { ReviewCvScreen } from '.';
 import { countNewItems, countUnconfirmed, emptyProfile, formatPeriod } from './profile-data';
 import { checkFileBeforeUpload, MAX_CV_BYTES, resumeMessage, timing } from './resume-messages';
@@ -432,6 +432,45 @@ describe('Review CV: upload and files', () => {
     expect(saved[0]?.name).toBe('asha-verma-cv.pdf');
     const [download] = api.to(`/v1/resumes/${CV_ID}/download`);
     expect(download?.headers.get('Authorization')).toBe('Bearer jaa_at_g1');
+  });
+});
+
+describe('Review CV: the CV that is used', () => {
+  it('warns next to "Approve profile" while no CV is chosen, and stops once one is', async () => {
+    renderInShell(<ReviewCvScreen />);
+    const versions = await screen.findByRole('list', { name: 'Your CV versions' });
+    const warning = await screen.findByText('No CV is chosen yet');
+    expect(warning.closest('[role="status"]')).toHaveTextContent(
+      'Approving your profile does not choose a CV. Press "Use this CV"',
+    );
+    // It sits directly before the approval card.
+    const approve = screen.getByRole('region', { name: 'Confirm and approve' });
+    expect(warning.closest('[role="status"]')?.nextElementSibling).toBe(approve);
+
+    await userEvent.click(within(versions).getByRole('button', { name: 'Use this CV (version 1)' }));
+    await waitFor(() => expect(screen.queryByText('No CV is chosen yet')).toBeNull());
+  });
+
+  it('says that a readable file is still needed when none was read', async () => {
+    backend.resumes = [resume({ status: 'needs_manual', statusReason: 'scanned' })];
+    renderInShell(<ReviewCvScreen />);
+    expect(await screen.findByText('No CV file has been read yet')).toBeInTheDocument();
+    expect(screen.queryByText('No CV is chosen yet')).toBeNull();
+  });
+
+  it('does not warn once the server reports setup as complete', async () => {
+    backend.resumes = [resume({ isActive: true })];
+    renderInShell(<ReviewCvScreen />, {
+      me: makeMe({
+        hasParsedCv: true,
+        activeCvId: CV_ID,
+        hasApprovedProfile: true,
+        questionnaireComplete: true,
+        complete: true,
+      }),
+    });
+    await screen.findByRole('region', { name: 'Confirm and approve' });
+    expect(screen.queryByText(/No CV/)).toBeNull();
   });
 });
 

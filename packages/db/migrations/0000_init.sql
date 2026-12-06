@@ -20,6 +20,7 @@ CREATE TABLE "application_attempts" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "application_attempts_application_id_attempt_no_uq" UNIQUE("application_id","attempt_no"),
+	CONSTRAINT "application_attempts_id_application_id_uq" UNIQUE("id","application_id"),
 	CONSTRAINT "application_attempts_status_ck" CHECK ("application_attempts"."status" in ('prepared', 'sending', 'accepted', 'rejected', 'failed_transport', 'unknown')),
 	CONSTRAINT "application_attempts_provider_ck" CHECK ("application_attempts"."provider" in ('greenhouse', 'lever', 'ashby', 'sample_employer', 'manual'))
 );
@@ -60,7 +61,7 @@ CREATE TABLE "application_events" (
 	CONSTRAINT "application_events_type_ck" CHECK ("application_events"."type" in ('status_changed', 'draft_prepared', 'answer_confirmed', 'handoff_opened', 'manual_reported', 'manual_reconciled', 'preflight_blocked', 'attempt_prepared', 'attempt_sending', 'attempt_accepted', 'attempt_rejected', 'attempt_not_sent', 'attempt_ambiguous', 'reconcile_scheduled', 'reconcile_accepted', 'reconcile_not_found', 'reconcile_unavailable', 'receipt_stored', 'run_item_queued', 'run_item_cancelled', 'run_started', 'run_paused', 'run_resumed', 'run_stopping', 'run_stopped', 'run_completed', 'run_expired', 'run_cap_reached')),
 	CONSTRAINT "application_events_from_status_ck" CHECK ("application_events"."from_status" in ('discovered', 'shortlisted', 'draft_ready', 'needs_review', 'queued', 'submitting', 'submitted', 'submitted_manual', 'skipped', 'failed_retryable', 'failed_final', 'unknown_outcome')),
 	CONSTRAINT "application_events_to_status_ck" CHECK ("application_events"."to_status" in ('discovered', 'shortlisted', 'draft_ready', 'needs_review', 'queued', 'submitting', 'submitted', 'submitted_manual', 'skipped', 'failed_retryable', 'failed_final', 'unknown_outcome')),
-	CONSTRAINT "application_events_subject_ck" CHECK ("application_events"."application_id" is not null or "application_events"."run_id" is not null)
+	CONSTRAINT "application_events_subject_ck" CHECK (case when "application_events"."type" in ('run_started', 'run_paused', 'run_resumed', 'run_stopping', 'run_stopped', 'run_completed', 'run_expired', 'run_cap_reached') then "application_events"."run_id" is not null and "application_events"."application_id" is null else "application_events"."application_id" is not null end)
 );
 --> statement-breakpoint
 CREATE TABLE "applications" (
@@ -78,6 +79,7 @@ CREATE TABLE "applications" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "applications_user_id_canonical_job_id_uq" UNIQUE("user_id","canonical_job_id"),
+	CONSTRAINT "applications_id_user_id_uq" UNIQUE("id","user_id"),
 	CONSTRAINT "applications_status_ck" CHECK ("applications"."status" in ('discovered', 'shortlisted', 'draft_ready', 'needs_review', 'queued', 'submitting', 'submitted', 'submitted_manual', 'skipped', 'failed_retryable', 'failed_final', 'unknown_outcome')),
 	CONSTRAINT "applications_mode_ck" CHECK ("applications"."mode" in ('manual', 'auto'))
 );
@@ -110,6 +112,7 @@ CREATE TABLE "auto_runs" (
 	"completed_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "auto_runs_id_user_id_uq" UNIQUE("id","user_id"),
 	CONSTRAINT "auto_runs_status_ck" CHECK ("auto_runs"."status" in ('active', 'paused', 'stopping', 'stopped', 'completed', 'expired')),
 	CONSTRAINT "auto_runs_caps_ck" CHECK ("auto_runs"."per_run_cap" >= 0 and "auto_runs"."per_day_cap" >= 0),
 	CONSTRAINT "auto_runs_sent_count_ck" CHECK ("auto_runs"."sent_count" >= 0 and "auto_runs"."sent_count" <= "auto_runs"."per_run_cap")
@@ -125,6 +128,7 @@ CREATE TABLE "consent_receipts" (
 	"expires_at" timestamp with time zone,
 	"revoked_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "consent_receipts_id_user_id_uq" UNIQUE("id","user_id"),
 	CONSTRAINT "consent_receipts_kind_ck" CHECK ("consent_receipts"."kind" in ('auto_run', 'profile_write', 'ai_processing'))
 );
 --> statement-breakpoint
@@ -225,6 +229,7 @@ CREATE TABLE "job_source_aliases" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"canonical_job_id" uuid NOT NULL,
 	"board_id" uuid,
+	"owner_user_id" uuid,
 	"provider" text NOT NULL,
 	"tenant" text NOT NULL,
 	"source_job_id" text NOT NULL,
@@ -236,8 +241,9 @@ CREATE TABLE "job_source_aliases" (
 	"successful_refreshes_while_missing" integer DEFAULT 0 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "job_source_aliases_provider_tenant_source_job_id_uq" UNIQUE("provider","tenant","source_job_id"),
-	CONSTRAINT "job_source_aliases_provider_ck" CHECK ("job_source_aliases"."provider" in ('greenhouse', 'lever', 'ashby', 'sample_employer', 'manual'))
+	CONSTRAINT "job_source_aliases_provider_tenant_source_job_id_uq" UNIQUE NULLS NOT DISTINCT("provider","tenant","source_job_id","owner_user_id"),
+	CONSTRAINT "job_source_aliases_provider_ck" CHECK ("job_source_aliases"."provider" in ('greenhouse', 'lever', 'ashby', 'sample_employer', 'manual')),
+	CONSTRAINT "job_source_aliases_owner_ck" CHECK (("job_source_aliases"."provider" = 'manual') = ("job_source_aliases"."owner_user_id" is not null))
 );
 --> statement-breakpoint
 CREATE TABLE "search_results" (
@@ -269,6 +275,7 @@ CREATE TABLE "search_runs" (
 	"error_code" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "search_runs_id_user_id_uq" UNIQUE("id","user_id"),
 	CONSTRAINT "search_runs_status_ck" CHECK ("search_runs"."status" in ('queued', 'running', 'completed', 'partial', 'failed'))
 );
 --> statement-breakpoint
@@ -426,7 +433,8 @@ CREATE TABLE "jobs" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "jobs_kind_ck" CHECK ("jobs"."kind" in ('cv.process', 'feed.refresh', 'search.execute', 'application.submit', 'application.reconcile', 'storage.purge', 'maintenance.sweep')),
 	CONSTRAINT "jobs_status_ck" CHECK ("jobs"."status" in ('queued', 'running', 'succeeded', 'failed', 'dead')),
-	CONSTRAINT "jobs_attempts_ck" CHECK ("jobs"."attempts" >= 0 and "jobs"."max_attempts" >= 1)
+	CONSTRAINT "jobs_attempts_ck" CHECK ("jobs"."attempts" >= 0 and "jobs"."max_attempts" >= 1 and "jobs"."attempts" <= "jobs"."max_attempts"),
+	CONSTRAINT "jobs_running_lease_ck" CHECK (("jobs"."status" = 'running') = ("jobs"."locked_until" is not null and "jobs"."locked_by" is not null))
 );
 --> statement-breakpoint
 CREATE TABLE "candidate_profiles" (
@@ -458,6 +466,7 @@ CREATE TABLE "cv_assets" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "cv_assets_user_id_version_no_uq" UNIQUE("user_id","version_no"),
+	CONSTRAINT "cv_assets_id_user_id_uq" UNIQUE("id","user_id"),
 	CONSTRAINT "cv_assets_detected_type_ck" CHECK ("cv_assets"."detected_type" in ('pdf', 'docx')),
 	CONSTRAINT "cv_assets_status_ck" CHECK ("cv_assets"."status" in ('quarantined', 'scanning', 'parsing', 'parsed', 'needs_manual', 'rejected', 'failed')),
 	CONSTRAINT "cv_assets_size_bytes_ck" CHECK ("cv_assets"."size_bytes" >= 0)
@@ -490,6 +499,7 @@ CREATE TABLE "profile_revisions" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "profile_revisions_user_id_revision_no_uq" UNIQUE("user_id","revision_no"),
+	CONSTRAINT "profile_revisions_id_user_id_uq" UNIQUE("id","user_id"),
 	CONSTRAINT "profile_revisions_status_ck" CHECK ("profile_revisions"."status" in ('draft', 'approved', 'superseded'))
 );
 --> statement-breakpoint
@@ -522,32 +532,34 @@ CREATE TABLE "verified_answers" (
 	CONSTRAINT "verified_answers_reuse_permission_ck" CHECK ("verified_answers"."reuse_permission" in ('always', 'ask_each_time', 'never'))
 );
 --> statement-breakpoint
-ALTER TABLE "application_attempts" ADD CONSTRAINT "application_attempts_application_id_applications_id_fk" FOREIGN KEY ("application_id") REFERENCES "public"."applications"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "application_attempts" ADD CONSTRAINT "application_attempts_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "application_drafts" ADD CONSTRAINT "application_drafts_application_id_applications_id_fk" FOREIGN KEY ("application_id") REFERENCES "public"."applications"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "application_attempts" ADD CONSTRAINT "application_attempts_application_id_user_id_fk" FOREIGN KEY ("application_id","user_id") REFERENCES "public"."applications"("id","user_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "application_drafts" ADD CONSTRAINT "application_drafts_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "application_drafts" ADD CONSTRAINT "application_drafts_cv_asset_id_cv_assets_id_fk" FOREIGN KEY ("cv_asset_id") REFERENCES "public"."cv_assets"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "application_drafts" ADD CONSTRAINT "application_drafts_profile_revision_id_profile_revisions_id_fk" FOREIGN KEY ("profile_revision_id") REFERENCES "public"."profile_revisions"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "application_drafts" ADD CONSTRAINT "application_drafts_application_id_user_id_fk" FOREIGN KEY ("application_id","user_id") REFERENCES "public"."applications"("id","user_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "application_events" ADD CONSTRAINT "application_events_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "application_events" ADD CONSTRAINT "application_events_application_id_applications_id_fk" FOREIGN KEY ("application_id") REFERENCES "public"."applications"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "application_events" ADD CONSTRAINT "application_events_application_id_user_id_fk" FOREIGN KEY ("application_id","user_id") REFERENCES "public"."applications"("id","user_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "application_events" ADD CONSTRAINT "application_events_run_id_user_id_fk" FOREIGN KEY ("run_id","user_id") REFERENCES "public"."auto_runs"("id","user_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "applications" ADD CONSTRAINT "applications_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "applications" ADD CONSTRAINT "applications_canonical_job_id_canonical_jobs_id_fk" FOREIGN KEY ("canonical_job_id") REFERENCES "public"."canonical_jobs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "auto_run_items" ADD CONSTRAINT "auto_run_items_run_id_auto_runs_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."auto_runs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "auto_run_items" ADD CONSTRAINT "auto_run_items_application_id_applications_id_fk" FOREIGN KEY ("application_id") REFERENCES "public"."applications"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "auto_runs" ADD CONSTRAINT "auto_runs_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "auto_runs" ADD CONSTRAINT "auto_runs_consent_receipt_id_consent_receipts_id_fk" FOREIGN KEY ("consent_receipt_id") REFERENCES "public"."consent_receipts"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "auto_runs" ADD CONSTRAINT "auto_runs_cv_asset_id_cv_assets_id_fk" FOREIGN KEY ("cv_asset_id") REFERENCES "public"."cv_assets"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "auto_runs" ADD CONSTRAINT "auto_runs_consent_receipt_id_user_id_fk" FOREIGN KEY ("consent_receipt_id","user_id") REFERENCES "public"."consent_receipts"("id","user_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "consent_receipts" ADD CONSTRAINT "consent_receipts_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "provider_receipts" ADD CONSTRAINT "provider_receipts_attempt_id_application_attempts_id_fk" FOREIGN KEY ("attempt_id") REFERENCES "public"."application_attempts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "provider_receipts" ADD CONSTRAINT "provider_receipts_application_id_applications_id_fk" FOREIGN KEY ("application_id") REFERENCES "public"."applications"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "provider_receipts" ADD CONSTRAINT "provider_receipts_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "provider_receipts" ADD CONSTRAINT "provider_receipts_attempt_id_application_id_fk" FOREIGN KEY ("attempt_id","application_id") REFERENCES "public"."application_attempts"("id","application_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "provider_receipts" ADD CONSTRAINT "provider_receipts_application_id_user_id_fk" FOREIGN KEY ("application_id","user_id") REFERENCES "public"."applications"("id","user_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "user_daily_counters" ADD CONSTRAINT "user_daily_counters_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "canonical_jobs" ADD CONSTRAINT "canonical_jobs_owner_user_id_users_id_fk" FOREIGN KEY ("owner_user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "job_source_aliases" ADD CONSTRAINT "job_source_aliases_canonical_job_id_canonical_jobs_id_fk" FOREIGN KEY ("canonical_job_id") REFERENCES "public"."canonical_jobs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "job_source_aliases" ADD CONSTRAINT "job_source_aliases_board_id_source_boards_id_fk" FOREIGN KEY ("board_id") REFERENCES "public"."source_boards"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "search_results" ADD CONSTRAINT "search_results_run_id_search_runs_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."search_runs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "job_source_aliases" ADD CONSTRAINT "job_source_aliases_owner_user_id_users_id_fk" FOREIGN KEY ("owner_user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "search_results" ADD CONSTRAINT "search_results_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "search_results" ADD CONSTRAINT "search_results_canonical_job_id_canonical_jobs_id_fk" FOREIGN KEY ("canonical_job_id") REFERENCES "public"."canonical_jobs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "search_results" ADD CONSTRAINT "search_results_run_id_user_id_fk" FOREIGN KEY ("run_id","user_id") REFERENCES "public"."search_runs"("id","user_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "search_runs" ADD CONSTRAINT "search_runs_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "user_job_links" ADD CONSTRAINT "user_job_links_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "user_job_links" ADD CONSTRAINT "user_job_links_canonical_job_id_canonical_jobs_id_fk" FOREIGN KEY ("canonical_job_id") REFERENCES "public"."canonical_jobs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -560,8 +572,8 @@ ALTER TABLE "idempotency_keys" ADD CONSTRAINT "idempotency_keys_user_id_users_id
 ALTER TABLE "candidate_profiles" ADD CONSTRAINT "candidate_profiles_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "candidate_profiles" ADD CONSTRAINT "candidate_profiles_active_cv_asset_id_cv_assets_id_fk" FOREIGN KEY ("active_cv_asset_id") REFERENCES "public"."cv_assets"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "cv_assets" ADD CONSTRAINT "cv_assets_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "cv_extractions" ADD CONSTRAINT "cv_extractions_cv_asset_id_cv_assets_id_fk" FOREIGN KEY ("cv_asset_id") REFERENCES "public"."cv_assets"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "cv_extractions" ADD CONSTRAINT "cv_extractions_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "cv_extractions" ADD CONSTRAINT "cv_extractions_cv_asset_id_user_id_fk" FOREIGN KEY ("cv_asset_id","user_id") REFERENCES "public"."cv_assets"("id","user_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "profile_revisions" ADD CONSTRAINT "profile_revisions_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "profile_revisions" ADD CONSTRAINT "profile_revisions_based_on_cv_asset_id_cv_assets_id_fk" FOREIGN KEY ("based_on_cv_asset_id") REFERENCES "public"."cv_assets"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "search_preferences" ADD CONSTRAINT "search_preferences_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -569,6 +581,7 @@ ALTER TABLE "verified_answers" ADD CONSTRAINT "verified_answers_user_id_users_id
 CREATE UNIQUE INDEX "application_attempts_one_open_uq" ON "application_attempts" USING btree ("application_id") WHERE "application_attempts"."status" in ('prepared', 'sending', 'unknown', 'accepted');--> statement-breakpoint
 CREATE INDEX "application_attempts_user_id_idx" ON "application_attempts" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "application_attempts_status_idx" ON "application_attempts" USING btree ("status");--> statement-breakpoint
+CREATE INDEX "application_attempts_run_id_idx" ON "application_attempts" USING btree ("run_id");--> statement-breakpoint
 CREATE INDEX "application_drafts_user_id_idx" ON "application_drafts" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "application_events_user_id_seq_idx" ON "application_events" USING btree ("user_id","seq");--> statement-breakpoint
 CREATE INDEX "application_events_run_id_seq_idx" ON "application_events" USING btree ("run_id","seq");--> statement-breakpoint
@@ -606,7 +619,7 @@ CREATE INDEX "auth_transactions_user_id_idx" ON "auth_transactions" USING btree 
 CREATE INDEX "auth_transactions_expires_at_idx" ON "auth_transactions" USING btree ("expires_at");--> statement-breakpoint
 CREATE INDEX "account_deletions_user_ref_hash_idx" ON "account_deletions" USING btree ("user_ref_hash");--> statement-breakpoint
 CREATE INDEX "idempotency_keys_expires_at_idx" ON "idempotency_keys" USING btree ("expires_at");--> statement-breakpoint
-CREATE UNIQUE INDEX "jobs_dedupe_key_uq" ON "jobs" USING btree ("dedupe_key") WHERE "jobs"."status" in ('queued', 'running');--> statement-breakpoint
+CREATE UNIQUE INDEX "jobs_dedupe_key_uq" ON "jobs" USING btree ("kind","dedupe_key") WHERE "jobs"."status" in ('queued', 'running');--> statement-breakpoint
 CREATE INDEX "jobs_status_run_at_idx" ON "jobs" USING btree ("status","run_at");--> statement-breakpoint
 CREATE INDEX "jobs_finished_at_idx" ON "jobs" USING btree ("finished_at");--> statement-breakpoint
 CREATE INDEX "cv_extractions_user_id_idx" ON "cv_extractions" USING btree ("user_id");--> statement-breakpoint

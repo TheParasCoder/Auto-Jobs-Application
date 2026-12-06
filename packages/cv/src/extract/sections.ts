@@ -1,3 +1,5 @@
+import { parseDateRange } from '@jaa/domain';
+
 import type { ExtractedDocument, TextLine } from '../types';
 
 import { mentionsKnownLanguage } from './education';
@@ -127,6 +129,7 @@ export const HEADING_VOCABULARY: Record<SectionKind, readonly string[]> = {
     'hobbies',
     'hobbies and interests',
     'references',
+    'referees',
     'awards',
     'achievements',
     'awards and achievements',
@@ -150,12 +153,20 @@ const KIND_BY_HEADING: ReadonlyMap<string, SectionKind> = new Map(
   SECTION_KINDS.flatMap((kind) => HEADING_VOCABULARY[kind].map((heading) => [heading, kind] as const)),
 );
 
+/** "1. ", "2) ", "II. " in front of a numbered heading. */
+const ENUMERATOR = /^\s*(?:\d{1,2}|[ivx]{1,4})[.)]\s+/iu;
+
+/**
+ * Digits are kept: "+91 98765 43210 EXPERIENCE" and "12+ Certifications" are not headings, and no
+ * entry of the vocabulary contains a digit. Only the number of a numbered heading is dropped.
+ */
 function headingKey(text: string): string {
   return collapse(
     text
+      .replace(ENUMERATOR, '')
       .toLowerCase()
       .replace(/&/gu, ' and ')
-      .replace(/[^a-z\s]/gu, ' '),
+      .replace(/[^a-z0-9\s]/gu, ' '),
   );
 }
 
@@ -179,6 +190,11 @@ export interface Sectioned {
   bodyFontSize: number;
   /** Number of headings found in the vocabulary. */
   knownHeadings: number;
+  /**
+   * True when a section heading was found glued to text of another column: the page was probably
+   * read across its columns, so facts built from neighbouring lines (roles, education) are not safe.
+   */
+  layoutAmbiguous: boolean;
 }
 
 interface HeadingStyle {
@@ -211,7 +227,9 @@ function hasSignal(line: TextLine, bodyFontSize: number): boolean {
 }
 
 function exactHeading(line: TextLine, bodyFontSize: number): SectionKind | null {
-  if (wordCount(line.text) > 5) return null;
+  // A TAB is a wide gap inside the line: two cells of a table or two columns that were read as one
+  // line. Neither is a heading on its own line (see `hasGluedHeading`).
+  if (line.text.includes('\t') || wordCount(line.text) > 5) return null;
   const kind = headingKindOf(line.text);
   if (kind === null) return null;
   // "Other", "Training" or "Courses" as a plain line is more likely content than a heading.
@@ -263,8 +281,60 @@ function looksLikeUnknownHeading(line: TextLine, style: HeadingStyle | null, bod
   if (!hasLetter(text) || /\d/u.test(text) || /[.,;!?]$/u.test(text) || /[@|\t]/u.test(text)) return false;
   if (Math.abs(line.fontSize - style.fontSize) > 0.6) return false;
   if (line.bold !== style.bold || isAllCaps(text) !== style.caps) return false;
-  // The style must set headings apart from body text, or every short line would become one.
-  return line.bold || style.caps || line.fontSize > bodyFontSize + 0.5;
+  // The style must set headings apart from body text by size or by capitals. Bold alone does not:
+  // employer names and skill group names are bold at body size too, and taking them for headings
+  // would hide every role and every skill below them.
+  return style.caps || line.fontSize > bodyFontSize + 0.5;
+}
+
+const SEPARATOR_LIST = /[,;|•·]/gu;
+
+/** "Cisco, Fortinet, VPN" or "AWS | Azure": a few short items, not a sentence. */
+function isSeparatorList(text: string): boolean {
+  if (/[.!?]$/u.test(text.trim())) return false;
+  const items = text
+    .split(SEPARATOR_LIST)
+    .map((item) => item.trim())
+    .filter((item) => item !== '');
+  return items.length >= 2 && items.every((item) => wordCount(item) <= 4);
+}
+
+const ENTRY_SECTIONS: ReadonlySet<SectionKind> = new Set(['experience', 'skills', 'education']);
+const ENTRY_LOOKAHEAD = 2;
+
+/**
+ * True when a dated line or a list of items follows within two lines: the line above them is then
+ * the name of an entry (an employer, a school, a skill group), not the heading of a new section.
+ */
+function headsAnEntry(lines: readonly TextLine[], at: number): boolean {
+  let seen = 0;
+  for (let i = at + 1; i < lines.length && seen < ENTRY_LOOKAHEAD; i += 1) {
+    const text = lines[i]?.text ?? '';
+    if (text.trim() === '') continue;
+    seen += 1;
+    if (parseDateRange(text) !== null || isSeparatorList(text)) return true;
+  }
+  return false;
+}
+
+/**
+ * A PDF line in which one TAB cell is a section heading and another cell holds text: a heading of
+ * one column was read together with a row of the column beside it ("+91 98765 43210<TAB>EXPERIENCE").
+ * The reading order of such a page cannot be trusted. "Label:<TAB>value" rows are not meant.
+ */
+function hasGluedHeading(line: TextLine): boolean {
+  if (!line.text.includes('\t')) return false;
+  const cells = line.text
+    .split('\t')
+    .map((cell) => cell.trim())
+    .filter((cell) => cell !== '');
+  if (cells.length < 2 || /[:：]$/u.test(cells[0] ?? '') || /^[:：]/u.test(cells[1] ?? '')) return false;
+  return cells.some((cell) => {
+    if (wordCount(cell) > 5) return false;
+    const kind = headingKindOf(cell);
+    // "Other", "Training" or "Courses" are ordinary words unless they are set as a heading.
+    return kind !== null && (kind !== 'other' || isAllCaps(cell));
+  });
 }
 
 /**
@@ -286,8 +356,10 @@ export function sectionise(document: ExtractedDocument): Sectioned {
   const sections: Section[] = [];
   let current: Section | null = null;
   let knownHeadings = 0;
+  // Only PDF lines are rebuilt from geometry; a TAB in a Word line is a real table cell boundary.
+  const layoutAmbiguous = document.kind === 'pdf' && document.lines.some(hasGluedHeading);
 
-  for (const line of document.lines) {
+  for (const [at, line] of document.lines.entries()) {
     if (line.text.trim() === '') continue;
     const kind = exact.get(line);
     if (kind !== undefined) {
@@ -308,7 +380,8 @@ export function sectionise(document: ExtractedDocument): Sectioned {
     if (
       current !== null &&
       looksLikeUnknownHeading(line, style, bodyFontSize) &&
-      !(current.kind === 'experience' && looksLikeTitle(line.text))
+      !(current.kind === 'experience' && looksLikeTitle(line.text)) &&
+      !(ENTRY_SECTIONS.has(current.kind) && headsAnEntry(document.lines, at))
     ) {
       current = { kind: 'other', heading: line, lines: [] };
       sections.push(current);
@@ -318,7 +391,7 @@ export function sectionise(document: ExtractedDocument): Sectioned {
     else current.lines.push(lnOf(line));
   }
 
-  return { preamble, sections, bodyFontSize, knownHeadings };
+  return { preamble, sections, bodyFontSize, knownHeadings, layoutAmbiguous };
 }
 
 /** All lines of every section of one kind, in document order. */

@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer as createTcpServer } from 'node:net';
+import type { AddressInfo, Server as TcpServer } from 'node:net';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -575,5 +576,322 @@ describe('DNS guard', () => {
   it('passes public addresses through unchanged', async () => {
     const addresses = [{ address: '93.184.216.34', family: 4 }];
     expect(await resolveWith(addresses)).toEqual({ error: null, blocked: false, result: addresses });
+  });
+});
+
+describe('safeFetch: trusted internal origins (the staging fixtures service)', () => {
+  const fixtures = {
+    allowedHosts: ['fixtures:8790'],
+    allowLoopbackHttp: true,
+    trustedInternalOrigins: ['http://fixtures:8790'],
+  };
+
+  function reason(run: () => unknown): string {
+    try {
+      run();
+    } catch (error) {
+      if (error instanceof SafeFetchError) return error.code;
+      throw error;
+    }
+    return 'accepted';
+  }
+
+  it('accepts plain http to a single-label name only for an exact trusted origin', () => {
+    expect(assertSafeUrl('http://fixtures:8790/feeds/greenhouse', fixtures).host).toBe('fixtures:8790');
+    // The same address without the allowance is what staging met before: refused.
+    expect(
+      reason(() =>
+        assertSafeUrl('http://fixtures:8790/feeds', {
+          allowedHosts: ['fixtures:8790'],
+          allowLoopbackHttp: true,
+        }),
+      ),
+    ).toBe('scheme_not_allowed');
+    // Another port, another name and another scheme are different origins.
+    for (const url of ['http://fixtures:8791/', 'http://storage:8790/', 'https://fixtures:8790/']) {
+      expect(
+        reason(() =>
+          assertSafeUrl(url, { ...fixtures, allowedHosts: ['fixtures:8790', 'fixtures:8791', 'storage:8790'] }),
+        ),
+        url,
+      ).not.toBe('accepted');
+    }
+  });
+
+  it('still needs the host in the allowlist', () => {
+    expect(reason(() => assertSafeUrl('http://fixtures:8790/', { ...fixtures, allowedHosts: [] }))).toBe(
+      'host_not_allowed',
+    );
+  });
+
+  it('never covers a public name over http or an address literal', () => {
+    expect(
+      reason(() =>
+        assertSafeUrl('http://fixtures.example.org/', {
+          allowedHosts: ['fixtures.example.org'],
+          trustedInternalOrigins: ['http://fixtures.example.org'],
+        }),
+      ),
+    ).toBe('scheme_not_allowed');
+    expect(
+      reason(() =>
+        assertSafeUrl('http://10.0.0.5:8790/', {
+          allowedHosts: ['10.0.0.5:8790'],
+          trustedInternalOrigins: ['http://10.0.0.5:8790'],
+        }),
+      ),
+    ).toBe('scheme_not_allowed');
+    expect(
+      reason(() =>
+        assertSafeUrl('https://10.0.0.5:8790/', {
+          allowedHosts: ['10.0.0.5:8790'],
+          trustedInternalOrigins: ['https://10.0.0.5:8790'],
+        }),
+      ),
+    ).toBe('ip_literal_not_allowed');
+  });
+
+  it('accepts "host:port" entries and the trustedFixtureOrigins spelling', () => {
+    expect(
+      assertSafeUrl('http://fixtures:8790/x', {
+        allowedHosts: ['fixtures:8790'],
+        trustedFixtureOrigins: ['fixtures:8790'],
+      }).pathname,
+    ).toBe('/x');
+    expect(
+      assertSafeUrl('https://db.internal/x', {
+        allowedHosts: ['db.internal'],
+        trustedInternalOrigins: ['https://db.internal'],
+      }).hostname,
+    ).toBe('db.internal');
+  });
+
+  it('refuses malformed trusted entries', () => {
+    for (const entry of ['', 'http://fixtures:8790/path', 'http://user@fixtures:8790', 'ftp://fixtures', '*']) {
+      expect(
+        reason(() =>
+          assertSafeUrl('https://boards.example.org/', {
+            allowedHosts: ['boards.example.org'],
+            trustedInternalOrigins: [entry],
+          }),
+        ),
+        JSON.stringify(entry),
+      ).toBe('invalid_options');
+    }
+  });
+
+  function lookup(
+    policy: Parameters<typeof guardedLookup>[0],
+    addresses: { address: string; family: number }[],
+  ): Promise<boolean> {
+    const state = { blocked: false };
+    const fakeResolver = ((
+      _host: string,
+      _options: unknown,
+      callback: (error: null, list: unknown) => void,
+    ) => callback(null, addresses)) as unknown as Parameters<typeof guardedLookup>[2];
+    return new Promise((resolve) => {
+      guardedLookup(policy, state, fakeResolver)('fixtures', { all: true }, () => resolve(!state.blocked));
+    });
+  }
+
+  it('lets a trusted name resolve to a private network address, never to link-local or reserved space', async () => {
+    const trusted = { allowLoopbackHttp: false, allowInternal: true };
+    for (const address of ['172.18.0.5', '10.0.3.7', '192.168.1.20', '127.0.0.1']) {
+      expect(await lookup(trusted, [{ address, family: 4 }]), address).toBe(true);
+      expect(await lookup({ allowLoopbackHttp: false }, [{ address, family: 4 }]), address).toBe(false);
+    }
+    expect(await lookup(trusted, [{ address: 'fd00:1::5', family: 6 }])).toBe(true);
+    for (const address of ['169.254.169.254', '0.0.0.0', '100.64.0.1', '224.0.0.1']) {
+      expect(await lookup(trusted, [{ address, family: 4 }]), address).toBe(false);
+    }
+    expect(await lookup(trusted, [{ address: 'fe80::1', family: 6 }])).toBe(false);
+  });
+
+  it('reaches a trusted internal origin, and a redirect cannot carry the allowance to another origin', async () => {
+    const options: SafeFetchOptions = {
+      allowedHosts: [`localhost:${port}`, `localhost:${otherPort}`],
+      trustedInternalOrigins: [`http://localhost:${port}`],
+      timeoutMs: 5_000,
+    };
+    const response = await safeFetch(`http://localhost:${port}/json`, options);
+    expect(response.status).toBe(200);
+    const before = otherSeen.length;
+    const target = encodeURIComponent(`http://localhost:${otherPort}/next`);
+    expect(await code(safeFetch(`http://localhost:${port}/redirect?to=${target}`, options))).toBe(
+      'scheme_not_allowed',
+    );
+    expect(otherSeen.length).toBe(before);
+  });
+});
+
+describe('safeFetch: responses that never become a response', () => {
+  let raw: TcpServer;
+  let rawPort = 0;
+  let reply = '';
+
+  beforeAll(async () => {
+    raw = createTcpServer((socket) => {
+      socket.on('error', () => undefined);
+      socket.once('data', () => {
+        if (reply === '') socket.destroy();
+        else socket.write(reply);
+      });
+    });
+    rawPort = await new Promise<number>((resolve) => {
+      raw.listen(0, '127.0.0.1', () => resolve((raw.address() as AddressInfo).port));
+    });
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => raw.close(() => resolve()));
+  });
+
+  it('ends a 101 Switching Protocols answer instead of waiting forever', async () => {
+    reply = 'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n';
+    const started = performance.now();
+    const outcome = await Promise.race([
+      rejection(safeFetch(`http://127.0.0.1:${rawPort}/`, loopback({ timeoutMs: 400 }))),
+      new Promise<'hung'>((resolve) => setTimeout(() => resolve('hung'), 3_000)),
+    ]);
+    expect(outcome).not.toBe('hung');
+    expect((outcome as SafeFetchError).code).toBe('network_error');
+    expect(performance.now() - started).toBeLessThan(2_500);
+  });
+
+  it('ends when the caller aborts after a 101 answer', async () => {
+    reply = 'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: h2c\r\n\r\n';
+    const controller = new AbortController();
+    const pending = rejection(
+      safeFetch(`http://127.0.0.1:${rawPort}/`, loopback({ signal: controller.signal, timeoutMs: 5_000 })),
+    );
+    setTimeout(() => controller.abort(), 50);
+    const outcome = await Promise.race([
+      pending,
+      new Promise<'hung'>((resolve) => setTimeout(() => resolve('hung'), 3_000)),
+    ]);
+    expect(outcome).not.toBe('hung');
+  });
+
+  it('reports a connection closed without an answer as network_error', async () => {
+    reply = '';
+    expect(await code(safeFetch(`http://127.0.0.1:${rawPort}/`, loopback({ timeoutMs: 2_000 })))).toBe(
+      'network_error',
+    );
+  });
+});
+
+describe('safeFetch: what a failure says about the request', () => {
+  it('marks a refused connection as not written and a timeout after connecting as written', async () => {
+    const closed = createServer();
+    const closedPort = await listen(closed);
+    await close(closed);
+    const refused = await rejection(safeFetch(`http://127.0.0.1:${closedPort}/x`, loopback()));
+    expect(refused.code).toBe('network_error');
+    expect(refused.requestWritten).toBe(false);
+    const slow = await rejection(safeFetch(local('/slow'), loopback({ timeoutMs: 200 })));
+    expect(slow.code).toBe('timeout');
+    expect(slow.requestWritten).toBe(true);
+    // Refused before anything was attempted: nothing was written either.
+    const refusedUrl = await rejection(safeFetch('https://10.0.0.5/', { allowedHosts: ['10.0.0.5'] }));
+    expect(refusedUrl.requestWritten).toBe(false);
+  });
+});
+
+describe('safeFetch: a write never follows a redirect to another origin', () => {
+  it('refuses a 307 or 308 that would re-send the body and Idempotency-Key elsewhere', async () => {
+    const target = encodeURIComponent(`http://127.0.0.1:${otherPort}/next`);
+    for (const status of [307, 308]) {
+      const before = otherSeen.length;
+      expect(
+        await code(
+          safeFetch(
+            local(`/redirect?code=${status}&to=${target}`),
+            loopback({
+              method: 'POST',
+              body: JSON.stringify({ answers: ['private'] }),
+              headers: { 'content-type': 'application/json', 'idempotency-key': 'idem-key-0001' },
+            }),
+          ),
+        ),
+        String(status),
+      ).toBe('invalid_redirect');
+      expect(otherSeen.length).toBe(before);
+    }
+    // A DELETE without a body is still a write.
+    expect(
+      await code(safeFetch(local(`/redirect?code=307&to=${target}`), loopback({ method: 'DELETE' }))),
+    ).toBe('invalid_redirect');
+  });
+
+  it('still follows a same-origin 307 with the body, and a cross-origin 303 as a GET', async () => {
+    const options = loopback({ method: 'POST', body: 'payload', headers: { 'content-type': 'text/plain' } });
+    const same = await safeFetch(local('/redirect?code=307&to=/echo'), options);
+    expect(same.json()).toMatchObject({ method: 'POST', body: 'payload' });
+    const target = encodeURIComponent(`http://127.0.0.1:${otherPort}/next`);
+    const see = await safeFetch(local(`/redirect?code=303&to=${target}`), options);
+    expect(see.json()).toEqual({ other: true });
+    expect(otherSeen.at(-1)).toMatchObject({ method: 'GET', body: '' });
+  });
+});
+
+describe('safeFetch: restricted portals', () => {
+  const portals = [
+    'https://www.linkedin.com/jobs',
+    'https://linkedin.com/',
+    'https://in.indeed.com/viewjob',
+    'https://indeed.com./',
+    'https://www.naukri.com/',
+    'https://NAUKRIGULF.com/',
+    'https://api.jobs.naukrigulf.com/x',
+  ];
+
+  it('refuses them even when a caller allowlists the host', async () => {
+    for (const url of portals) {
+      const host = new URL(url).host.replace(/\.$/, '');
+      const error = await rejection(safeFetch(url, { allowedHosts: [host] }));
+      expect(error.code, url).toBe('host_not_allowed');
+      expect(error.reason, url).toBe('restricted_host');
+      expect(() => assertSafeUrl(url, { allowedHosts: [host] }), url).toThrow(SafeFetchError);
+    }
+  });
+
+  it('refuses a redirect to one of them', async () => {
+    const target = encodeURIComponent('https://www.linkedin.com/jobs');
+    const error = await rejection(
+      safeFetch(local(`/redirect?to=${target}`), loopback({ allowedHosts: ['127.0.0.1', 'www.linkedin.com'] })),
+    );
+    expect(error.reason).toBe('restricted_host');
+  });
+
+  it('does not catch look-alike names', () => {
+    for (const host of ['notlinkedin.com', 'linkedin.com.example.org', 'indeed.co.uk.example.org']) {
+      expect(assertSafeUrl(`https://${host}/`, { allowedHosts: [host] }).hostname).toBe(host);
+    }
+  });
+});
+
+describe('DNS guard: IPv6 transition and legacy ranges', () => {
+  it('treats them as not public', () => {
+    for (const address of [
+      '2002:7f00:1::1', // 6to4 of 127.0.0.1
+      '2002:a00:1::1', // 6to4 of 10.0.0.1
+      '::127.0.0.1', // IPv4-compatible
+      '64:ff9b:1::a9fe:a9fe', // local-use NAT64 of 169.254.169.254
+      '64:ff9b::7f00:1',
+      'fec0::1', // site-local
+      '2001::1', // Teredo
+      '2001:20::1',
+      '100::1', // discard-only
+      '3fff::1', // documentation
+      '4000::1', // outside the global unicast block
+      '192.88.99.1', // 6to4 relay anycast
+      '::ffff:192.88.99.1',
+    ]) {
+      expect(isPublicAddress(address), address).toBe(false);
+    }
+    for (const address of ['2606:4700:4700::1111', '2a00:1450:4001:81b::200e', '2001:4860:4860::8888']) {
+      expect(isPublicAddress(address), address).toBe(true);
+    }
   });
 });

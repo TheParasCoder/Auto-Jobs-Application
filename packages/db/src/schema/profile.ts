@@ -18,7 +18,18 @@ import type {
   ProfileData,
 } from '@jaa/contracts';
 import { sql } from 'drizzle-orm';
-import { check, index, integer, jsonb, pgTable, text, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import {
+  check,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  unique,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 import { createdAt, oneOf, pk, timestamptz, updatedAt } from './columns';
 import { ownerId, users } from './identity';
@@ -48,6 +59,8 @@ export const cvAssets = pgTable(
   },
   (t) => [
     unique('cv_assets_user_id_version_no_uq').on(t.userId, t.versionNo),
+    // Target of the composite ownership keys (see the note at the top of applications.ts).
+    unique('cv_assets_id_user_id_uq').on(t.id, t.userId),
     check('cv_assets_detected_type_ck', oneOf(t.detectedType, CV_FILE_TYPES)),
     check('cv_assets_status_ck', oneOf(t.status, CV_ASSET_STATUSES)),
     check('cv_assets_size_bytes_ck', sql`${t.sizeBytes} >= 0`),
@@ -59,9 +72,7 @@ export const cvExtractions = pgTable(
   'cv_extractions',
   {
     id: pk(),
-    cvAssetId: uuid('cv_asset_id')
-      .notNull()
-      .references(() => cvAssets.id, { onDelete: 'cascade' }),
+    cvAssetId: uuid('cv_asset_id').notNull(),
     userId: ownerId(),
     parserVersion: text('parser_version').notNull(),
     data: jsonb('data').$type<ProfileData>().notNull(),
@@ -76,6 +87,12 @@ export const cvExtractions = pgTable(
   },
   (t) => [
     unique('cv_extractions_cv_asset_id_uq').on(t.cvAssetId),
+    // The proposal belongs to the owner of the CV it was read from.
+    foreignKey({
+      name: 'cv_extractions_cv_asset_id_user_id_fk',
+      columns: [t.cvAssetId, t.userId],
+      foreignColumns: [cvAssets.id, cvAssets.userId],
+    }).onDelete('cascade'),
     check('cv_extractions_proposal_status_ck', oneOf(t.proposalStatus, PROPOSAL_STATUSES)),
     index('cv_extractions_user_id_idx').on(t.userId),
   ],
@@ -89,6 +106,7 @@ export const profileRevisions = pgTable(
     revisionNo: integer('revision_no').notNull(),
     status: text('status', { enum: PROFILE_REVISION_STATUSES }).notNull(),
     data: jsonb('data').$type<ProfileData>().notNull(),
+    /** 0001 adds `(based_on_cv_asset_id, user_id) -> cv_assets (id, user_id) ON DELETE SET NULL (based_on_cv_asset_id)`. */
     basedOnCvAssetId: uuid('based_on_cv_asset_id').references(() => cvAssets.id, { onDelete: 'set null' }),
     approvedAt: timestamptz('approved_at'),
     /** Optimistic lock for draft edits. */
@@ -98,6 +116,7 @@ export const profileRevisions = pgTable(
   },
   (t) => [
     unique('profile_revisions_user_id_revision_no_uq').on(t.userId, t.revisionNo),
+    unique('profile_revisions_id_user_id_uq').on(t.id, t.userId),
     uniqueIndex('profile_revisions_one_draft_uq')
       .on(t.userId)
       .where(sql`${t.status} = 'draft'`),
@@ -112,6 +131,7 @@ export const candidateProfiles = pgTable('candidate_profiles', {
   userId: uuid('user_id')
     .primaryKey()
     .references(() => users.id, { onDelete: 'cascade' }),
+  /** 0001 adds `(active_cv_asset_id, user_id) -> cv_assets (id, user_id) ON DELETE SET NULL (active_cv_asset_id)`. */
   activeCvAssetId: uuid('active_cv_asset_id').references(() => cvAssets.id, { onDelete: 'set null' }),
   questionnaireCompletedAt: timestamptz('questionnaire_completed_at'),
   onboarding: jsonb('onboarding')

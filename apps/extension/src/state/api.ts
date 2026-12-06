@@ -1,7 +1,8 @@
 // The query helper bound to the API client: one cache entry per route + input.
 import type { Me, RouteRequest, RouteResponse } from '@jaa/contracts';
-import { api, type CallInput, type JsonRouteId } from '../lib/api-client';
+import { api, isApiError, type CallInput, type JsonRouteId } from '../lib/api-client';
 import {
+  invalidateQueries,
   useMutation,
   useQuery,
   type Mutation,
@@ -52,10 +53,16 @@ export function useApiMutation<K extends JsonRouteId>(
   route: K,
   options?: MutationOptions<CallInput<K>, RouteResponse<K>>,
 ): Mutation<CallInput<K>, RouteResponse<K>> {
-  return useMutation<CallInput<K>, RouteResponse<K>>(
-    (input) => (api.call as LooseCall)(route, input) as Promise<RouteResponse<K>>,
-    options,
-  );
+  return useMutation<CallInput<K>, RouteResponse<K>>(async (input) => {
+    try {
+      return (await (api.call as LooseCall)(route, input)) as RouteResponse<K>;
+    } catch (error) {
+      // The operator's switch was engaged after the policy was last read: read it again now, so the
+      // shell's banner explains this refusal and the ones that would follow.
+      if (isApiError(error, 'kill_switch_engaged')) invalidateQueries(queryKey('policyGet'));
+      throw error;
+    }
+  }, options);
 }
 
 export const ME_KEY = queryKey('me', {});

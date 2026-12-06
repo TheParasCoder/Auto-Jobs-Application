@@ -29,7 +29,16 @@ export interface ExtractedRole {
   role: Omit<ProfileRole, 'id'>;
   /** The title line and the description lines: where the skills of this role are looked for. */
   textLines: Ln[];
+  /**
+   * True when the start or the end was printed as a year without a month ("2024 - 2025"). The role
+   * then carries January and December as placeholders, which may overstate it by up to 22 months, so
+   * it must not be counted in the experience suggestion.
+   */
+  yearOnly: boolean;
 }
+
+/** Lines of one role that are searched for skills: enough for any real role, bounded for a hostile one. */
+const MAX_ROLE_TEXT_LINES = 200;
 
 interface Item {
   /** The line without its list marker. */
@@ -112,22 +121,29 @@ function canHead(item: Item | undefined): item is Item {
 
 /** Joins the lines of a description: a wrapped line continues the one before it, a new point starts a new line. */
 function describe(items: readonly Item[]): string | null {
-  const out: string[] = [];
+  // Pieces and the separators between them are collected and joined once. Only the piece before is
+  // ever looked at, and reading stops when the description is full: the cost is linear in what is
+  // kept, however many lines the section has.
+  const parts: string[] = [];
+  let length = 0;
+  let previous: string | undefined;
   // Where points carry a list marker, a line without one can only be the wrapped rest of a point.
   const marked = items.some((item) => item.bullet);
   for (const item of items) {
+    if (length >= MAX_ROLE_DESCRIPTION) break;
     const text = collapse(item.ln.text);
     if (text === '') continue;
-    const previous = out[out.length - 1];
     const continues =
       previous !== undefined &&
       !item.bullet &&
       (marked || (!/[.!?:;]$/u.test(previous) && /^[\p{Ll}\d(]/u.test(text)));
-    if (continues) out[out.length - 1] = `${previous} ${text}`;
-    else out.push(text);
+    if (previous !== undefined) parts.push(continues ? ' ' : '\n');
+    parts.push(text);
+    length += text.length + 1;
+    previous = text;
   }
-  if (out.length === 0) return null;
-  return truncateTo(out.join('\n'), MAX_ROLE_DESCRIPTION);
+  if (parts.length === 0) return null;
+  return truncateTo(parts.join(''), MAX_ROLE_DESCRIPTION);
 }
 
 interface Header {
@@ -178,7 +194,7 @@ function buildRole(
   const date = anchor?.date ?? null;
   const body = items.slice(header.last + 1, bodyEnd);
   const description = describe(body);
-  const textLines = [titlePiece, ...body.map((item) => item.ln)];
+  const textLines = [titlePiece, ...body.slice(0, MAX_ROLE_TEXT_LINES).map((item) => item.ln)];
   const skills = findSkillIds([title, description ?? ''].join('\n')).slice(0, MAX_ROLE_SKILLS);
 
   let confidence: number = date === null ? CONFIDENCE.weak : CONFIDENCE.high;
@@ -187,6 +203,7 @@ function buildRole(
     if (!titled) confidence -= 0.1;
     if (date.startPrecision === 'year') confidence -= 0.1;
   }
+  const yearOnly = date !== null && (date.startPrecision === 'year' || date.endPrecision === 'year');
 
   const evidenceLines = [titlePiece, ...(anchor === undefined ? [] : [anchor.ln]), ...others];
   return {
@@ -204,6 +221,7 @@ function buildRole(
       skills,
     },
     textLines,
+    yearOnly,
   };
 }
 
@@ -266,11 +284,16 @@ export function extractRoles(
   }
 
   const roles: ExtractedRole[] = [];
-  headers.forEach((header, i) => {
+  for (const [i, header] of headers.entries()) {
+    // A profile holds at most MAX_PROFILE_ROLES: nothing is built that would be thrown away.
+    if (roles.length >= MAX_PROFILE_ROLES) {
+      warnings.push('roles_truncated');
+      break;
+    }
     const bodyEnd = headers[i + 1]?.first ?? items.length;
     const role = buildRole(header, items, bodyEnd, cvAssetId);
     if (role !== null) roles.push(role);
-  });
-  if (roles.length > MAX_PROFILE_ROLES) warnings.push('roles_truncated');
-  return { roles: roles.slice(0, MAX_PROFILE_ROLES), warnings };
+  }
+  if (roles.some((role) => role.yearOnly)) warnings.push('year_only_dates');
+  return { roles, warnings };
 }

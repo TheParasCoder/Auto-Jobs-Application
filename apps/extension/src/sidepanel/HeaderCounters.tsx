@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
+import { FindJobsHeaderCounters } from '../screens/find-jobs/Counters';
 
 /**
- * The counters slot of the header (postings found, ready, needs review, submitted…).
- * Placeholder: the Find Jobs work fills it from the counters route. It renders inside
- * `.jaa-header__counters`; return Badge elements, or null to show nothing.
+ * The counters slot of the header (matches of the latest search and the application buckets), from
+ * the counters route. It renders inside `.jaa-header__counters` and shows nothing until they are loaded.
  */
 export function HeaderCounters(): ReactNode {
-  return null;
+  return <FindJobsHeaderCounters />;
 }

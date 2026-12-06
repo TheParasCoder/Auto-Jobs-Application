@@ -15,13 +15,18 @@ export {
   dbErrorInfo,
   isCheckViolation,
   isForeignKeyViolation,
+  isIdleTransactionTimeout,
+  isLockTimeout,
   isNotNullViolation,
+  isRetryableDbError,
   isSerializationFailure,
+  isStatementTimeout,
   isUniqueViolation,
 } from './errors';
 export type { DbErrorInfo } from './errors';
 export {
   claim,
+  claimWithExpired,
   complete,
   countByStatus,
   DEFAULT_MAX_ATTEMPTS,
@@ -32,13 +37,16 @@ export {
   LEASE_EXPIRED_ERROR,
   oldestQueuedAt,
   purgeFinished,
+  release,
 } from './queue';
 export type {
   ClaimOptions,
+  ClaimResult,
   CompleteOptions,
   EnqueueInput,
   EnqueueResult,
   ExtendLeaseOptions,
   FailOptions,
   JobRow,
+  ReleaseOptions,
 } from './queue';

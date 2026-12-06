@@ -10,8 +10,10 @@
 //   3. rows that span the gutter (full-width headings, paragraphs) cut the page into bands
 //   4. a band is read column-major (left column, then right column; each side is ordered
 //      recursively, so three columns work) unless it is "tabular": the rows of the narrow side
-//      sit on the same baselines as rows of the wide side ("Job title ......... 2019 - 2022"),
-//      in which case it is read row-major like any single-column text
+//      sit on the same baselines as rows of the wide side AND annotate them ("Job title ......
+//      2019 - 2022", "Phone:   +91 ..."), in which case it is read row-major like any
+//      single-column text. A sidebar that merely shares the baseline grid of the main column is
+//      NOT tabular: gluing its rows to the rows beside it would mix two unrelated texts.
 //   5. a short single-sided run of rows above the place where both columns start, separated
 //      from the body by a large vertical gap, is a page header and is emitted first
 
@@ -50,6 +52,13 @@ export interface LayoutOptions {
   tabularAlignment?: number;
   /** ... but only when the narrow side is label-like: median characters per row at most this (default 28) */
   tabularMaxLabelChars?: number;
+  /**
+   * ... and when it annotates the wide side instead of being a text of its own: at least this
+   * fraction of its rows is a date or a "Label:" (default 0.6), or
+   */
+  tabularLabelFraction?: number;
+  /** ... it never has more than this many rows in a row without a wide-only row between them (default 2). */
+  tabularMaxRun?: number;
   /** recursion guard (default 4) */
   maxDepth?: number;
 }
@@ -178,10 +187,34 @@ function findGutter(rows: Row[], o: Required<LayoutOptions>, minGutter: number):
 const side = (it: LayoutItem, g: Gutter): 'L' | 'R' | 'X' =>
   it.x < g.x0 ? (it.x + it.w > g.x1 ? 'X' : 'L') : 'R';
 
+const YEAR_TOKEN = /(?<!\d)(?:19|20)\d{2}(?!\d)/;
+const OPEN_END_TOKEN = /\b(?:present|current|ongoing|till date|to date)\b/i;
+const LABEL_END = /[:：]$/;
+
+const rowText = (r: Row): string =>
+  r.items
+    .map((it) => it.str.trim())
+    .join(' ')
+    .trim();
+
+/** A row that only makes sense next to another one: a date, a date range, or "Label:". */
+const isAnnotation = (r: Row): boolean => {
+  const text = rowText(r);
+  return YEAR_TOKEN.test(text) || OPEN_END_TOKEN.test(text) || LABEL_END.test(text);
+};
+
+/** Same baseline. Much tighter than row grouping: table cells sit on the SAME baseline, neighbouring columns only nearly. */
+const sameBaseline = (a: Row, b: Row): boolean => Math.abs(a.y - b.y) <= Math.max(1, 0.15 * Math.min(a.h, b.h));
+
 /**
- * "Label / dates" columns: the side with less text has short rows (a date range, a label) and
- * nearly every one of them shares a baseline with a row on the other side. Two columns of prose
- * that merely share a baseline grid have long rows on both sides and are not tabular.
+ * "Label / dates" columns: the side with less text has short rows (a date range, a label), nearly
+ * every one of them shares a baseline with a row on the other side, AND the short rows annotate the
+ * other side instead of forming a text of their own. That last part is what tells a date column from
+ * a sidebar set on the same baseline grid as the main column (same font size and leading: every row
+ * lines up by construction). A sidebar is a run of consecutive rows that are neither dates nor
+ * labels; annotations are dates or labels, or come one or two at a time ("Title ... City" over
+ * "Employer ... Dates") with rows of the wide side alone between them.
+ * Two columns of prose that share a baseline grid have long rows on both sides and are not tabular.
  */
 function isTabular(left: Row[], right: Row[], o: Required<LayoutOptions>): boolean {
   const rowChars = (r: Row) => r.items.reduce((b, it) => b + it.str.trim().length, 0);
@@ -189,11 +222,24 @@ function isTabular(left: Row[], right: Row[], o: Required<LayoutOptions>): boole
   const [narrow, wide] = chars(left) <= chars(right) ? [left, right] : [right, left];
   if (median(narrow.map(rowChars)) > o.tabularMaxLabelChars) return false;
   let aligned = 0;
-  for (const r of narrow) {
-    // much tighter than row grouping: table cells sit on the SAME baseline, neighbouring columns only nearly
-    if (wide.some((q) => Math.abs(q.y - r.y) <= Math.max(1, 0.15 * Math.min(q.h, r.h)))) aligned++;
+  for (const r of narrow) if (wide.some((q) => sameBaseline(q, r))) aligned++;
+  if (aligned / narrow.length < o.tabularAlignment) return false;
+
+  if (narrow.filter(isAnnotation).length / narrow.length >= o.tabularLabelFraction) return true;
+  // Longest run of narrow rows that follow each other without a row of the wide side alone between them.
+  const sorted = [...narrow].sort((a, b) => a.y - b.y);
+  let run = 1;
+  let longest = 1;
+  for (let i = 1; i < sorted.length; i++) {
+    const above = sorted[i - 1]!;
+    const below = sorted[i]!;
+    const between = wide.some(
+      (q) => q.y > above.y && q.y < below.y && !sameBaseline(q, above) && !sameBaseline(q, below),
+    );
+    run = between ? 1 : run + 1;
+    longest = Math.max(longest, run);
   }
-  return aligned / narrow.length >= o.tabularAlignment;
+  return longest <= o.tabularMaxRun;
 }
 
 function order(
@@ -265,6 +311,8 @@ export function layoutPage(items: LayoutItem[], options: LayoutOptions = {}): La
     minRowsPerColumn: options.minRowsPerColumn ?? 3,
     tabularAlignment: options.tabularAlignment ?? 0.8,
     tabularMaxLabelChars: options.tabularMaxLabelChars ?? 28,
+    tabularLabelFraction: options.tabularLabelFraction ?? 0.6,
+    tabularMaxRun: options.tabularMaxRun ?? 2,
     maxDepth: options.maxDepth ?? 4,
   };
   const usable = items.filter(

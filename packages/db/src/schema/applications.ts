@@ -12,6 +12,7 @@ import {
   OPEN_ATTEMPT_STATUSES,
   OPEN_RUN_STATUSES,
   PROVIDER_IDS,
+  RUN_EVENT_TYPES,
   RUN_ITEM_STATES,
   RUN_STATUSES,
 } from '@jaa/contracts/enums';
@@ -32,6 +33,7 @@ import {
   boolean,
   check,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -48,6 +50,19 @@ import { canonicalJobs } from './discovery';
 import { ownerId, users } from './identity';
 import { cvAssets, profileRevisions } from './profile';
 
+// OWNERSHIP IS ENFORCED BY THE DATABASE, not only by the queries in @jaa/core.
+//
+// Every child row carries its own `user_id`, and its reference to a parent is a COMPOSITE foreign key
+// `(parent_id, user_id) -> parent (id, user_id)`: a draft, attempt, receipt or event of user B on an
+// application of user A cannot be stored. That is why owned parents have a `unique (id, user_id)`.
+//
+// drizzle-kit cannot express three things, so they live in the hand-written migration
+// `migrations/0001_ownership_guards.sql` (kept in step with this file by test/ownership.int.test.ts):
+//   - composite keys of NULLABLE references, which need `ON DELETE SET NULL (<column>)`;
+//   - triggers: the two parents of an auto_run_item have one owner, a private manual job is only
+//     referenced by its owner, the owner of a job never changes;
+//   - the trigger that hands out `application_events.seq` in commit order.
+
 /** One history per user and canonical job: the unique constraint is what makes "already applied" reliable. */
 export const applications = pgTable(
   'applications',
@@ -56,7 +71,8 @@ export const applications = pgTable(
     userId: ownerId(),
     // NO ACTION, not RESTRICT: it is checked at the end of the statement, so deleting a user can remove
     // their private manual jobs and the applications to them together. The retention sweep must skip
-    // jobs that have applications.
+    // jobs that have applications. Trigger `applications_job_visible` (0001): never another user's
+    // private job.
     canonicalJobId: uuid('canonical_job_id')
       .notNull()
       .references(() => canonicalJobs.id, { onDelete: 'no action' }),
@@ -64,6 +80,7 @@ export const applications = pgTable(
     statusReason: text('status_reason'),
     mode: text('mode', { enum: APPLICATION_MODES }),
     currentDraftId: uuid('current_draft_id'),
+    /** 0001: `(run_id, user_id) -> auto_runs (id, user_id) ON DELETE SET NULL (run_id)`. */
     runId: uuid('run_id'),
     submittedAt: timestamptz('submitted_at'),
     manualReportedAt: timestamptz('manual_reported_at'),
@@ -74,6 +91,8 @@ export const applications = pgTable(
   },
   (t) => [
     unique('applications_user_id_canonical_job_id_uq').on(t.userId, t.canonicalJobId),
+    // Target of the composite ownership keys of drafts, attempts, receipts and events.
+    unique('applications_id_user_id_uq').on(t.id, t.userId),
     check('applications_status_ck', oneOf(t.status, APPLICATION_STATUSES)),
     check('applications_mode_ck', oneOf(t.mode, APPLICATION_MODES)),
     index('applications_user_id_status_idx').on(t.userId, t.status),
@@ -86,12 +105,12 @@ export const applicationDrafts = pgTable(
   'application_drafts',
   {
     id: pk(),
-    applicationId: uuid('application_id')
-      .notNull()
-      .references(() => applications.id, { onDelete: 'cascade' }),
+    applicationId: uuid('application_id').notNull(),
     userId: ownerId(),
     version: integer('version').notNull(),
+    /** 0001 adds `(cv_asset_id, user_id) -> cv_assets (id, user_id) ON DELETE SET NULL (cv_asset_id)`. */
     cvAssetId: uuid('cv_asset_id').references(() => cvAssets.id, { onDelete: 'set null' }),
+    /** 0001 adds the same composite key to `profile_revisions (id, user_id)`. */
     profileRevisionId: uuid('profile_revision_id').references(() => profileRevisions.id, {
       onDelete: 'set null',
     }),
@@ -108,44 +127,13 @@ export const applicationDrafts = pgTable(
   },
   (t) => [
     unique('application_drafts_application_id_version_uq').on(t.applicationId, t.version),
+    foreignKey({
+      name: 'application_drafts_application_id_user_id_fk',
+      columns: [t.applicationId, t.userId],
+      foreignColumns: [applications.id, applications.userId],
+    }).onDelete('cascade'),
     check('application_drafts_status_ck', oneOf(t.status, DRAFT_STATUSES)),
     index('application_drafts_user_id_idx').on(t.userId),
-  ],
-);
-
-/**
- * The event feed of applications and runs. `seq` is the cursor. Run-level events (run_started, ...)
- * belong to no single application, so `application_id` is NULL for them.
- */
-export const applicationEvents = pgTable(
-  'application_events',
-  {
-    id: pk(),
-    seq: bigint('seq', { mode: 'number' }).notNull().generatedAlwaysAsIdentity(),
-    userId: ownerId(),
-    applicationId: uuid('application_id').references(() => applications.id, { onDelete: 'cascade' }),
-    runId: uuid('run_id'),
-    type: text('type', { enum: EVENT_TYPES }).notNull(),
-    fromStatus: text('from_status', { enum: APPLICATION_STATUSES }),
-    toStatus: text('to_status', { enum: APPLICATION_STATUSES }),
-    /** Redacted: codes, ids, counts and hostnames only. */
-    detail: jsonb('detail')
-      .$type<EventDetail>()
-      .notNull()
-      .default(sql`'{}'::jsonb`),
-    at: timestamptz('at').notNull(),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    unique('application_events_seq_uq').on(t.seq),
-    check('application_events_type_ck', oneOf(t.type, EVENT_TYPES)),
-    check('application_events_from_status_ck', oneOf(t.fromStatus, APPLICATION_STATUSES)),
-    check('application_events_to_status_ck', oneOf(t.toStatus, APPLICATION_STATUSES)),
-    // An event is about an application, a run, or both; never about nothing.
-    check('application_events_subject_ck', sql`${t.applicationId} is not null or ${t.runId} is not null`),
-    index('application_events_user_id_seq_idx').on(t.userId, t.seq),
-    index('application_events_run_id_seq_idx').on(t.runId, t.seq),
-    index('application_events_application_id_seq_idx').on(t.applicationId, t.seq),
   ],
 );
 
@@ -164,6 +152,7 @@ export const consentReceipts = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    unique('consent_receipts_id_user_id_uq').on(t.id, t.userId),
     check('consent_receipts_kind_ck', oneOf(t.kind, CONSENT_KINDS)),
     index('consent_receipts_user_id_kind_idx').on(t.userId, t.kind),
   ],
@@ -174,12 +163,11 @@ export const autoRuns = pgTable(
   {
     id: pk(),
     userId: ownerId(),
-    consentReceiptId: uuid('consent_receipt_id')
-      .notNull()
-      .references(() => consentReceipts.id, { onDelete: 'restrict' }),
+    consentReceiptId: uuid('consent_receipt_id').notNull(),
     status: text('status', { enum: RUN_STATUSES }).notNull().default('active'),
     perRunCap: integer('per_run_cap').notNull(),
     perDayCap: integer('per_day_cap').notNull(),
+    /** 0001 adds `(cv_asset_id, user_id) -> cv_assets (id, user_id) ON DELETE SET NULL (cv_asset_id)`. */
     cvAssetId: uuid('cv_asset_id').references(() => cvAssets.id, { onDelete: 'set null' }),
     rulesSnapshot: jsonb('rules_snapshot').$type<RulesSnapshot>().notNull(),
     sentCount: integer('sent_count').notNull().default(0),
@@ -194,6 +182,14 @@ export const autoRuns = pgTable(
     uniqueIndex('auto_runs_one_open_per_user_uq')
       .on(t.userId)
       .where(sql`${t.status} in (${literalList(OPEN_RUN_STATUSES)})`),
+    // Target of the composite ownership keys of events, applications and attempts.
+    unique('auto_runs_id_user_id_uq').on(t.id, t.userId),
+    // A run can only be started with the candidate's OWN consent receipt.
+    foreignKey({
+      name: 'auto_runs_consent_receipt_id_user_id_fk',
+      columns: [t.consentReceiptId, t.userId],
+      foreignColumns: [consentReceipts.id, consentReceipts.userId],
+    }).onDelete('restrict'),
     check('auto_runs_status_ck', oneOf(t.status, RUN_STATUSES)),
     check('auto_runs_caps_ck', sql`${t.perRunCap} >= 0 and ${t.perDayCap} >= 0`),
     // Backstop for the conditional UPDATE that enforces the cap: the count can never pass it.
@@ -203,6 +199,70 @@ export const autoRuns = pgTable(
   ],
 );
 
+/**
+ * The event feed of applications and runs. `seq` is the cursor. Run-level events (run_started, ...)
+ * belong to no single application, so `application_id` is NULL for them.
+ *
+ * `seq` IS HANDED OUT IN COMMIT ORDER PER USER. An identity value alone is taken at insert time, but
+ * the row becomes visible at commit: two writers could commit out of order and a reader polling
+ * `seq > cursor` in between would skip the lower one for ever. The trigger
+ * `application_events_seq_order` (0001) therefore takes a transaction-scoped advisory lock on the
+ * user and only then draws the value, so a second writer for the same user waits for the first to
+ * commit. Consequences: values have gaps, and a transaction that has written an event holds that
+ * user's event lock until it ends, so write events late in a transaction and never keep the
+ * transaction open across a provider call.
+ */
+export const applicationEvents = pgTable(
+  'application_events',
+  {
+    id: pk(),
+    seq: bigint('seq', { mode: 'number' }).notNull().generatedAlwaysAsIdentity(),
+    userId: ownerId(),
+    applicationId: uuid('application_id'),
+    runId: uuid('run_id'),
+    type: text('type', { enum: EVENT_TYPES }).notNull(),
+    fromStatus: text('from_status', { enum: APPLICATION_STATUSES }),
+    toStatus: text('to_status', { enum: APPLICATION_STATUSES }),
+    /** Redacted: codes, ids, counts and hostnames only. */
+    detail: jsonb('detail')
+      .$type<EventDetail>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    at: timestamptz('at').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('application_events_seq_uq').on(t.seq),
+    foreignKey({
+      name: 'application_events_application_id_user_id_fk',
+      columns: [t.applicationId, t.userId],
+      foreignColumns: [applications.id, applications.userId],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'application_events_run_id_user_id_fk',
+      columns: [t.runId, t.userId],
+      foreignColumns: [autoRuns.id, autoRuns.userId],
+    }).onDelete('cascade'),
+    check('application_events_type_ck', oneOf(t.type, EVENT_TYPES)),
+    check('application_events_from_status_ck', oneOf(t.fromStatus, APPLICATION_STATUSES)),
+    check('application_events_to_status_ck', oneOf(t.toStatus, APPLICATION_STATUSES)),
+    // The subject follows from the type: a run-level event is about a run and no application; every
+    // other event is about an application (and may also name the run it happened in).
+    check(
+      'application_events_subject_ck',
+      sql`case when ${t.type} in (${literalList(RUN_EVENT_TYPES)}) then ${t.runId} is not null and ${t.applicationId} is null else ${t.applicationId} is not null end`,
+    ),
+    index('application_events_user_id_seq_idx').on(t.userId, t.seq),
+    index('application_events_run_id_seq_idx').on(t.runId, t.seq),
+    index('application_events_application_id_seq_idx').on(t.applicationId, t.seq),
+  ],
+);
+
+/**
+ * The run and the application of an item belong to one user: enforced by the trigger
+ * `auto_run_items_same_owner` (0001), reported as a foreign-key violation named
+ * `auto_run_items_same_owner_fk`.
+ */
 export const autoRunItems = pgTable(
   'auto_run_items',
   {
@@ -250,10 +310,9 @@ export const applicationAttempts = pgTable(
   'application_attempts',
   {
     id: pk(),
-    applicationId: uuid('application_id')
-      .notNull()
-      .references(() => applications.id, { onDelete: 'cascade' }),
+    applicationId: uuid('application_id').notNull(),
     userId: ownerId(),
+    /** 0001: `(run_id, user_id) -> auto_runs (id, user_id) ON DELETE SET NULL (run_id)`. */
     runId: uuid('run_id'),
     attemptNo: integer('attempt_no').notNull(),
     /** Stable per application: the same value on every attempt. */
@@ -275,6 +334,13 @@ export const applicationAttempts = pgTable(
   },
   (t) => [
     unique('application_attempts_application_id_attempt_no_uq').on(t.applicationId, t.attemptNo),
+    // Target of the receipt's composite key: a receipt names the application of ITS attempt.
+    unique('application_attempts_id_application_id_uq').on(t.id, t.applicationId),
+    foreignKey({
+      name: 'application_attempts_application_id_user_id_fk',
+      columns: [t.applicationId, t.userId],
+      foreignColumns: [applications.id, applications.userId],
+    }).onDelete('cascade'),
     uniqueIndex('application_attempts_one_open_uq')
       .on(t.applicationId)
       .where(sql`${t.status} in (${literalList(OPEN_ATTEMPT_STATUSES)})`),
@@ -282,6 +348,7 @@ export const applicationAttempts = pgTable(
     check('application_attempts_provider_ck', oneOf(t.provider, PROVIDER_IDS)),
     index('application_attempts_user_id_idx').on(t.userId),
     index('application_attempts_status_idx').on(t.status),
+    index('application_attempts_run_id_idx').on(t.runId),
   ],
 );
 
@@ -290,12 +357,8 @@ export const providerReceipts = pgTable(
   'provider_receipts',
   {
     id: pk(),
-    attemptId: uuid('attempt_id')
-      .notNull()
-      .references(() => applicationAttempts.id, { onDelete: 'cascade' }),
-    applicationId: uuid('application_id')
-      .notNull()
-      .references(() => applications.id, { onDelete: 'cascade' }),
+    attemptId: uuid('attempt_id').notNull(),
+    applicationId: uuid('application_id').notNull(),
     userId: ownerId(),
     provider: text('provider', { enum: PROVIDER_IDS }).notNull(),
     tenant: text('tenant').notNull(),
@@ -309,6 +372,16 @@ export const providerReceipts = pgTable(
     unique('provider_receipts_attempt_id_uq').on(t.attemptId),
     unique('provider_receipts_application_id_uq').on(t.applicationId),
     unique('provider_receipts_provider_tenant_receipt_id_uq').on(t.provider, t.tenant, t.providerReceiptId),
+    foreignKey({
+      name: 'provider_receipts_attempt_id_application_id_fk',
+      columns: [t.attemptId, t.applicationId],
+      foreignColumns: [applicationAttempts.id, applicationAttempts.applicationId],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'provider_receipts_application_id_user_id_fk',
+      columns: [t.applicationId, t.userId],
+      foreignColumns: [applications.id, applications.userId],
+    }).onDelete('cascade'),
     check('provider_receipts_provider_ck', oneOf(t.provider, PROVIDER_IDS)),
     index('provider_receipts_user_id_idx').on(t.userId),
   ],

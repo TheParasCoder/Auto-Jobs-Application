@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { APPLICATION_EVENT_TYPES, RUN_EVENT_TYPES } from '@jaa/contracts/enums';
 import { eq, getTableColumns, sql } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -245,6 +246,20 @@ describe('unique constraints', () => {
     await alias('greenhouse', 'acme', '2');
     await alias('greenhouse', 'globex', '1');
     await alias('lever', 'acme', '1');
+    // The same identity on ANOTHER shared job is still the same identity.
+    const otherJob = await insertJob(db);
+    const onOtherJob = await rejection(() =>
+      db.insert(jobSourceAliases).values({
+        canonicalJobId: otherJob,
+        provider: 'greenhouse',
+        tenant: 'acme',
+        sourceJobId: '1',
+        canonicalUrl: 'https://jobs.example.test/1',
+        urlHash: 'c'.repeat(64),
+        lastSeenAt: T0,
+      }),
+    );
+    expect(isUniqueViolation(onOtherJob, 'job_source_aliases_provider_tenant_source_job_id_uq')).toBe(true);
   });
 
   it('source_boards (provider, tenant), verified_answers per scope, live grants, idempotency keys', async () => {
@@ -420,14 +435,20 @@ describe('check constraints', () => {
     const feed = await insertJob(db);
     const manual = await insertJob(db, user);
 
+    // Changing the kind alone leaves the pair inconsistent ...
+    const manualWithoutOwner = await rejection(() =>
+      db.update(canonicalJobs).set({ sourceKind: 'manual' }).where(eq(canonicalJobs.id, feed)),
+    );
+    expect(isCheckViolation(manualWithoutOwner, 'canonical_jobs_owner_ck')).toBe(true);
+    const feedWithOwner = await rejection(() =>
+      db.update(canonicalJobs).set({ sourceKind: 'feed' }).where(eq(canonicalJobs.id, manual)),
+    );
+    expect(isCheckViolation(feedWithOwner, 'canonical_jobs_owner_ck')).toBe(true);
+    // ... and the owner itself can never be changed (test/ownership.int.test.ts has the full set).
     const makeShared = await rejection(() =>
       db.update(canonicalJobs).set({ ownerUserId: null }).where(eq(canonicalJobs.id, manual)),
     );
-    expect(isCheckViolation(makeShared, 'canonical_jobs_owner_ck')).toBe(true);
-    const makePrivate = await rejection(() =>
-      db.update(canonicalJobs).set({ ownerUserId: user }).where(eq(canonicalJobs.id, feed)),
-    );
-    expect(isCheckViolation(makePrivate, 'canonical_jobs_owner_ck')).toBe(true);
+    expect(isCheckViolation(makeShared, 'canonical_jobs_owner_immutable_ck')).toBe(true);
   });
 
   it('the run counter cannot pass its cap or go below zero; events need a subject', async () => {
@@ -453,6 +474,30 @@ describe('check constraints', () => {
     expect(isCheckViolation(orphanEvent, 'application_events_subject_ck')).toBe(true);
     // A run-level event has a run and no application.
     await db.insert(applicationEvents).values({ userId: user, runId: run, type: 'run_started', at: T0 });
+  });
+
+  it('the subject of an event follows from its type', async () => {
+    const user = await insertUser(db);
+    const run = await insertAutoRun(db, user, await insertConsentReceipt(db, user));
+    const application = await insertApplication(db, user, await insertJob(db));
+    const event = (values: Partial<typeof applicationEvents.$inferInsert>) =>
+      db.insert(applicationEvents).values({ userId: user, type: 'status_changed', at: T0, ...values });
+
+    // Every run-level type: a run, and no application.
+    for (const type of RUN_EVENT_TYPES) {
+      await event({ type, runId: run });
+      const withApplication = await rejection(() => event({ type, runId: run, applicationId: application }));
+      expect(isCheckViolation(withApplication, 'application_events_subject_ck'), type).toBe(true);
+      const withoutRun = await rejection(() => event({ type, applicationId: application }));
+      expect(isCheckViolation(withoutRun, 'application_events_subject_ck'), type).toBe(true);
+    }
+    // Every other type: an application, with or without the run it happened in.
+    for (const type of APPLICATION_EVENT_TYPES) {
+      await event({ type, applicationId: application });
+      await event({ type, applicationId: application, runId: run });
+      const runOnly = await rejection(() => event({ type, runId: run }));
+      expect(isCheckViolation(runOnly, 'application_events_subject_ck'), type).toBe(true);
+    }
   });
 });
 
@@ -490,9 +535,7 @@ describe('foreign keys and error classification', () => {
     const deleteConsent = await rejection(() =>
       db.delete(consentReceipts).where(eq(consentReceipts.id, consent)),
     );
-    expect(isForeignKeyViolation(deleteConsent, 'auto_runs_consent_receipt_id_consent_receipts_id_fk')).toBe(
-      true,
-    );
+    expect(isForeignKeyViolation(deleteConsent, 'auto_runs_consent_receipt_id_user_id_fk')).toBe(true);
   });
 
   it('application_events.seq is a strictly increasing cursor the caller cannot set', async () => {
@@ -510,6 +553,23 @@ describe('foreign keys and error classification', () => {
     expect(seqs.every((seq) => typeof seq === 'number')).toBe(true);
     expect([...seqs].sort((a, b) => a - b)).toEqual(seqs);
     expect(new Set(seqs).size).toBe(3);
+
+    // Later statements and other users continue the same sequence (gaps are allowed, order is not).
+    const other = await insertUser(db);
+    const otherApplication = await insertApplication(db, other, await insertJob(db));
+    let last = Math.max(...seqs);
+    for (const [userId, applicationId] of [
+      [other, otherApplication],
+      [user, application],
+      [other, otherApplication],
+    ] as const) {
+      const [row] = await db
+        .insert(applicationEvents)
+        .values({ userId, applicationId, type: 'status_changed', at: T0 })
+        .returning({ seq: applicationEvents.seq });
+      expect(row?.seq).toBeGreaterThan(last);
+      last = row?.seq ?? last;
+    }
 
     const forced = await rejection(() =>
       db.execute(

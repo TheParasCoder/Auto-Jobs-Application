@@ -13,6 +13,8 @@ import { App } from './App';
 let mock: ChromeMock;
 let api: FakeApi;
 let me: Me;
+let policy: { killSwitch: { global: boolean; providers: string[] } } | null;
+let counters: object | null;
 
 const onboarding = (overrides: Partial<Me['onboarding']> = {}): Me['onboarding'] => ({
   hasParsedCv: true,
@@ -31,8 +33,14 @@ beforeEach(() => {
     env: 'test',
     features: { submissionsEnabled: true, devAuth: true },
   };
+  policy = null;
+  counters = null;
   api = installFakeApi((request) => {
     if (request.url.pathname === '/v1/me') return json(200, me);
+    if (request.url.pathname === '/v1/policy' && policy !== null) {
+      return json(200, { env: 'test', submissionsEnabled: true, providers: [], ...policy });
+    }
+    if (request.url.pathname === '/v1/counters' && counters !== null) return json(200, counters);
     if (request.url.pathname === '/v1/auth/providers') {
       return json(200, { providers: [{ id: 'google', displayName: 'Google' }] });
     }
@@ -84,6 +92,82 @@ describe('App shell', () => {
     await writeSession(tokens('g1'));
     render(<App />);
     expect(await selectedTab()).toBe('Preferences');
+  });
+
+  it('sends a user who approved the profile and finished Preferences, but chose no CV, to Review CV', async () => {
+    // Uploading never selects a CV, so this is the state of every new user who skipped "Use this CV".
+    me.onboarding = onboarding({ activeCvId: null, complete: false });
+    await mock.api.storage.local.set({ [PREFS_KEY]: { lastTab: 'find-jobs' } });
+    await writeSession(tokens('g1'));
+    render(<App />);
+
+    expect(await selectedTab()).toBe('Review CV');
+    expect(screen.getByText(/Choose the CV to use/)).toBeInTheDocument();
+    const locked = screen.getByRole('tab', { name: 'Find Jobs' });
+    expect(locked).toHaveAttribute('aria-disabled', 'true');
+    // The reason is a description, not only a tooltip, and names what is really missing.
+    expect(locked).toHaveAccessibleDescription(/choose the CV to use/);
+    expect(locked).not.toHaveAccessibleDescription(/Preferences/);
+
+    await userEvent.click(locked);
+    expect(await selectedTab()).toBe('Review CV');
+  });
+
+  it('explains the missing CV file on the manual-entry path', async () => {
+    me.onboarding = onboarding({ hasParsedCv: false, activeCvId: null, complete: false });
+    await writeSession(tokens('g1'));
+    render(<App />);
+
+    expect(await selectedTab()).toBe('Review CV');
+    expect(screen.getByText(/no CV file has been read yet/)).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Review Queue' })).toHaveAccessibleDescription(
+      /upload a CV file that can be read/,
+    );
+  });
+
+  it('never opens a locked screen, whatever the reason onboarding is incomplete', async () => {
+    // Every flag this build knows is set, yet the server says setup is not complete.
+    me.onboarding = onboarding({ complete: false });
+    await mock.api.storage.local.set({ [PREFS_KEY]: { lastTab: 'review-queue' } });
+    await writeSession(tokens('g1'));
+    render(<App />);
+
+    expect(await selectedTab()).toBe('Review CV');
+    expect(screen.getByText(/Setup is not finished yet/)).toBeInTheDocument();
+  });
+
+  it('says so in every screen while the operator has switched automatic sending off', async () => {
+    policy = { killSwitch: { global: true, providers: [] } };
+    await writeSession(tokens('g1'));
+    render(<App />);
+
+    expect(await screen.findByText('Automatic sending is switched off')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'History' }));
+    expect(screen.getByText('Automatic sending is switched off')).toBeInTheDocument();
+  });
+
+  it('shows no kill-switch banner while the switch is off or the policy is unknown', async () => {
+    policy = { killSwitch: { global: false, providers: [] } };
+    await writeSession(tokens('g1'));
+    render(<App />);
+    await selectedTab();
+    await waitFor(() => expect(api.to('/v1/policy').length).toBeGreaterThan(0));
+    expect(screen.queryByText('Automatic sending is switched off')).toBeNull();
+  });
+
+  it('shows the counters in the header', async () => {
+    counters = {
+      search: null,
+      applications: { ready: 2, needsReview: 1, inProgress: 0, confirmedSubmitted: 4, manuallyReported: 3 },
+    };
+    await mock.api.storage.local.set({ [PREFS_KEY]: { lastTab: 'history' } });
+    await writeSession(tokens('g1'));
+    render(<App />);
+
+    const header = await screen.findByRole('banner');
+    await waitFor(() => expect(header).toHaveTextContent('Ready 2'));
+    expect(header).toHaveTextContent('Needs review 1');
+    expect(header).toHaveTextContent('Submitted 4');
   });
 
   it('restores the last tab once onboarding is complete and remembers the next one', async () => {
@@ -174,8 +258,8 @@ describe('App shell', () => {
 
     online.mockReturnValue(true);
     api.setHandler(() => json(200, me));
+    // Back online: the account is loaded again without the user having to ask.
     act(() => void window.dispatchEvent(new Event('online')));
-    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     expect(await selectedTab()).toBe('Find Jobs');
     expect(screen.queryByText('You are offline')).toBeNull();
   });

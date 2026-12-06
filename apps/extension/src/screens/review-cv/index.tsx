@@ -43,7 +43,7 @@ const PROFILE_HEADING_ID = 'jaa-rc-profile';
  * The app shell (src/sidepanel/App.tsx) imports `ReviewCvScreen` from this path.
  */
 export function ReviewCvScreen(): ReactNode {
-  const { online, refreshMe } = useShell();
+  const { me, online, refreshMe } = useShell();
   const resumes = useApiQuery('resumeList', undefined, {
     // Re-read the list while a file is still being checked or read.
     pollMs: (data) =>
@@ -79,6 +79,20 @@ export function ReviewCvScreen(): ReactNode {
     // After the editor has rendered.
     setTimeout(() => document.getElementById(PROFILE_HEADING_ID)?.focus(), 0);
   };
+
+  // Uploading never selects a CV and approving the profile does not either: say so where the
+  // candidate approves, or setup ends one step short with nothing asking for that step.
+  const cvChosen = items?.some((resume) => resume.isActive) ?? me.onboarding.activeCvId !== null;
+  const cvReadable = items?.some((resume) => resume.status === 'parsed') ?? me.onboarding.hasParsedCv;
+  const cvNotice =
+    cvChosen || me.onboarding.complete ? null : (
+      <Banner tone="warning" title={cvReadable ? 'No CV is chosen yet' : 'No CV file has been read yet'}>
+        {cvReadable
+          ? 'Approving your profile does not choose a CV. Press "Use this CV" next to a file under Your CV versions.'
+          : 'Upload a PDF or DOCX that can be read, then press "Use this CV" next to it under Your CV versions.'}{' '}
+        Find Jobs and Review Queue stay closed until a CV is chosen.
+      </Banner>
+    );
 
   const total = answers.data?.items.find((record) => record.key === 'experience.total');
   const confirmedMonths =
@@ -155,6 +169,7 @@ export function ReviewCvScreen(): ReactNode {
             onStartManual={startManual}
             filenameOf={(resumeId) => items?.find((resume) => resume.id === resumeId)?.filename ?? null}
             confirmedMonths={confirmedMonths}
+            cvNotice={cvNotice}
           />
         )}
       </section>
@@ -168,6 +183,8 @@ interface ProfileAreaProps {
   onStartManual: () => void;
   filenameOf: (resumeId: string) => string | null;
   confirmedMonths: number | null;
+  /** Shown next to "Approve profile" while no CV is chosen. */
+  cvNotice: ReactNode;
 }
 
 function ProfileArea({
@@ -176,6 +193,7 @@ function ProfileArea({
   onStartManual,
   filenameOf,
   confirmedMonths,
+  cvNotice,
 }: ProfileAreaProps): ReactNode {
   const { online } = useShell();
   const revision = state.draft ?? state.approved;
@@ -207,7 +225,7 @@ function ProfileArea({
           }
         />
       ) : (
-        <ProfileEditor state={state} stored={stored} confirmedMonths={confirmedMonths} />
+        <ProfileEditor state={state} stored={stored} confirmedMonths={confirmedMonths} cvNotice={cvNotice} />
       )}
     </>
   );
@@ -217,11 +235,13 @@ function ProfileEditor({
   state,
   stored,
   confirmedMonths,
+  cvNotice,
 }: {
   state: ProfileState;
   /** null: the manual-entry path before its first save. */
   stored: ProfileData | null;
   confirmedMonths: number | null;
+  cvNotice: ReactNode;
 }): ReactNode {
   const { me, online, refreshMe, navigate } = useShell();
   const [blank] = useState(emptyProfile);
@@ -394,6 +414,7 @@ function ProfileEditor({
       />
 
       <ExperienceSummary data={data} />
+      {cvNotice}
       <ApproveCard
         key={`${confirmedMonths ?? 'none'}:${data.experience.suggestedTotalMonths ?? 'none'}`}
         data={data}

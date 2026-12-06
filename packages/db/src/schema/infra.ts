@@ -33,12 +33,22 @@ export const jobs = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
+    // Per kind: two kinds can never block each other with the same key. The name predates `kind`.
     uniqueIndex('jobs_dedupe_key_uq')
-      .on(t.dedupeKey)
+      .on(t.kind, t.dedupeKey)
       .where(sql`${t.status} in (${literalList(ACTIVE_JOB_STATUSES)})`),
     check('jobs_kind_ck', oneOf(t.kind, JOB_KINDS)),
     check('jobs_status_ck', oneOf(t.status, QUEUE_JOB_STATUSES)),
-    check('jobs_attempts_ck', sql`${t.attempts} >= 0 and ${t.maxAttempts} >= 1`),
+    check(
+      'jobs_attempts_ck',
+      sql`${t.attempts} >= 0 and ${t.maxAttempts} >= 1 and ${t.attempts} <= ${t.maxAttempts}`,
+    ),
+    // A running job always has a lease and a holder. Without a lease it could never be claimed again
+    // (`locked_until < now` is NULL) and would keep its dedupe key for ever.
+    check(
+      'jobs_running_lease_ck',
+      sql`(${t.status} = 'running') = (${t.lockedUntil} is not null and ${t.lockedBy} is not null)`,
+    ),
     index('jobs_status_run_at_idx').on(t.status, t.runAt),
     index('jobs_finished_at_idx').on(t.finishedAt),
   ],

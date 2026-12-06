@@ -35,10 +35,38 @@ export function useShell(): Shell {
   return shell;
 }
 
-/** The first onboarding step that still needs the user, or null when onboarding is complete. */
+/**
+ * One thing onboarding still needs. The server's `complete` flag is the authority; these name the
+ * parts of it the panel can explain. `other`: not complete for a reason this build does not know.
+ */
+export type OnboardingGap = 'profile' | 'cv-file' | 'active-cv' | 'preferences' | 'other';
+
+/** Everything onboarding still needs, in the order to do it. Empty exactly when onboarding is complete. */
+export function onboardingGaps(onboarding: Me['onboarding']): OnboardingGap[] {
+  if (onboarding.complete) return [];
+  const gaps: OnboardingGap[] = [];
+  if (!onboarding.hasApprovedProfile) gaps.push('profile');
+  // Uploading a file never selects it: "Use this CV" is a separate, explicit step.
+  if (!onboarding.hasParsedCv) gaps.push('cv-file');
+  else if (onboarding.activeCvId === null) gaps.push('active-cv');
+  if (!onboarding.questionnaireComplete) gaps.push('preferences');
+  return gaps.length === 0 ? ['other'] : gaps;
+}
+
+const GAP_SCREEN: Readonly<Record<OnboardingGap, ScreenId>> = {
+  profile: 'review-cv',
+  'cv-file': 'review-cv',
+  'active-cv': 'review-cv',
+  preferences: 'preferences',
+  other: 'review-cv',
+};
+
+/**
+ * The first onboarding step that still needs the user, or null when onboarding is complete.
+ * Never null while the server says onboarding is incomplete, so the panel always has an open screen
+ * to send the user to.
+ */
 export function firstIncompleteStep(onboarding: Me['onboarding']): ScreenId | null {
-  if (onboarding.complete) return null;
-  if (!onboarding.hasApprovedProfile) return 'review-cv';
-  if (!onboarding.questionnaireComplete) return 'preferences';
-  return null;
+  const first = onboardingGaps(onboarding)[0];
+  return first === undefined ? null : GAP_SCREEN[first];
 }

@@ -21,6 +21,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -70,6 +71,10 @@ export const sourceBoards = pgTable(
 /**
  * One row per real-world job. `owner_user_id` NULL = shared feed job; set = a candidate's private
  * manual import, which no other user may ever see and which is deleted with the account.
+ *
+ * The database guards that (0001): the owner never changes (`canonical_jobs_owner_immutable_ck`), and
+ * an application, a user-job link or a search result of another user cannot point at a private job
+ * (`<table>_job_visible_fk`, reported as a foreign-key violation).
  */
 export const canonicalJobs = pgTable(
   'canonical_jobs',
@@ -109,7 +114,7 @@ export const canonicalJobs = pgTable(
     check('canonical_jobs_employment_type_ck', oneOf(t.employmentType, EMPLOYMENT_TYPES)),
     check('canonical_jobs_route_type_ck', oneOf(t.routeType, ROUTE_TYPES)),
     check('canonical_jobs_status_ck', oneOf(t.status, JOB_STATUSES)),
-    // A manual import always has an owner and a feed job never has one: a private job cannot become shared.
+    // A manual import always has an owner and a feed job never has one.
     check('canonical_jobs_owner_ck', sql`(${t.sourceKind} = 'manual') = (${t.ownerUserId} is not null)`),
     index('canonical_jobs_status_idx').on(t.status),
     index('canonical_jobs_company_norm_title_norm_idx').on(t.companyNorm, t.titleNorm),
@@ -117,7 +122,18 @@ export const canonicalJobs = pgTable(
   ],
 );
 
-/** Every place a canonical job was seen. (provider, tenant, source_job_id) is the reliable identity. */
+/**
+ * Every place a canonical job was seen. (provider, tenant, source_job_id) is the reliable identity of
+ * a SHARED feed posting. The aliases of a private manual job live in their owner's own namespace:
+ *
+ * - `owner_user_id` is maintained by the database (trigger `job_source_aliases_owner`, 0001): it is
+ *   always the owner of the canonical job, whatever the insert says. Callers do not set it.
+ * - A private alias must use provider `manual` and a shared one must not (`job_source_aliases_owner_ck`),
+ *   so a feed refresh that looks a posting up by its provider identity can never find a private job,
+ *   and a private job can never be taken for the canonical job of a public posting.
+ * - Identity is unique per owner: two candidates importing the same link get two rows and neither
+ *   learns about the other.
+ */
 export const jobSourceAliases = pgTable(
   'job_source_aliases',
   {
@@ -126,6 +142,8 @@ export const jobSourceAliases = pgTable(
       .notNull()
       .references(() => canonicalJobs.id, { onDelete: 'cascade' }),
     boardId: uuid('board_id').references(() => sourceBoards.id, { onDelete: 'set null' }),
+    /** NULL = alias of a shared feed job. Written by the database, never by the caller. */
+    ownerUserId: uuid('owner_user_id').references(() => users.id, { onDelete: 'cascade' }),
     provider: text('provider', { enum: PROVIDER_IDS }).notNull(),
     tenant: text('tenant').notNull(),
     sourceJobId: text('source_job_id').notNull(),
@@ -140,8 +158,13 @@ export const jobSourceAliases = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    unique('job_source_aliases_provider_tenant_source_job_id_uq').on(t.provider, t.tenant, t.sourceJobId),
+    // One index for both namespaces: NULL owners compare equal, so shared identities are unique
+    // among themselves and private ones per owner. The name predates the owner column and is kept.
+    unique('job_source_aliases_provider_tenant_source_job_id_uq')
+      .on(t.provider, t.tenant, t.sourceJobId, t.ownerUserId)
+      .nullsNotDistinct(),
     check('job_source_aliases_provider_ck', oneOf(t.provider, PROVIDER_IDS)),
+    check('job_source_aliases_owner_ck', sql`(${t.provider} = 'manual') = (${t.ownerUserId} is not null)`),
     index('job_source_aliases_canonical_job_id_idx').on(t.canonicalJobId),
     index('job_source_aliases_board_id_idx').on(t.boardId),
     index('job_source_aliases_url_hash_idx').on(t.urlHash),
@@ -193,6 +216,8 @@ export const searchRuns = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
+    // Target of the composite ownership key of search_results.
+    unique('search_runs_id_user_id_uq').on(t.id, t.userId),
     check('search_runs_status_ck', oneOf(t.status, SEARCH_RUN_STATUSES)),
     index('search_runs_user_id_created_at_idx').on(t.userId, t.createdAt),
   ],
@@ -202,9 +227,7 @@ export const searchResults = pgTable(
   'search_results',
   {
     id: pk(),
-    runId: uuid('run_id')
-      .notNull()
-      .references(() => searchRuns.id, { onDelete: 'cascade' }),
+    runId: uuid('run_id').notNull(),
     userId: ownerId(),
     canonicalJobId: uuid('canonical_job_id')
       .notNull()
@@ -220,6 +243,11 @@ export const searchResults = pgTable(
   },
   (t) => [
     unique('search_results_run_id_canonical_job_id_uq').on(t.runId, t.canonicalJobId),
+    foreignKey({
+      name: 'search_results_run_id_user_id_fk',
+      columns: [t.runId, t.userId],
+      foreignColumns: [searchRuns.id, searchRuns.userId],
+    }).onDelete('cascade'),
     check('search_results_classification_ck', oneOf(t.classification, MATCH_CLASSES)),
     index('search_results_user_id_idx').on(t.userId),
     index('search_results_run_id_rank_idx').on(t.runId, t.rank),

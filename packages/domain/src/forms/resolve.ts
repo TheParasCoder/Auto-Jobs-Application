@@ -1,10 +1,12 @@
 import type {
   AnswerRecord,
   Evidence,
+  FieldOrigin,
   FormQuestion,
   Money,
   Preferences,
   ProfileData,
+  QuestionOption,
   QuestionSemantic,
   QuestionUnit,
   QuestionValue,
@@ -24,10 +26,10 @@ import { formatAmount, formatMoney } from '../money/format';
 import { skillLabel } from '../skills/find';
 import { truncate } from '../text/whitespace';
 
-import { classifyQuestionLabel, CLASSIFY_CONFIDENT } from './classify';
+import { classifyQuestionLabel, CLASSIFY_CONFIDENT, labelSensitivity } from './classify';
 import { draftLongAnswer } from './draft-long-answer';
 import { questionFingerprint } from './fingerprint';
-import { NO_WORDS, optionForNumber, optionMatching, YES_WORDS } from './options';
+import { optionForNumber, optionForYesNo, optionMatching } from './options';
 
 // Mirrors the contract caps (MAX_EXPLANATION_TEXT, MAX_ANSWER_VALUE_TEXT) so a result always validates.
 const MAX_DETAIL = 500;
@@ -83,19 +85,30 @@ function review(
 }
 
 /** Nothing to send: a required question needs the candidate, an optional one is left out. */
-function absent(question: FormQuestion, reason: ReviewReason, detail: string): ResolvedAnswer {
+function absent(
+  question: FormQuestion,
+  reason: ReviewReason,
+  detail: string,
+  suggestion: string | null = null,
+): ResolvedAnswer {
   return question.required
-    ? review(question, reason, detail)
+    ? review(question, reason, detail, suggestion)
     : { questionId: question.id, status: 'omitted' };
 }
 
+type TimeUnit = NonNullable<QuestionUnit['timeUnit']>;
+
 type Raw =
   | { kind: 'yesno'; value: boolean }
-  | { kind: 'number'; value: number; text: string }
+  /** `timeUnit`: the unit `value` is counted in, so an option band in another unit is not matched. */
+  | { kind: 'number'; value: number; text: string; timeUnit?: TimeUnit }
   | { kind: 'text'; value: string }
   | { kind: 'date'; value: string };
 
-type Shaped = { ok: true; value: QuestionValue } | { ok: false; reason: ReviewReason; detail: string };
+type Shaped =
+  /** `optionLabel`: the label of the option a select resolved to, i.e. what the employer will read. */
+  | { ok: true; value: QuestionValue; optionLabel?: string }
+  | { ok: false; reason: ReviewReason; detail: string };
 
 function typeMismatch(expected: string): Shaped {
   return {
@@ -114,11 +127,15 @@ const NOT_AN_OPTION: Shaped = {
 /** Fits a known fact into the question's input type; a select must map to exactly one option. */
 function shapeValue(question: FormQuestion, raw: Raw): Shaped {
   const options = question.options ?? [];
-  const select = (wanted: readonly string[], numeric?: number): Shaped => {
-    const option =
-      optionMatching(options, wanted) ?? (numeric === undefined ? null : optionForNumber(options, numeric));
+  // An option is chosen by what its label says. Its value is a code and is never matched as a
+  // number, a "1"/"0" or a single letter (see options.ts).
+  const select = (option: QuestionOption | null): Shaped => {
     if (option === null) return NOT_AN_OPTION;
-    return { ok: true, value: question.type === 'multi_select' ? [option.value] : option.value };
+    return {
+      ok: true,
+      value: question.type === 'multi_select' ? [option.value] : option.value,
+      optionLabel: option.label,
+    };
   };
   const text = (value: string): Shaped => {
     if (question.maxLength !== undefined && value.length > question.maxLength) {
@@ -142,9 +159,9 @@ function shapeValue(question: FormQuestion, raw: Raw): Shaped {
       return typeMismatch('a number');
     case 'single_select':
     case 'multi_select':
-      if (raw.kind === 'yesno') return select(raw.value ? YES_WORDS : NO_WORDS);
-      if (raw.kind === 'number') return select([String(raw.value), raw.text], raw.value);
-      return select([raw.value]);
+      if (raw.kind === 'yesno') return select(optionForYesNo(options, raw.value));
+      if (raw.kind === 'number') return select(optionForNumber(options, raw.value, raw.timeUnit));
+      return select(optionMatching(options, [raw.value]));
     case 'date':
       return raw.kind === 'date' ? { ok: true, value: raw.value } : typeMismatch('a date');
     case 'text':
@@ -167,11 +184,14 @@ function resolved(
   const shaped = shapeValue(question, raw);
   if (!shaped.ok) return review(question, shaped.reason, shaped.detail, display);
   const conversion = extra.conversion ?? null;
+  // For a select the candidate must see the option that will be chosen, not only the saved fact.
+  const shown =
+    shaped.optionLabel === undefined ? display : `${display}; selects "${shaped.optionLabel}"`;
   return {
     questionId: question.id,
     status: 'resolved',
     value: shaped.value,
-    display: truncate(display, MAX_VALUE_TEXT),
+    display: truncate(shown, MAX_VALUE_TEXT),
     source,
     evidence: extra.evidence ?? [],
     conversion: conversion === null ? null : { description: truncate(conversion, MAX_DETAIL) },
@@ -210,36 +230,58 @@ function resolveProfileField(
   ctx: ResolveContext,
 ): ResolvedAnswer {
   const { profile } = ctx;
-  const fromText = (value: string | null, evidence: Evidence[], path: string): ResolvedAnswer => {
+  // "The confirmed profile value": what the candidate typed, or an extraction they confirmed. A
+  // value that was only read from the CV and never confirmed is shown, never sent.
+  const fromText = (
+    value: string | null,
+    meta: { origin: FieldOrigin; confirmed: boolean; evidence: Evidence[] } | null,
+    path: string,
+  ): ResolvedAnswer => {
     const text = value?.trim() ?? '';
-    if (text === '') {
+    if (text === '' || meta === null) {
       return absent(question, 'profile_field_missing', 'Your approved profile has no value for this field.');
     }
-    return resolved(question, { kind: 'text', value: text }, text, { profileField: path }, { evidence });
+    if (!meta.confirmed && meta.origin === 'extracted') {
+      return absent(
+        question,
+        'profile_field_missing',
+        'This value was read from your CV and you have not confirmed it yet. Confirm it in your profile or answer here.',
+        text,
+      );
+    }
+    return resolved(
+      question,
+      { kind: 'text', value: text },
+      text,
+      { profileField: path },
+      { evidence: meta.evidence },
+    );
   };
 
   switch (field) {
     case 'fullName':
-      return fromText(profile.contact.fullName.value, profile.contact.fullName.evidence, 'contact.fullName');
+      return fromText(profile.contact.fullName.value, profile.contact.fullName, 'contact.fullName');
     case 'email':
-      return fromText(profile.contact.email.value, profile.contact.email.evidence, 'contact.email');
+      return fromText(profile.contact.email.value, profile.contact.email, 'contact.email');
     case 'phone':
-      return fromText(profile.contact.phone.value, profile.contact.phone.evidence, 'contact.phone');
+      return fromText(profile.contact.phone.value, profile.contact.phone, 'contact.phone');
     case 'headline':
-      return fromText(profile.headline.value, profile.headline.evidence, 'headline');
+      return fromText(profile.headline.value, profile.headline, 'headline');
     case 'summary':
-      return fromText(profile.summary.value, profile.summary.evidence, 'summary');
+      return fromText(profile.summary.value, profile.summary, 'summary');
     case 'location': {
       const location = profile.contact.location;
       return fromText(
         location.value === null ? null : formatLocation(location.value),
-        location.evidence,
+        location,
         'contact.location',
       );
     }
     case 'linkedin': {
-      const link = profile.contact.links.find((l) => l.kind === 'linkedin');
-      return fromText(link?.url ?? null, link?.evidence ?? [], 'contact.links.linkedin');
+      // A confirmed link wins over an unconfirmed one that happens to come first.
+      const links = profile.contact.links.filter((l) => l.kind === 'linkedin');
+      const link = links.find((l) => l.confirmed || l.origin !== 'extracted') ?? links[0] ?? null;
+      return fromText(link?.url ?? null, link, 'contact.links.linkedin');
     }
   }
 }
@@ -369,7 +411,7 @@ function monthsAnswer(
     case 'years':
       return resolved(
         question,
-        { kind: 'number', value: years, text: yearsText },
+        { kind: 'number', value: years, text: yearsText, timeUnit: 'years' },
         display,
         { answerId },
         {
@@ -378,9 +420,12 @@ function monthsAnswer(
         },
       );
     case 'months':
-      return resolved(question, { kind: 'number', value: months, text: `${months} months` }, display, {
-        answerId,
-      });
+      return resolved(
+        question,
+        { kind: 'number', value: months, text: `${months} months`, timeUnit: 'months' },
+        display,
+        { answerId },
+      );
     case 'days':
     case 'weeks':
       return review(
@@ -416,14 +461,20 @@ function resolveNoticePeriod(
   const { days } = record.value;
   const display = `${days} ${days === 1 ? 'day' : 'days'}`;
   const source = { answerId: record.id };
-  const whole = (divisor: number, name: string): ResolvedAnswer => {
+  const whole = (divisor: number, name: TimeUnit): ResolvedAnswer => {
     if (days % divisor !== 0) {
       return review(question, 'unit_mismatch', `${days} days is not a whole number of ${name}.`, display);
     }
     const count = days / divisor;
-    return resolved(question, { kind: 'number', value: count, text: `${count} ${name}` }, display, source, {
-      conversion: divisor === 1 ? null : `${days} days counted as ${count} ${name} (${divisor} days each).`,
-    });
+    return resolved(
+      question,
+      { kind: 'number', value: count, text: `${count} ${name}`, timeUnit: name },
+      display,
+      source,
+      {
+        conversion: divisor === 1 ? null : `${days} days counted as ${count} ${name} (${divisor} days each).`,
+      },
+    );
   };
 
   switch (unit.timeUnit) {
@@ -497,6 +548,15 @@ function resolveEarliestStart(question: FormQuestion, ctx: ResolveContext): Reso
     { conversion: `${today} plus the ${days}-day notice period.` },
   );
 }
+
+/** The time word a pay band of that period carries ("per month"), so a band per year is not matched. */
+const PERIOD_TIME_UNIT: Readonly<Record<Money['period'], TimeUnit | undefined>> = {
+  hour: undefined,
+  day: 'days',
+  week: 'weeks',
+  month: 'months',
+  year: 'years',
+};
 
 function payWords(basis: Money['basis'], component: Money['component']): string {
   return `${basis} ${component === 'base' ? 'base pay' : 'total compensation'}`;
@@ -602,7 +662,9 @@ function resolveCompensation(
   const source = { answerId: record.id };
 
   if (sent.type === 'range') {
-    if (question.type === 'text' || question.type === 'textarea') {
+    // A one-line text field is a single figure too: "15,000 - 18,000" fails the employer's
+    // validation or is read as 15. Only a free-text area can carry a range as written.
+    if (question.type === 'textarea') {
       const text = `${formatAmount(print(sent.min))} - ${formatAmount(print(sent.max))}`;
       return resolved(question, { kind: 'text', value: text }, shown, source, { conversion });
     }
@@ -617,9 +679,13 @@ function resolveCompensation(
   // The scale only changes the printed number: 1,800,000 asked in lakh is 18.
   const printed = print(sent.amount);
   const display = scale === 'unit' ? shown : `${shown} = ${formatAmount(printed)} ${scale}`;
-  return resolved(question, { kind: 'number', value: printed, text: String(printed) }, display, source, {
-    conversion,
-  });
+  return resolved(
+    question,
+    { kind: 'number', value: printed, text: String(printed), timeUnit: PERIOD_TIME_UNIT[unit.period] },
+    display,
+    source,
+    { conversion },
+  );
 }
 
 function resolveCustom(question: FormQuestion, ctx: ResolveContext): ResolvedAnswer | null {
@@ -628,6 +694,16 @@ function resolveCustom(question: FormQuestion, ctx: ResolveContext): ResolvedAns
   const blocked = gate(question, record, ctx.now, 'an answer to this question');
   if (blocked !== null) return blocked;
   if (record.value === null) return null;
+  // A custom answer is the saved answer to one specific FREE-TEXT question. A yes/no or a choice
+  // on a question we do not understand is decided by the candidate each time.
+  if (question.type !== 'text' && question.type !== 'textarea') {
+    return review(
+      question,
+      'reuse_not_permitted',
+      'A saved answer is reused only for free-text questions. Choose the answer for this application yourself.',
+      record.value.text,
+    );
+  }
   return resolved(question, { kind: 'text', value: record.value.text }, record.value.text, {
     answerId: record.id,
   });
@@ -702,13 +778,14 @@ function longAnswer(question: FormQuestion, ctx: ResolveContext): ResolvedAnswer
 /** The sensitivity that applies to a question: declared, implied by its semantic, or read from its label. */
 export function effectiveSensitivity(question: FormQuestion): Sensitivity {
   if (question.sensitivity !== 'none') return question.sensitivity;
-  if (question.semantic === undefined)
-    return classifyQuestionLabel(question.label, question.type).sensitivity;
-  if (question.semantic.type === 'answer') {
+  if (question.semantic?.type === 'answer') {
     if (question.semantic.key === 'work_authorization') return 'work_authorization_attestation';
     if (question.semantic.key === 'sponsorship_required') return 'sponsorship_attestation';
   }
-  return 'none';
+  // The wording is read even when a semantic is declared: a declaration of `none` (or of a `custom`
+  // or `notice_period` meaning) does not make "Do you require visa sponsorship?" or "I declare ..."
+  // safe to answer from saved data. The stricter of the declared and the detected class applies.
+  return labelSensitivity(question.label);
 }
 
 /** Sensitive questions always need a job-specific confirmation and are never saved for reuse. */
@@ -722,17 +799,15 @@ export function isSensitiveQuestion(question: FormQuestion): boolean {
  * it came from, and anything doubtful becomes `needs_review` with the reason.
  */
 export function resolveQuestion(question: FormQuestion, ctx: ResolveContext): ResolvedAnswer {
-  // Rule 1.
-  if (question.sensitivity !== 'none') {
-    return sensitive(question, question.sensitivity, question.semantic, ctx);
-  }
+  // Rule 1: declared, implied by the semantic, or read from the wording.
+  const sensitivity = effectiveSensitivity(question);
+  if (sensitivity !== 'none') return sensitive(question, sensitivity, question.semantic, ctx);
 
   // Rule 2.
   let semantic = question.semantic;
   let unit: QuestionUnit = question.unit ?? {};
   if (semantic === undefined) {
     const guess = classifyQuestionLabel(question.label, question.type);
-    if (guess.sensitivity !== 'none') return sensitive(question, guess.sensitivity, undefined, ctx);
     if (guess.semantic !== null && guess.confidence >= CLASSIFY_CONFIDENT) {
       semantic = guess.semantic;
       unit = question.unit ?? guess.unit;

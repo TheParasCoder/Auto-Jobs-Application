@@ -1,18 +1,26 @@
 // Scenarios that need more than one connection. PGlite is a single session, so these run only against
 // a real PostgreSQL server: set TEST_DATABASE_URL (CI does). Without it the whole file is skipped.
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
-import { eq, sql } from 'drizzle-orm';
+import { asc, eq, gt, sql } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  applicationEvents,
   claim,
+  complete,
   createDb,
   type Db,
+  defaultMigrationsFolder,
   enqueue,
+  fail,
   isUniqueViolation,
   jobs,
+  release,
   runMigrations,
   schema,
 } from '../src/index';
@@ -44,10 +52,12 @@ describe.skipIf(serverUrl === '')('with several connections (PostgreSQL only)', 
 
     const claimedBy = new Map<string, string>();
     const duplicates: string[] = [];
+    const overLimit: number[] = [];
     const work = async (workerId: string) => {
       for (;;) {
         const batch = await claim(db, { workerId, now: T0, limit: 7, leaseMs: 30 * SECOND });
         if (batch.length === 0) return;
+        if (batch.length > 7) overLimit.push(batch.length);
         for (const job of batch) {
           if (claimedBy.has(job.id)) duplicates.push(job.id);
           claimedBy.set(job.id, workerId);
@@ -57,6 +67,7 @@ describe.skipIf(serverUrl === '')('with several connections (PostgreSQL only)', 
     await Promise.all(['w1', 'w2', 'w3', 'w4'].map(work));
 
     expect(duplicates).toEqual([]);
+    expect(overLimit).toEqual([]);
     expect(claimedBy.size).toBe(total);
     const rows = await db.select({ attempts: jobs.attempts, status: jobs.status }).from(jobs);
     expect(rows.every((row) => row.attempts === 1 && row.status === 'running')).toBe(true);
@@ -103,7 +114,88 @@ describe.skipIf(serverUrl === '')('with several connections (PostgreSQL only)', 
     expect(isUniqueViolation(rejected[0]?.reason, 'application_attempts_one_open_uq')).toBe(true);
   });
 
+  it('events of one user get their seq in commit order, so a cursor reader never skips one', async () => {
+    const user = await insertUser(db);
+    const other = await insertUser(db);
+    const application = await insertApplication(db, user, await insertJob(db));
+    const otherApplication = await insertApplication(db, other, await insertJob(db));
+    const poll = (cursor: number) =>
+      db
+        .select({ seq: applicationEvents.seq, type: applicationEvents.type })
+        .from(applicationEvents)
+        .where(gt(applicationEvents.seq, cursor))
+        .orderBy(asc(applicationEvents.seq));
+
+    // Writer A (the worker's submission transaction) writes an event and stays open.
+    let aWrote!: () => void;
+    const aHasWritten = new Promise<void>((resolve) => (aWrote = resolve));
+    let letACommit!: () => void;
+    const aMayCommit = new Promise<void>((resolve) => (letACommit = resolve));
+    const writerA = db.transaction(async (tx) => {
+      await tx
+        .insert(applicationEvents)
+        .values({ userId: user, applicationId: application, type: 'attempt_accepted', at: T0 });
+      aWrote();
+      await aMayCommit;
+    });
+    await aHasWritten;
+
+    // Writer B (an API request of the same user) must not get ahead of A ...
+    let bDone = false;
+    const writerB = db
+      .insert(applicationEvents)
+      .values({ userId: user, applicationId: application, type: 'answer_confirmed', at: T0 })
+      .then(() => {
+        bDone = true;
+      });
+    // ... while another user's writer is not held up at all.
+    await db
+      .insert(applicationEvents)
+      .values({ userId: other, applicationId: otherApplication, type: 'status_changed', at: T0 });
+    await delay(300);
+    expect(bDone).toBe(false);
+
+    // The reader polls while A is still open: whatever it sees, its cursor is below A's seq.
+    const early = await poll(0);
+    expect(early.map((row) => row.type)).toEqual(['status_changed']);
+    let cursor = early.at(-1)?.seq ?? 0;
+
+    letACommit();
+    await writerA;
+    await writerB;
+
+    const late = await poll(cursor);
+    expect(late.map((row) => row.type)).toEqual(['attempt_accepted', 'answer_confirmed']);
+    cursor = late.at(-1)?.seq ?? cursor;
+    expect(await poll(cursor)).toEqual([]);
+    expect(await db.$count(applicationEvents)).toBe(3);
+  });
+
+  it('a worker whose lease expired cannot fail, complete or release the claim another worker took', async () => {
+    const { id } = await enqueue(db, { kind: 'maintenance.sweep', payload: {} }, T0);
+    const leaseMs = 30 * SECOND;
+    const [first] = await claim(db, { workerId: 'worker-a', now: T0, limit: 1, leaseMs });
+    const later = new Date(T0.getTime() + leaseMs + 1);
+    const [second] = await claim(db, { workerId: 'worker-b', now: later, limit: 1, leaseMs });
+    expect(first?.attempts).toBe(1);
+    expect(second).toMatchObject({ id, lockedBy: 'worker-b', attempts: 2 });
+
+    const stale = { workerId: 'worker-a', attempt: 1 };
+    expect(await fail(db, id, { ...stale, now: later, code: 'late', retryAt: later })).toBeNull();
+    expect(await complete(db, id, { ...stale, now: later })).toBe(false);
+    expect(await release(db, id, { ...stale, now: later, runAt: later })).toBe(false);
+    // Even with the same worker id, the attempt number of the old claim does not match.
+    expect(await complete(db, id, { workerId: 'worker-b', attempt: 1, now: later })).toBe(false);
+
+    const [row] = await db.select().from(jobs).where(eq(jobs.id, id));
+    expect(row).toMatchObject({ status: 'running', lockedBy: 'worker-b', attempts: 2 });
+    expect(await complete(db, id, { workerId: 'worker-b', attempt: 2, now: later })).toBe(true);
+  });
+
   it('concurrent migration runs on an empty database queue up behind the advisory lock', async () => {
+    const journal = JSON.parse(
+      await readFile(path.join(defaultMigrationsFolder(), 'meta', '_journal.json'), 'utf8'),
+    ) as { entries: unknown[] };
     const name = `jaa_test_mig_${randomUUID().replaceAll('-', '')}`;
     const admin = new pg.Client({ connectionString: serverUrl });
     await admin.connect();
@@ -119,7 +211,8 @@ describe.skipIf(serverUrl === '')('with several connections (PostgreSQL only)', 
         const applied = await first.db.execute<{ n: number }>(
           sql`select count(*)::int as n from drizzle.__drizzle_migrations`,
         );
-        expect(applied.rows[0]?.n).toBe(1);
+        expect(applied.rows[0]?.n).toBe(journal.entries.length);
+        expect(journal.entries.length).toBeGreaterThanOrEqual(2);
         const tables = await first.db.execute<{ n: number }>(
           sql`select count(*)::int as n from pg_tables where schemaname = 'public'`,
         );

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { assessUrl } from '@jaa/domain';
 import { installChromeMock, type ChromeMock } from '../../test/chrome-mock';
 import { assessExternalUrl, openExternal } from './navigation';
 
@@ -29,7 +30,26 @@ const REFUSED: [string, string][] = [
   ['https://localhost/apply', 'host_not_allowed'],
   ['https:\\\\jobs.example.com\\apply', 'bad_characters'],
   ['https://jobs.example.com/a\nb', 'bad_characters'],
-  [' https://jobs.example.com/apply', 'bad_characters'],
+  ['https://jobs.example.com/a b', 'bad_characters'],
+  // Names that only resolve inside a private network.
+  ['https://jobs.corp/', 'host_not_allowed'],
+  ['https://printer.lan/x', 'host_not_allowed'],
+  ['https://portal.intranet/', 'host_not_allowed'],
+  ['https://a.home.arpa/', 'host_not_allowed'],
+  ['https://x.private/', 'host_not_allowed'],
+  ['https://nas.home/', 'host_not_allowed'],
+  ['https://never.invalid/', 'host_not_allowed'],
+  // Spellings the URL parser forgives; a link must not rely on that.
+  ['https:example.com', 'not_a_url'],
+  ['https:///example.com/a', 'host_not_allowed'],
+  ['https://example.com./', 'host_not_allowed'],
+  ['https://0x7f.1/', 'host_not_allowed'],
+  ['https://example.com.1/', 'not_a_url'],
+  // Invisible and direction-changing characters (zero-width space, right-to-left override, soft hyphen).
+  [`https://exam${String.fromCodePoint(0x200b)}ple.com/`, 'bad_characters'],
+  [`https://example.com/${String.fromCodePoint(0x202e)}fdp.exe`, 'bad_characters'],
+  [`https://exam${String.fromCodePoint(0xad)}ple.com/`, 'bad_characters'],
+  [`https://example.com/${String.fromCodePoint(0xa0)}`, 'bad_characters'],
   ['/relative/path', 'not_a_url'],
   ['', 'not_a_url'],
   [`https://jobs.example.com/${'a'.repeat(2100)}`, 'too_long'],
@@ -46,6 +66,14 @@ describe('assessExternalUrl', () => {
       url: 'https://boards.example.com/acme/jobs/123?gh_src=x#apply',
       hostname: 'boards.example.com',
       idn: false,
+    });
+  });
+
+  it('ignores plain spaces around a link, as the server does', () => {
+    expect(assessExternalUrl('  https://jobs.example.com/apply ')).toMatchObject({
+      ok: true,
+      url: 'https://jobs.example.com/apply',
+      hostname: 'jobs.example.com',
     });
   });
 
@@ -69,6 +97,59 @@ describe('assessExternalUrl', () => {
       ok: false,
       reason: 'scheme_not_allowed',
     });
+  });
+});
+
+describe('the panel guard and the server guard decide alike', () => {
+  // One corpus through both: the panel's copy must never accept what the server's assessUrl refuses,
+  // and must not refuse what the server stored. The one deliberate difference is the .invalid name
+  // (never resolves; refused here, not listed by the server), which is left out.
+  const ACCEPTED = [
+    'https://boards.example.com/acme/jobs/123?gh_src=x#apply',
+    'https://EXAMPLE.com/Path',
+    'https://bücher.example.com/jobs',
+    'https://xn--bcher-kva.example.com/',
+    ' https://jobs.example.com/apply ',
+    'https://jobs.example.com:443/apply',
+    'https://a.b.c.d.example.co.uk/',
+    'https://example.com/?q=%20&r=1',
+    'https://homepage.example/',
+    'https://corp.example/',
+    'https://1password.example/',
+  ];
+  const corpus = [...REFUSED.map(([url]) => url), ...ACCEPTED].filter((url) => !url.includes('.invalid'));
+
+  it.each(corpus)('%s', (url) => {
+    const local = assessExternalUrl(url, { httpHost: null });
+    const server = assessUrl(url);
+    expect(local.ok).toBe(server.ok);
+    if (local.ok && server.ok) {
+      expect({ url: local.url, hostname: local.hostname, idn: local.idn }).toEqual({
+        url: server.url,
+        hostname: server.hostname,
+        idn: server.idn,
+      });
+    }
+  });
+
+  it.each(ACCEPTED)('accepts %s', (url) => {
+    expect(assessExternalUrl(url).ok).toBe(true);
+  });
+
+  it('accepts plain http for the development host exactly where the server does', () => {
+    const loopback = ['127', '0', '0', '1'].join('.');
+    for (const url of [
+      `http://${loopback}:8790/apply/1`,
+      `http://${loopback}/`,
+      'http://2130706433/apply',
+      'http://0x7f.1/apply',
+      `http://user@${loopback}/`,
+      'http://jobs.example.com/apply',
+    ]) {
+      expect(assessExternalUrl(url, { httpHost: loopback }).ok).toBe(
+        assessUrl(url, { allowLoopbackHttp: true }).ok,
+      );
+    }
   });
 });
 
