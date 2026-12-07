@@ -456,6 +456,19 @@ export function queueReply(state: QueueState, method: string, url: URL): Respons
     });
   }
   if (method === 'GET' && path === '/v1/profile/kit') return json(200, KIT);
+  if (method === 'GET' && path === '/v1/applications/guided') {
+    const items = state === 'applied-empty' ? [] : READY;
+    return json(200, {
+      items: items.map((application, index) => ({
+        application,
+        handoff: null,
+        handoffBlockedReason: null,
+        score: 88 - index * 6,
+        autoEligible: false,
+      })),
+      total: items.length,
+    });
+  }
   if (sendingOn(state) && method === 'GET' && path === '/v1/policy') {
     return json(200, {
       env: 'production',

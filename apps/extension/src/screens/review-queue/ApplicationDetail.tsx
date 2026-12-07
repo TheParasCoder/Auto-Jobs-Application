@@ -20,6 +20,7 @@ import { formatDateTime, formatNumber } from '../../lib/format';
 import { announce } from '../../state/announce';
 import { useApiMutation, useApiQuery } from '../../state/api';
 import { useShell } from '../../state/shell';
+import { OutcomeButtons } from './outcome';
 import { refreshApplicationViews } from './cache';
 import { CvSection } from './CvSection';
 import { Destination } from './Destination';
@@ -194,7 +195,7 @@ function ReportApplied({ detail, online }: { detail: ApplicationDetail; online: 
         if (!result.ok) return;
         setConfirming(false);
         refreshApplicationViews(detail.id);
-        announce(`${title}: marked as sent by you.`);
+        announce(`${title}: marked as applied by you.`);
       });
   };
 
@@ -227,7 +228,7 @@ function ReportApplied({ detail, online }: { detail: ApplicationDetail; online: 
           </div>
         }
       >
-        <p>We mark it as “Sent by you”. You cannot undo this.</p>
+        <p>We mark it as “Applied by you”. You cannot undo this.</p>
         {report.error === undefined ? null : (
           <Banner tone="danger" title="It was not saved">
             {errorMessage(report.error)}
@@ -250,10 +251,20 @@ function StatusNote({
 }): ReactNode {
   const restore = useApiMutation('applicationRestore');
   const { runId } = detail;
+  const outcome = (
+    <OutcomeButtons
+      applicationId={detail.id}
+      jobTitle={detail.job.title}
+      current={detail.outcome}
+      note={detail.outcomeNote}
+      allowNote
+      online={online}
+    />
+  );
   switch (detail.status) {
     case 'submitted':
       return (
-        <Card tone="success" icon="check-circle" title="Confirmed by employer" level={3}>
+        <Card tone="success" icon="check-circle" title="Sent (confirmed by employer)" level={3}>
           <p>
             The employer confirmed it
             {detail.submittedAt === null ? '' : ` on ${formatDateTime(detail.submittedAt)}`}.
@@ -263,16 +274,18 @@ function StatusNote({
               Receipt number: <strong className="jaa-rq-break">{detail.receipt.providerReceiptId}</strong>
             </p>
           )}
+          {outcome}
         </Card>
       );
     case 'submitted_manual':
       return (
-        <Card tone="info" icon="user" title="Sent by you" level={3}>
+        <Card tone="info" icon="user" title="Applied by you" level={3}>
           <p>
             You said you sent it
             {detail.manualReportedAt === null ? '' : ` on ${formatDateTime(detail.manualReportedAt)}`}. The
             employer has not confirmed it to us.
           </p>
+          {outcome}
         </Card>
       );
     case 'skipped':

@@ -753,3 +753,72 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* --- Auto apply: the live strip ------------------------------------------------------------- */
+.jaa-fj-strip__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.jaa-fj-strip__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jaa-space-2) var(--jaa-space-3);
+  padding: var(--jaa-space-3);
+  border: 1px solid var(--jaa-border);
+  border-radius: var(--jaa-radius);
+  background: var(--jaa-surface-raised);
+  font-weight: 600;
+}
+
+.jaa-fj-strip__line--info {
+  border-color: var(--jaa-info-border);
+  background: var(--jaa-info-bg);
+  color: var(--jaa-info-text);
+}
+
+.jaa-fj-strip__line--primary {
+  border-color: var(--jaa-primary);
+  background: var(--jaa-primary-soft);
+  color: var(--jaa-primary-soft-text);
+}
+
+.jaa-fj-strip__line--success {
+  border-color: var(--jaa-success-border);
+  background: var(--jaa-success-bg);
+  color: var(--jaa-success-text);
+}
+
+.jaa-fj-strip__line--warning {
+  border-color: var(--jaa-warning-border);
+  background: var(--jaa-warning-bg);
+  color: var(--jaa-warning-text);
+}
+
+.jaa-fj-strip__icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.jaa-fj-strip__text {
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.jaa-fj-strip__who {
+  display: inline-block;
+  margin-right: var(--jaa-space-2);
+  padding: 0 var(--jaa-space-2);
+  border-radius: var(--jaa-radius-pill);
+  background: var(--jaa-surface-raised);
+  color: var(--jaa-text);
+  font-size: var(--jaa-text-xs);
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}

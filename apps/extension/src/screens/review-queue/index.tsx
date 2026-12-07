@@ -16,6 +16,7 @@ import {
 } from '../../components';
 import { formatNumber } from '../../lib/format';
 import { useApiQuery } from '../../state/api';
+import { onIntent, peekIntent, takeIntent } from '../../state/intents';
 import { useShell } from '../../state/shell';
 import { onQueueFocusRequest, peekQueueFocus, takeQueueFocus } from '../find-jobs/queue-handoff';
 import { HistoryList } from '../history/HistoryList';
@@ -36,7 +37,8 @@ export type Segment = 'todo' | 'sending' | 'done';
 type View =
   | { kind: 'list'; focus: boolean }
   | { kind: 'detail'; applicationId: string }
-  | { kind: 'one-by-one'; applicationIds: readonly string[] }
+  /** Guided mode: the server's guided queue, one job at a time. */
+  | { kind: 'one-by-one' }
   | { kind: 'auto-review'; afterExpiry: boolean }
   | { kind: 'run'; runId: string };
 
@@ -111,7 +113,7 @@ function TodoPanel({
   online: boolean;
   run: AutoRun | null;
   onOpen: (application: Application) => void;
-  onApplyAll: (applicationIds: readonly string[]) => void;
+  onApplyAll: () => void;
   onReview: () => void;
 }): ReactNode {
   const { navigate } = useShell();
@@ -146,14 +148,10 @@ function TodoPanel({
         >
           {ready.items.length === 0 ? null : (
             <div className="jaa-rq-apply-all">
-              <BigButton
-                icon="briefcase"
-                disabled={!online}
-                onClick={() => onApplyAll(ready.items.map((application) => application.id))}
-              >
+              <BigButton icon="briefcase" disabled={!online} onClick={onApplyAll}>
                 Apply to all ready ({formatNumber(ready.items.length)})
               </BigButton>
-              <p className="jaa-hint">One job at a time. We open the page, you copy your answers.</p>
+              <p className="jaa-hint">One job at a time. You press Submit on their site.</p>
             </div>
           )}
           <ApplicationList label="Ready to apply" list={ready} online={online} onOpen={onOpen} />
@@ -263,7 +261,7 @@ function ListView({
   focus: boolean;
   onSegment: (segment: Segment) => void;
   onOpen: (application: Application) => void;
-  onApplyAll: (applicationIds: readonly string[]) => void;
+  onApplyAll: () => void;
   onReview: () => void;
   onOpenRun: (runId: string) => void;
 }): ReactNode {
@@ -380,16 +378,26 @@ function QueueFlow({ segments }: { segments: boolean }): ReactNode {
     else if (screen === 'review-queue' && segment === 'done') setSegment('todo');
   }
   const [view, setView] = useState<View>(() => {
-    // "Apply" in Find Jobs (or "Open" in History) asks for one application to be opened.
+    // Home or the Jobs strip ask for the guided mode; "Apply" in Find Jobs (or "Open" in History)
+    // asks for one application to be opened.
+    if (peekIntent('guided')) return { kind: 'one-by-one' };
     const requested = peekQueueFocus();
     return requested === null ? { kind: 'list', focus: false } : { kind: 'detail', applicationId: requested };
   });
   useEffect(() => {
+    takeIntent('guided');
     takeQueueFocus();
-    return onQueueFocusRequest((applicationId) => {
+    const stopIntents = onIntent((intent) => {
+      if (intent === 'guided' && takeIntent(intent)) setView({ kind: 'one-by-one' });
+    });
+    const stopFocus = onQueueFocusRequest((applicationId) => {
       takeQueueFocus();
       setView({ kind: 'detail', applicationId });
     });
+    return () => {
+      stopIntents();
+      stopFocus();
+    };
   }, []);
 
   const toList = (): void => setView({ kind: 'list', focus: true });
@@ -406,7 +414,7 @@ function QueueFlow({ segments }: { segments: boolean }): ReactNode {
         />
       );
     case 'one-by-one':
-      return <ApplyAllReady applicationIds={view.applicationIds} onExit={toList} />;
+      return <ApplyAllReady onExit={toList} />;
     case 'auto-review':
       return (
         <AutoApplyReview
@@ -435,7 +443,7 @@ function QueueFlow({ segments }: { segments: boolean }): ReactNode {
           focus={view.focus}
           onSegment={setSegment}
           onOpen={(application) => setView({ kind: 'detail', applicationId: application.id })}
-          onApplyAll={(applicationIds) => setView({ kind: 'one-by-one', applicationIds })}
+          onApplyAll={() => setView({ kind: 'one-by-one' })}
           onReview={() => setView({ kind: 'auto-review', afterExpiry: false })}
           onOpenRun={openRun}
         />

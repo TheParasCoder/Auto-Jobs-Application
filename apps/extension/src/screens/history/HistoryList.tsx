@@ -1,6 +1,8 @@
-// Done: every application as a simple timeline, newest first, each with one status in words.
-// "Confirmed by employer" (a stored receipt) and "Sent by you" (the candidate's own report) are
-// different facts: different words, icon, badge and card edge, never colour alone.
+// Done (Track): every application as a simple timeline, newest first, each with one plain status:
+// Preparing, Needs your answer, Ready, Sending, Sent (confirmed by employer), Applied by you, Could
+// not send. "Sent (confirmed by employer)" (a stored receipt) and "Applied by you" (the candidate's
+// own report) are different facts: different words, icon, badge and card edge, never colour alone.
+// Sent and applied ones get one-tap outcome buttons (Heard back, Interview, ...) with a short note.
 import { useState, type ReactNode } from 'react';
 import type { Application, ApplicationStatus, CounterBucket } from '@jaa/contracts';
 import {
@@ -16,13 +18,14 @@ import {
 } from '../../components';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { announce } from '../../state/announce';
-import { useApiMutation } from '../../state/api';
+import { useApiMutation, useApiQuery } from '../../state/api';
 import { useShell } from '../../state/shell';
 import { requestQueueFocus } from '../find-jobs/queue-handoff';
 import { refreshApplicationViews } from '../review-queue/cache';
 import { Disclosure } from '../review-queue/Disclosure';
 import { jobLine } from '../review-queue/JobSummaryBlock';
-import { BUCKET_LABEL, codeText, STATUS_PRESENTATION } from '../review-queue/labels';
+import { BUCKET_LABEL, codeText, trackStatus } from '../review-queue/labels';
+import { canRecordOutcome, OUTCOME_LABEL, OutcomeButtons } from '../review-queue/outcome';
 import { usePagedApplications, type ApplicationFilter } from '../review-queue/use-paged-applications';
 import { ReceiptDetails } from './ReceiptDetails';
 import { Timeline } from './Timeline';
@@ -46,8 +49,8 @@ const OPENABLE: readonly ApplicationStatus[] = [
 /** The filter chips, in the order shown. Values map to list queries through `filterFromValue`. */
 export const FILTERS: readonly { value: string; label: string }[] = [
   { value: 'all', label: 'Everything' },
-  { value: 'bucket:manually_reported', label: 'Sent by you' },
-  { value: 'bucket:confirmed_submitted', label: 'Confirmed by employer' },
+  { value: 'bucket:manually_reported', label: 'Applied by you' },
+  { value: 'bucket:confirmed_submitted', label: 'Sent (confirmed by employer)' },
   { value: 'status:skipped', label: 'Skipped' },
   { value: 'status:failed_final', label: 'Could not send' },
 ];
@@ -77,11 +80,19 @@ const KIND_ICON: Readonly<Record<Kind, IconName>> = {
   other: 'close',
 };
 
-function HistoryItem({ application, online }: { application: Application; online: boolean }): ReactNode {
+function HistoryItem({
+  application,
+  online,
+  autoApplyOnSince,
+}: {
+  application: Application;
+  online: boolean;
+  autoApplyOnSince: string | null;
+}): ReactNode {
   const { navigate, me } = useShell();
   const [open, setOpen] = useState(false);
   const restore = useApiMutation('applicationRestore');
-  const status = STATUS_PRESENTATION[application.status];
+  const status = trackStatus(application, autoApplyOnSince);
   const kind = kindOf(application.status);
   const confirmed = kind === 'confirmed';
   const manual = kind === 'manual';
@@ -111,6 +122,12 @@ function HistoryItem({ application, online }: { application: Application; online
         <p className="jaa-row">
           <span className="jaa-visually-hidden">Status: </span>
           <Badge tone={status.tone}>{status.label}</Badge>
+          {application.outcome === null ? null : (
+            <span className="jaa-chip jaa-outcome-tag">
+              <span className="jaa-visually-hidden">What happened: </span>
+              {OUTCOME_LABEL[application.outcome]}
+            </span>
+          )}
           <time className="jaa-muted" dateTime={when}>
             {formatDate(when)}
           </time>
@@ -124,7 +141,7 @@ function HistoryItem({ application, online }: { application: Application; online
         ) : null}
         {manual ? (
           <p className="jaa-hist-proof">
-            You said you sent it
+            You applied yourself
             {application.manualReportedAt === null
               ? ''
               : ` on ${formatDateTime(application.manualReportedAt)}`}
@@ -134,6 +151,16 @@ function HistoryItem({ application, online }: { application: Application; online
         {application.statusReason === null ? null : (
           <p className="jaa-rq-reason">{codeText(application.statusReason)}</p>
         )}
+        {canRecordOutcome(application.status) ? (
+          <OutcomeButtons
+            applicationId={application.id}
+            jobTitle={title}
+            current={application.outcome}
+            note={application.outcomeNote}
+            allowNote
+            online={online}
+          />
+        ) : null}
 
         <Disclosure
           label={confirmed ? 'Receipt and what happened' : 'What happened'}
@@ -187,6 +214,8 @@ export function HistoryList(): ReactNode {
   const { online, navigate, me } = useShell();
   const [filter, setFilter] = useState('all');
   const list = usePagedApplications(filterFromValue(filter));
+  const autoApply = useApiQuery('autoApplyGet', undefined, { staleMs: 30_000 });
+  const autoApplyOnSince = autoApply.data?.enabled === true ? (autoApply.data.enabledAt ?? null) : null;
   const filtered = filter !== 'all';
 
   let content: ReactNode;
@@ -233,7 +262,12 @@ export function HistoryList(): ReactNode {
         ) : null}
         <ol className="jaa-hist-timeline" aria-label="Applications">
           {list.items.map((application) => (
-            <HistoryItem key={application.id} application={application} online={online} />
+            <HistoryItem
+              key={application.id}
+              application={application}
+              online={online}
+              autoApplyOnSince={autoApplyOnSince}
+            />
           ))}
         </ol>
         {list.loadMoreError === undefined ? null : (

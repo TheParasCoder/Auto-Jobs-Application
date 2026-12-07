@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChromeMock } from '../../../test/chrome-mock';
 import { apiError, json } from '../../../test/fake-api';
+import { clearIntents, requestIntent } from '../../state/intents';
 import { clearQueryCache } from '../../state/query';
 import { requestQueueFocus, takeQueueFocus } from '../find-jobs/queue-handoff';
 import { AppliedScreen, ReviewQueueScreen } from '.';
@@ -72,6 +73,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   clearQueryCache();
+  clearIntents();
   takeQueueFocus();
 });
 
@@ -113,7 +115,7 @@ describe('Applied: To do', () => {
       );
       expect(statuses).toHaveLength(1);
     }
-    expect(within(list).getByText('Not sure it arrived')).toBeInTheDocument();
+    expect(within(list).getByText('Could not send')).toBeInTheDocument();
     // Money always carries its currency code.
     expect(within(list).getAllByText(/AED\s18,000 – AED\s22,000 per month/)).toHaveLength(2);
 
@@ -276,7 +278,7 @@ describe('Applied: segments', () => {
 
     await user.keyboard('{ArrowRight}');
     expect(await screen.findByRole('heading', { name: 'No applications yet' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sent by you' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Applied by you' })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('opens on Done when the shell asks for History', async () => {
@@ -291,6 +293,20 @@ describe('Apply to all ready, one by one', () => {
   const READY_2 = `/v1/applications/${IDS.app2}`;
 
   beforeEach(() => {
+    // The walk follows the server's guided order (here: Backend first, then Platform).
+    backend.on('GET', '/v1/applications/guided', {
+      items: [
+        readyApp(IDS.app1, IDS.job1, 'Backend Engineer', 'Northwind Labs'),
+        readyApp(IDS.app2, IDS.job2, 'Platform Engineer', 'Fabrikam'),
+      ].map((application) => ({
+        application,
+        handoff: null,
+        handoffBlockedReason: null,
+        score: 80,
+        autoEligible: false,
+      })),
+      total: 2,
+    });
     backend.on('GET', '/v1/applications', (request) =>
       json(
         200,
@@ -379,6 +395,38 @@ describe('Apply to all ready, one by one', () => {
 
     await user.click(screen.getByRole('button', { name: 'Back to my list' }));
     expect(await screen.findByRole('heading', { level: 2, name: 'My applications' })).toBeInTheDocument();
+  });
+
+  it('opens straight into guided mode when Home or the Jobs strip ask for it, in the guided order', async () => {
+    backend.on('GET', '/v1/applications/guided', {
+      items: [IDS.app2, IDS.app1].map((id) => ({
+        application: readyApp(
+          id,
+          id === IDS.app1 ? IDS.job1 : IDS.job2,
+          id === IDS.app1 ? 'Backend Engineer' : 'Platform Engineer',
+          'Northwind Labs',
+        ),
+        handoff: null,
+        handoffBlockedReason: null,
+        score: null,
+        autoEligible: false,
+      })),
+      total: 2,
+    });
+    requestIntent('guided');
+    renderInShell(<ReviewQueueScreen />);
+    expect(await screen.findByRole('heading', { level: 3, name: 'Platform Engineer' })).toHaveFocus();
+    expect(screen.getByText('Job 1 of 2')).toBeInTheDocument();
+  });
+
+  it('says so when no job waits in guided mode', async () => {
+    const user = userEvent.setup();
+    backend.on('GET', '/v1/applications/guided', { items: [], total: 0 });
+    const view = renderInShell(<ReviewQueueScreen />);
+    await user.click(await screen.findByRole('button', { name: 'Apply to all ready (2)' }));
+    expect(await screen.findByRole('heading', { name: 'Nothing is waiting for you' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Find jobs' }));
+    expect(view.navigate).toHaveBeenCalledWith('find-jobs');
   });
 
   it('keeps the same key when "Done" is pressed again after a failure, and works offline only for reading', async () => {
@@ -801,7 +849,7 @@ describe('Application page and manual actions', () => {
     const key = calls[0]!.headers.get('Idempotency-Key');
     expect(key).toMatch(/^[\w-]{16,128}$/);
     expect(calls[1]!.headers.get('Idempotency-Key')).toBe(key);
-    expect(await screen.findByRole('heading', { name: 'Sent by you' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Applied by you' })).toBeInTheDocument();
     expect(screen.getByText(/The employer has not confirmed it to us/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: MANUAL_REPORT_LABEL })).toBeNull();
   });

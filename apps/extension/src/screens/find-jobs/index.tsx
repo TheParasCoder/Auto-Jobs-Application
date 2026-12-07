@@ -25,11 +25,14 @@ import {
 } from '../../components';
 import { api, isNetworkFailure, newIdempotencyKey } from '../../lib/api-client';
 import { formatDateTime, formatNumber } from '../../lib/format';
-import { updatePrefs } from '../../lib/prefs';
+import { readPrefs, updatePrefs } from '../../lib/prefs';
 import { announce } from '../../state/announce';
 import { queryKey, useApiQuery } from '../../state/api';
+import { onIntent, peekIntent, takeIntent } from '../../state/intents';
 import { invalidateQueries, setQueryData } from '../../state/query';
 import { useShell } from '../../state/shell';
+import { AutoApplyReview } from '../review-queue/AutoApplyReview';
+import { AutoApplyControl, AutoApplyStrip } from './AutoApply';
 import { Filters } from './Filters';
 import './find-jobs.css';
 import { JobDetailView } from './JobDetailView';
@@ -113,7 +116,22 @@ export function FindJobsScreen(): ReactNode {
 
   // --- the search run -------------------------------------------------------------------------
   const [startedRunId, setStartedRunId] = useState<string | null>(null);
-  const latestRun = latest.data?.run ?? null;
+  // The search cleared with "Reset" stays hidden (also after the panel is opened again).
+  const [hiddenRunId, setHiddenRunId] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    readPrefs().then(
+      (stored) => {
+        if (active && stored.hiddenSearchRunId !== null) setHiddenRunId(stored.hiddenSearchRunId);
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+  const latestShown = latest.data?.run ?? null;
+  const latestRun = latestShown !== null && latestShown.id === hiddenRunId ? null : latestShown;
   const runId = startedRunId ?? latestRun?.id ?? null;
   const runQuery = checked(
     useApiQuery('searchGet', runId === null ? null : { params: { runId } }, {
@@ -230,7 +248,7 @@ export function FindJobsScreen(): ReactNode {
   else if (portalOnly) startBlocked = 'No job list is open to you yet. Use the job sites below.';
   else if (runActive) startBlocked = 'A search is already running.';
   else if (editedTitles !== null && editedTitles.length === 0) {
-    startBlocked = 'Add a job title first, or undo your changes.';
+    startBlocked = 'Add a job title first, or press Reset.';
   }
 
   const onWiderPlace = locations.some((location) => location.city !== null)
@@ -259,6 +277,14 @@ export function FindJobsScreen(): ReactNode {
 
   // --- detail view, manual import -------------------------------------------------------------
   const [detailJobId, setDetailJobId] = useState<string | null>(null);
+  // The Auto apply permission screen (first time on, or renewal; Home can ask for it).
+  const [consentOpen, setConsentOpen] = useState(() => peekIntent('auto-apply-consent'));
+  useEffect(() => {
+    takeIntent('auto-apply-consent');
+    return onIntent((intent) => {
+      if (intent === 'auto-apply-consent' && takeIntent(intent)) setConsentOpen(true);
+    });
+  }, []);
   const [importOpen, setImportOpen] = useState(false);
   const [imported, setImported] = useState<JobDetail | null>(null);
   const returnFocusTo = useRef<string | null>(null);
@@ -295,6 +321,27 @@ export function FindJobsScreen(): ReactNode {
     announce(`Added ${job.title} at ${job.company} as your own entry`);
   };
 
+  // --- reset: back to the job wishes, no results, no remembered search -------------------------
+  const canReset =
+    !runActive &&
+    !starting &&
+    (edited || chosenFilter !== null || classification !== null || !askAboutDuplicates || run !== null);
+  const reset = (): void => {
+    const cleared = run?.id ?? latestShown?.id ?? null;
+    setEditedTitles(null);
+    setEditedLocations(null);
+    setChosenFilter(null);
+    setClassification(null);
+    setAskAboutDuplicates(true);
+    setStartedRunId(null);
+    setStartError(undefined);
+    setImported(null);
+    if (cleared !== null) setHiddenRunId(cleared);
+    startAttempt.current = null;
+    void updatePrefs({ lastSearchRunId: null, hiddenSearchRunId: cleared }).catch(() => undefined);
+    announce('Back to your job wishes. Results cleared.');
+  };
+
   // --- parts ----------------------------------------------------------------------------------
   const searchCard = (
     <section className="jaa-card jaa-card--primary jaa-fj-search" aria-label="Search settings">
@@ -315,19 +362,19 @@ export function FindJobsScreen(): ReactNode {
           <LocationsEditor locations={locations} onChange={setEditedLocations} />
           <div className="jaa-fj-origin">
             <p className="jaa-hint">{origin}</p>
-            {!edited ? null : (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setEditedTitles(null);
-                  setEditedLocations(null);
-                  announce('Back to your job wishes');
-                }}
-              >
-                Undo changes
-              </Button>
-            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="close"
+              disabled={!canReset}
+              aria-describedby={`${ID_PREFIX}-reset-hint`}
+              onClick={reset}
+            >
+              Reset
+            </Button>
+            <span className="jaa-visually-hidden" id={`${ID_PREFIX}-reset-hint`}>
+              Back to your job wishes and filters. Clears the results.
+            </span>
           </div>
           <BigButton
             id={START_ID}
@@ -344,6 +391,7 @@ export function FindJobsScreen(): ReactNode {
               {startBlocked}
             </p>
           )}
+          <AutoApplyControl onNeedConsent={() => setConsentOpen(true)} />
         </>
       )}
       {startError === undefined ? null : (
@@ -446,7 +494,16 @@ export function FindJobsScreen(): ReactNode {
         </Banner>
       )}
 
-      {detailJobId === null ? null : (
+      {!consentOpen ? null : (
+        <AutoApplyReview
+          purpose="switch"
+          backLabel="Back to jobs"
+          onCancel={() => setConsentOpen(false)}
+          onSwitched={() => setConsentOpen(false)}
+        />
+      )}
+
+      {detailJobId === null || consentOpen ? null : (
         <JobDetailView
           key={detailJobId}
           jobId={detailJobId}
@@ -460,7 +517,7 @@ export function FindJobsScreen(): ReactNode {
       )}
 
       {/* Kept mounted behind the job view, so the list keeps its place and its loaded pages. */}
-      <div className="jaa-stack" hidden={detailJobId !== null}>
+      <div className="jaa-stack" hidden={detailJobId !== null || consentOpen}>
         <ScreenTitle title="Find jobs" subtitle="Jobs that fit your CV." icon="search" />
         {!portalOnly ? null : (
           <Card tone="info" icon="info" title="No job list to search yet" level={3}>
@@ -480,6 +537,7 @@ export function FindJobsScreen(): ReactNode {
           online={online}
         />
         {run === null ? null : <RunStatus run={run} />}
+        {run === null ? null : <AutoApplyStrip search={run} />}
         {!showFailedSources ? null : (
           <p className="jaa-fj-warn-line" role="status">
             <Icon name="alert" size={16} />

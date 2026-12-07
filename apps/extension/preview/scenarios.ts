@@ -2,7 +2,9 @@
 // contract types; the values are made up (no real person, employer or address).
 import type {
   Application,
+  AutoApplyState,
   Counters,
+  HomeSummary,
   JobSummary,
   MatchResult,
   Me,
@@ -384,6 +386,52 @@ const EMPTY_COUNTERS: Counters = {
   applications: { ready: 0, needsReview: 0, inProgress: 0, confirmedSubmitted: 0, manuallyReported: 0 },
 };
 
+/** Auto apply off; nothing can be sent automatically in this deployment. */
+export const AUTO_APPLY_OFF: AutoApplyState = {
+  enabled: false,
+  enabledAt: null,
+  consentReceiptId: null,
+  consent: null,
+  run: null,
+  submissionsEnabled: false,
+};
+
+const NO_OUTCOMES = { heard_back: 0, interview: 0, offer: 0, rejected: 0, no_reply: 0, withdrew: 0 };
+
+/** What Home says for a base scenario (the lifecycle states add richer ones). */
+function homeOf(scenario: Scenario, onboarding: Onboarding): HomeSummary {
+  const action = (kind: HomeSummary['nextAction']['kind'], count = 0): HomeSummary['nextAction'] => ({
+    kind,
+    count,
+    applicationId: null,
+    searchRunId: null,
+  });
+  const base = {
+    counters: COUNTERS,
+    outcomes: { ...NO_OUTCOMES, heard_back: 1, interview: 1 },
+    followUps: { items: [], total: 0 },
+    autoApply: AUTO_APPLY_OFF,
+  };
+  const fresh = { ...base, counters: EMPTY_COUNTERS, outcomes: NO_OUTCOMES };
+  if (!onboarding.hasParsedCv) return { ...fresh, journeyStep: 'upload_cv', nextAction: action('upload_cv') };
+  if (!onboarding.hasApprovedProfile) {
+    return { ...fresh, journeyStep: 'check_details', nextAction: action('check_details') };
+  }
+  if (!onboarding.questionnaireComplete) {
+    return { ...fresh, journeyStep: 'job_wishes', nextAction: action('set_job_wishes') };
+  }
+  if (scenario === 'home-empty') {
+    return {
+      ...base,
+      counters: EMPTY_COUNTERS,
+      outcomes: NO_OUTCOMES,
+      journeyStep: 'find_jobs',
+      nextAction: action('start_search'),
+    };
+  }
+  return { ...base, journeyStep: 'apply', nextAction: action('answer_questions', 2) };
+}
+
 export interface ScenarioSetup {
   signedIn: boolean;
   /** Remembered place (prefs.lastTab). */
@@ -456,6 +504,25 @@ export function fakeFetch(scenario: Scenario): typeof fetch {
         }),
     ],
     ['GET', /^\/v1\/counters$/, () => json(200, scenario === 'home-empty' ? EMPTY_COUNTERS : COUNTERS)],
+    ['GET', /^\/v1\/home$/, () => json(200, homeOf(scenario, onboarding))],
+    ['GET', /^\/v1\/auto-apply$/, () => json(200, AUTO_APPLY_OFF)],
+    [
+      'GET',
+      /^\/v1\/applications\/guided$/,
+      () => {
+        const ready = APPLICATIONS.filter((item) => item.status === 'draft_ready');
+        return json(200, {
+          items: ready.map((application) => ({
+            application,
+            handoff: null,
+            handoffBlockedReason: null,
+            score: 84,
+            autoEligible: false,
+          })),
+          total: ready.length,
+        });
+      },
+    ],
     [
       'GET',
       /^\/v1\/resumes$/,

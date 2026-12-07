@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
+import { LIFECYCLE_SHOTS } from '../preview/states/lifecycle';
 import { QUEUE_SHOTS } from '../preview/states/review-queue';
 
 interface Locator {
@@ -104,7 +105,7 @@ const SHOTS: Shot[] = [
   { state: 'jobs-empty' },
   { state: 'jobs-partial' },
   { state: 'jobs-portal-only' },
-  ...QUEUE_SHOTS.map((shot): Shot => ({
+  ...[...QUEUE_SHOTS, ...LIFECYCLE_SHOTS].map((shot): Shot => ({
     state: shot.state,
     ...(shot.name === undefined ? {} : { name: shot.name }),
     ...(shot.dark === undefined ? {} : { dark: shot.dark }),

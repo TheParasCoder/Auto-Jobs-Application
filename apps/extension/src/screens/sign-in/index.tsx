@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Banner, Button } from '../../components';
+import { Banner, Button, Journey } from '../../components';
 import { GOOGLE_PROVIDER_ID, GOOGLE_START_PATH, listAuthProviders, signIn } from '../../lib/auth';
 import { PRODUCT_NAME, PRODUCT_TAGLINE } from '../../lib/config';
 import type { SessionEndReason } from '../../lib/session-store';
@@ -121,6 +121,8 @@ export function SignInScreen({ endReason = null }: SignInScreenProps): ReactNode
         </Button>
         {devOption}
       </div>
+
+      <Journey current="signin" />
 
       <p className="jaa-hint">
         A Google window opens to sign you in. We never see your password. Nothing is searched or sent until

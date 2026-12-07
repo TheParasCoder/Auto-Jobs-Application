@@ -152,12 +152,12 @@ describe('Jobs: the search card', () => {
       within(screen.getByRole('list', { name: 'Locations for this search' })).getByText('Pune, India'),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Undo changes' }));
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(
       within(screen.getByRole('list', { name: 'Job titles for this search' })).getByText('Platform Engineer'),
     ).toBeInTheDocument();
     expect(screen.queryByText('Pune, India')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Undo changes' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reset' })).toBeDisabled();
   });
 
   it('does not start a search with an emptied title list', async () => {
@@ -169,8 +169,8 @@ describe('Jobs: the search card', () => {
 
     const start = await findJobsButton();
     expect(start).toBeDisabled();
-    expect(start).toHaveAccessibleDescription('Add a job title first, or undo your changes.');
-    await user.click(screen.getByRole('button', { name: 'Undo changes' }));
+    expect(start).toHaveAccessibleDescription('Add a job title first, or press Reset.');
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(await findJobsButton()).toBeEnabled();
   });
 });

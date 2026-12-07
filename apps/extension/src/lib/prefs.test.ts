@@ -12,12 +12,14 @@ describe('prefs', () => {
     expect(await readPrefs()).toEqual(DEFAULT_PREFS);
     await updatePrefs({ lastTab: 'history' });
     await updatePrefs({ lastSearchRunId: 'run-1' });
+    await updatePrefs({ hiddenSearchRunId: 'run-0' });
     await dismissHint('route-filter');
     await dismissHint('route-filter');
 
     expect(await readPrefs()).toEqual({
       lastTab: 'history',
       lastSearchRunId: 'run-1',
+      hiddenSearchRunId: 'run-0',
       dismissedHints: ['route-filter'],
     });
     expect(mock.api.storage.local.keys()).toEqual([PREFS_KEY]);
@@ -35,6 +37,7 @@ describe('prefs', () => {
     ).toEqual({
       lastTab: null,
       lastSearchRunId: null,
+      hiddenSearchRunId: null,
       dismissedHints: ['a'],
     });
     expect(parsePrefs('garbage')).toEqual(DEFAULT_PREFS);

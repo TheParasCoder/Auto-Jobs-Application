@@ -4,6 +4,7 @@ import { render, type RenderResult } from '@testing-library/react';
 import { vi } from 'vitest';
 import type {
   Application,
+  AutoApplyState,
   AutoRunPreview,
   Counters,
   JobDetail,
@@ -269,6 +270,17 @@ export const counters = (overrides: Partial<Counters> = {}): Counters => ({
   ...overrides,
 });
 
+/** The switch: off by default, nothing sent automatically in this deployment. */
+export const autoApplyState = (overrides: Partial<AutoApplyState> = {}): AutoApplyState => ({
+  enabled: false,
+  enabledAt: null,
+  consentReceiptId: null,
+  consent: null,
+  run: null,
+  submissionsEnabled: true,
+  ...overrides,
+});
+
 type RouteHandler = (request: RecordedRequest, match: RegExpMatchArray) => Response | Promise<Response>;
 
 /** The data the fake server answers with; a test changes it before (or while) the screen runs. */
@@ -283,6 +295,8 @@ export interface ServerState {
   pages: Map<string, { items: SearchResult[]; nextCursor: string | null }>;
   counters: Counters;
   jobs: Map<string, JobDetail>;
+  /** The Auto apply switch (`GET /v1/auto-apply`). */
+  autoApply: AutoApplyState;
   /** `METHOD /path-regex` -> handler; checked before the built-in answers. */
   overrides: Map<string, RouteHandler>;
 }
@@ -320,6 +334,7 @@ export function createServer(): Harness {
     pages: new Map(),
     counters: counters(),
     jobs: new Map(),
+    autoApply: autoApplyState(),
     overrides: new Map(),
   };
 
@@ -358,6 +373,7 @@ export function createServer(): Harness {
       },
     ],
     ['GET /v1/counters', () => json(200, state.counters)],
+    ['GET /v1/auto-apply', () => json(200, state.autoApply)],
     [
       'GET /v1/jobs/([^/]+)',
       (_request, found) => {

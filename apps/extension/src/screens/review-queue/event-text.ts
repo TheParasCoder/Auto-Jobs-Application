@@ -9,12 +9,13 @@ export function eventDetail(
   event: Pick<ApplicationEvent | RunEvent, 'type' | 'fromStatus' | 'toStatus' | 'detail'>,
 ): string | null {
   const parts: string[] = [];
-  if (event.fromStatus !== null && event.toStatus !== null && event.fromStatus !== event.toStatus) {
-    parts.push(
-      `${STATUS_PRESENTATION[event.fromStatus].label} → ${STATUS_PRESENTATION[event.toStatus].label}`,
-    );
-  } else if (event.toStatus !== null && event.type === 'status_changed') {
-    parts.push(STATUS_PRESENTATION[event.toStatus].label);
+  const from = event.fromStatus === null ? null : STATUS_PRESENTATION[event.fromStatus].label;
+  const to = event.toStatus === null ? null : STATUS_PRESENTATION[event.toStatus].label;
+  // Several statuses share one plain word (queued and submitting are both "Sending"): no "Sending → Sending".
+  if (from !== null && to !== null && from !== to) {
+    parts.push(`${from} → ${to}`);
+  } else if (to !== null && event.type === 'status_changed') {
+    parts.push(to);
   }
   for (const key of DETAIL_KEYS) {
     const value = event.detail[key];

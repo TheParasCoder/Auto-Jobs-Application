@@ -28,30 +28,54 @@ export interface Presentation {
 }
 
 /**
- * The one current status of an application, in plain words. "Confirmed by employer" and "Sent by you"
- * must never look alike: different words, tone and glyph.
+ * The one current status of an application, in the plain track words: Preparing, Needs your answer,
+ * Ready, Sending, Sent (confirmed by employer), Applied by you, Could not send. "Sent (confirmed by
+ * employer)" and "Applied by you" must never look alike: different words, tone and glyph.
+ * A saved job without a draft is "Saved" until something prepares it (the server does not say
+ * whether a background preparation is waiting).
  */
 export const STATUS_PRESENTATION: Readonly<Record<ApplicationStatus, Presentation>> = {
-  discovered: { label: 'Found', tone: 'neutral' },
+  discovered: { label: 'Saved', tone: 'neutral' },
   shortlisted: { label: 'Saved', tone: 'neutral' },
-  draft_ready: { label: 'Ready to apply', tone: 'info' },
+  draft_ready: { label: 'Ready', tone: 'info' },
   needs_review: { label: 'Needs your answer', tone: 'warning' },
-  queued: { label: 'Waiting to send', tone: 'info' },
+  queued: { label: 'Sending', tone: 'info' },
   submitting: { label: 'Sending', tone: 'info' },
-  submitted: { label: 'Confirmed by employer', tone: 'success' },
-  submitted_manual: { label: 'Sent by you', tone: 'neutral' },
+  submitted: { label: 'Sent (confirmed by employer)', tone: 'success' },
+  submitted_manual: { label: 'Applied by you', tone: 'neutral' },
   skipped: { label: 'Skipped', tone: 'neutral' },
-  failed_retryable: { label: 'Will try again', tone: 'warning' },
+  failed_retryable: { label: 'Sending', tone: 'warning' },
   failed_final: { label: 'Could not send', tone: 'danger' },
-  unknown_outcome: { label: 'Not sure it arrived', tone: 'warning' },
+  unknown_outcome: { label: 'Could not send', tone: 'warning' },
 };
+
+/** Shown for an application that the Auto apply switch put on the list and that has no draft yet. */
+export const PREPARING: Presentation = { label: 'Preparing', tone: 'info' };
+
+/**
+ * The track status of one application. A saved job is "Preparing" when it was put on the list while
+ * the Auto apply switch was on (the switch prepares what it saves); otherwise its status word.
+ */
+export function trackStatus(
+  application: { status: ApplicationStatus; createdAt: string },
+  autoApplyOnSince: string | null,
+): Presentation {
+  if (
+    autoApplyOnSince !== null &&
+    (application.status === 'shortlisted' || application.status === 'discovered') &&
+    Date.parse(application.createdAt) >= Date.parse(autoApplyOnSince)
+  ) {
+    return PREPARING;
+  }
+  return STATUS_PRESENTATION[application.status];
+}
 
 export const BUCKET_LABEL: Readonly<Record<CounterBucket, string>> = {
   needs_review: 'Needs your answer',
-  ready: 'Ready to apply',
+  ready: 'Ready',
   in_progress: 'Sending',
-  confirmed_submitted: 'Confirmed by employer',
-  manually_reported: 'Sent by you',
+  confirmed_submitted: 'Sent (confirmed by employer)',
+  manually_reported: 'Applied by you',
 };
 
 export const ROUTE_LABEL: Readonly<Record<RouteType, string>> = {

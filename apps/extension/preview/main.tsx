@@ -6,6 +6,7 @@ import '../src/styles/index.css';
 import { installChromeStub } from './chrome-stub';
 import { fakeFetch, isScenario, SCENARIOS, setupOf, USER, type Scenario } from './scenarios';
 import { FIND_JOBS_STATES } from './states/find-jobs';
+import { isLifecycleState, LIFECYCLE_STATES, lifecycleSetup, withLifecycleState } from './states/lifecycle';
 import { isQueueState, QUEUE_STATES, queueSetup, withQueueStates } from './states/review-queue';
 import { isSetupState, SETUP_STATES, withSetupState } from './states/setup';
 
@@ -14,6 +15,7 @@ const ALL_STATES = [
   ...Object.keys(SETUP_STATES),
   ...Object.keys(FIND_JOBS_STATES),
   ...QUEUE_STATES,
+  ...LIFECYCLE_STATES,
 ];
 
 const isFindJobsState = (value: string): value is keyof typeof FIND_JOBS_STATES =>
@@ -39,6 +41,14 @@ function resolveState(wanted: string): { scenario: Scenario; fetch: typeof fetch
         await new Promise((resolve) => setTimeout(resolve, 60));
         return jsonReply(route.status, route.body);
       },
+    };
+  }
+  if (isLifecycleState(wanted)) {
+    const setup = lifecycleSetup(wanted);
+    return {
+      scenario: setup.base,
+      fetch: withLifecycleState(wanted, fakeFetch(setup.base)),
+      lastTab: setup.lastTab,
     };
   }
   if (isQueueState(wanted)) {
@@ -82,7 +92,12 @@ async function start(): Promise<void> {
     });
   }
   await chrome.storage.local.set({
-    [PREFS_KEY]: { lastTab: state.lastTab ?? setup.lastTab, lastSearchRunId: null, dismissedHints: [] },
+    [PREFS_KEY]: {
+      lastTab: state.lastTab ?? setup.lastTab,
+      lastSearchRunId: null,
+      hiddenSearchRunId: null,
+      dismissedHints: [],
+    },
   });
 
   const container = document.getElementById('root');

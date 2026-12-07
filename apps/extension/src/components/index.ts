@@ -13,9 +13,11 @@ export { EvidenceList, type EvidenceItem, type EvidenceListProps } from './Evide
 export { ExternalLink, type ExternalLinkProps } from './ExternalLink';
 export { Field, type FieldProps } from './Field';
 export { Icon, ICON_NAMES, type IconName, type IconProps } from './Icon';
+export { Journey, JOURNEY, JOURNEY_LABEL, type JourneyProps } from './Journey';
 export { LiveRegion } from './LiveRegion';
 export { ProgressSteps, type ProgressStep, type ProgressStepsProps, type StepState } from './ProgressSteps';
 export { Select, type SelectOption, type SelectProps } from './Select';
 export { Skeleton, type SkeletonProps } from './Skeleton';
 export { StatTile, StatTileGrid, type StatTileProps, type TileTone } from './StatTile';
+export { Switch, type SwitchProps } from './Switch';
 export { TabPanel, Tabs, type TabItem, type TabPanelProps, type TabsProps } from './Tabs';

@@ -73,8 +73,8 @@ describe('History screen', () => {
     expect(within(list).getAllByRole('heading', { level: 3 })).toHaveLength(3);
 
     for (const [title, status] of [
-      ['Backend Engineer', 'Confirmed by employer'],
-      ['Platform Engineer', 'Sent by you'],
+      ['Backend Engineer', 'Sent (confirmed by employer)'],
+      ['Platform Engineer', 'Applied by you'],
       ['Data Engineer', 'Skipped'],
     ] as const) {
       const badges = item(title).querySelectorAll('.jaa-badge');
@@ -96,11 +96,11 @@ describe('History screen', () => {
 
     expect(sent).toHaveTextContent('The employer confirmed it');
     expect(sent).toHaveTextContent('A receipt is saved.');
-    expect(sent).not.toHaveTextContent('Sent by you');
-    expect(reported).toHaveTextContent('Sent by you');
-    expect(reported).toHaveTextContent('You said you sent it');
+    expect(sent).not.toHaveTextContent('Applied by you');
+    expect(reported).toHaveTextContent('Applied by you');
+    expect(reported).toHaveTextContent('You applied yourself');
     expect(reported).toHaveTextContent('Not confirmed by the employer.');
-    expect(reported).not.toHaveTextContent('Confirmed by employer');
+    expect(reported).not.toHaveTextContent('Sent (confirmed by employer)');
 
     expect(sent).toHaveClass('jaa-hist-item--confirmed');
     expect(sent).not.toHaveClass('jaa-hist-item--manual');
@@ -108,7 +108,7 @@ describe('History screen', () => {
     expect(reported).not.toHaveClass('jaa-hist-item--confirmed');
     // Different badge tone and glyph as well, so the difference does not rest on one cue.
     expect(sent.querySelectorAll('.jaa-badge--success')).toHaveLength(1);
-    expect(sent.querySelector('.jaa-badge--success')).toHaveTextContent('Confirmed by employer');
+    expect(sent.querySelector('.jaa-badge--success')).toHaveTextContent('Sent (confirmed by employer)');
     expect(reported.querySelector('.jaa-badge--success')).toBeNull();
 
     expect(
@@ -133,13 +133,13 @@ describe('History screen', () => {
       within(filter)
         .getAllByRole('button')
         .map((chip) => chip.textContent),
-    ).toEqual(['Everything', 'Sent by you', 'Confirmed by employer', 'Skipped', 'Could not send']);
+    ).toEqual(['Everything', 'Applied by you', 'Sent (confirmed by employer)', 'Skipped', 'Could not send']);
     expect(within(filter).getByRole('button', { name: 'Everything' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    await user.click(within(filter).getByRole('button', { name: 'Confirmed by employer' }));
-    expect(within(filter).getByRole('button', { name: 'Confirmed by employer' })).toHaveAttribute(
+    await user.click(within(filter).getByRole('button', { name: 'Sent (confirmed by employer)' }));
+    expect(within(filter).getByRole('button', { name: 'Sent (confirmed by employer)' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -206,7 +206,7 @@ describe('History screen', () => {
         .getAllByRole('listitem')
         .map((entry) => entry.firstChild?.textContent),
     ).toEqual(['Application prepared', 'Accepted by the employer', 'Receipt saved']);
-    expect(within(timeline).getByText('Sending → Confirmed by employer')).toBeInTheDocument();
+    expect(within(timeline).getByText('Sending → Sent (confirmed by employer)')).toBeInTheDocument();
     expect(backend.calls('GET', events)[0]!.url.searchParams.get('after')).toBe('0');
 
     const receipt = await screen.findByLabelText('Receipt details');
@@ -329,5 +329,76 @@ describe('History screen', () => {
     await screen.findByRole('list', { name: 'Applications' });
 
     expect(screen.queryByRole('button', { name: /^Continue/ })).toBeNull();
+  });
+
+  it('records what happened next with one tap, with an optional short note', async () => {
+    const user = userEvent.setup();
+    const path = `/v1/applications/${IDS.app2}/outcome`;
+    const saved = { ...manual(), outcome: 'interview', outcomeAt: '2026-12-06T09:00:00.000Z' } as const;
+    backend.on('PUT', path, (request) =>
+      json(200, {
+        ...saved,
+        outcomeNote: (request.body as { note?: string | null }).note ?? null,
+      }),
+    );
+    renderInShell(<HistoryScreen />, { screen: 'history' });
+    await screen.findByRole('list', { name: 'Applications' });
+
+    // Only sent or applied ones can have an outcome.
+    expect(within(item('Data Engineer')).queryByRole('group', { name: 'What happened next?' })).toBeNull();
+    const group = within(item('Platform Engineer')).getByRole('group', { name: 'What happened next?' });
+    expect(within(group).getAllByRole('button')).toHaveLength(6);
+
+    backend.on('GET', '/v1/applications', page([confirmed(), saved, skipped()]));
+    await user.click(within(group).getByRole('button', { name: 'Interview: Platform Engineer' }));
+    await waitFor(() => expect(backend.calls('PUT', path)).toHaveLength(1));
+    expect(backend.calls('PUT', path)[0]!.body).toEqual({ outcome: 'interview' });
+    await waitFor(() =>
+      expect(
+        within(item('Platform Engineer')).getByRole('button', { name: 'Interview: Platform Engineer' }),
+      ).toHaveAttribute('aria-pressed', 'true'),
+    );
+    expect(item('Platform Engineer')).toHaveTextContent('What happened: Interview');
+
+    await user.click(screen.getByRole('button', { name: 'Add a note: Platform Engineer' }));
+    const note = screen.getByRole('textbox', { name: 'Your note' });
+    await user.type(note, 'x'.repeat(501));
+    expect(screen.getByText('Make it shorter: 501 of 500 letters.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save note' })).toBeDisabled();
+    await user.clear(note);
+    await user.type(note, 'Second round on Monday');
+    await user.click(screen.getByRole('button', { name: 'Save note' }));
+    await waitFor(() => expect(backend.calls('PUT', path)).toHaveLength(2));
+    expect(backend.calls('PUT', path)[1]!.body).toEqual({
+      outcome: 'interview',
+      note: 'Second round on Monday',
+    });
+  });
+
+  it('shows a refused outcome with the server message', async () => {
+    const user = userEvent.setup();
+    backend.on('PUT', `/v1/applications/${IDS.app1}/outcome`, () =>
+      apiError(409, 'invalid_transition', 'This application was not sent yet.'),
+    );
+    renderInShell(<HistoryScreen />, { screen: 'history' });
+    await screen.findByRole('list', { name: 'Applications' });
+    await user.click(screen.getByRole('button', { name: 'Offer: Backend Engineer' }));
+    expect(await screen.findByText(/This application was not sent yet\./)).toBeInTheDocument();
+  });
+
+  it('calls a job the Auto apply switch saved "Preparing"', async () => {
+    backend.on('GET', '/v1/auto-apply', {
+      enabled: true,
+      enabledAt: '2026-11-30T00:00:00.000Z',
+      consentReceiptId: null,
+      consent: null,
+      run: null,
+      submissionsEnabled: false,
+    });
+    const saved = makeApplication({ status: 'shortlisted', bucket: null, currentDraftId: null });
+    backend.on('GET', '/v1/applications', page([saved]));
+    renderInShell(<HistoryScreen />, { screen: 'history' });
+    await screen.findByRole('list', { name: 'Applications' });
+    await waitFor(() => expect(item('Backend Engineer')).toHaveTextContent('Preparing'));
   });
 });

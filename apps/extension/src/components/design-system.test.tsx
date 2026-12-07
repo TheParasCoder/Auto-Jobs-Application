@@ -14,10 +14,13 @@ import {
   Icon,
   ICON_NAMES,
   initials,
+  Journey,
+  JOURNEY,
   ProgressSteps,
   ScreenTitle,
   StatTile,
   StatTileGrid,
+  Switch,
   TabPanel,
   Tabs,
 } from '.';
@@ -260,5 +263,51 @@ describe('AvatarMenu', () => {
     expect(screen.getByRole('menu')).toBeInTheDocument();
     await userEvent.click(screen.getByText('Outside'));
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+});
+
+describe('Journey', () => {
+  it('shows the eight steps with "You are here" on the current one, in words', () => {
+    render(<Journey current="find_jobs" />);
+    const journey = screen.getByRole('region', { name: 'Your journey' });
+    expect(journey).toHaveTextContent('Step 5 of 8');
+    const steps = within(journey).getAllByRole('listitem');
+    expect(steps).toHaveLength(JOURNEY.length);
+    expect(steps[3]).toHaveTextContent('Job wishes (done)');
+    expect(steps[4]).toHaveAttribute('aria-current', 'step');
+    expect(steps[4]).toHaveTextContent('Find jobsYou are here');
+    expect(steps[5]).not.toHaveTextContent('(done)');
+  });
+
+  it('starts at Sign in', () => {
+    render(<Journey current="signin" />);
+    expect(screen.getByRole('region', { name: 'Your journey' })).toHaveTextContent('Step 1 of 8');
+  });
+});
+
+describe('Switch', () => {
+  function Harness({ busy = false }: { busy?: boolean }): ReactNode {
+    const [on, setOn] = useState(false);
+    return (
+      <Switch label="Auto apply" hint="Off by default." checked={on} onCheckedChange={setOn} busy={busy} />
+    );
+  }
+
+  it('is a labelled switch that says On or Off and works with the keyboard', async () => {
+    render(<Harness />);
+    const toggle = screen.getByRole('switch', { name: 'Auto apply' });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(toggle).toHaveAccessibleDescription('Off by default.');
+    expect(toggle).toHaveTextContent('Off');
+    toggle.focus();
+    await userEvent.keyboard(' ');
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(toggle).toHaveTextContent('On');
+  });
+
+  it('ignores clicks while a change is being saved', async () => {
+    render(<Harness busy />);
+    await userEvent.click(screen.getByRole('switch', { name: 'Auto apply' }));
+    expect(screen.getByRole('switch', { name: 'Auto apply' })).toHaveAttribute('aria-checked', 'false');
   });
 });

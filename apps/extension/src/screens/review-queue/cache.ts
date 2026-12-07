@@ -15,6 +15,8 @@ export function refreshApplicationViews(applicationId?: string): void {
   invalidateQueries(queryKey('applicationList'));
   invalidateQueries(queryKey('countersGet'));
   invalidateQueries(queryKey('autoRunCurrent'));
+  invalidateQueries(queryKey('homeSummary'));
+  invalidateQueries(queryKey('guidedQueue'));
   if (applicationId !== undefined) {
     invalidateQueries(applicationKey(applicationId));
     invalidateQueries(queryKey('applicationEvents'));
@@ -26,4 +28,6 @@ export function storeApplicationDetail(detail: ApplicationDetail): void {
   setQueryData(applicationKey(detail.id), detail);
   invalidateQueries(queryKey('applicationList'));
   invalidateQueries(queryKey('countersGet'));
+  invalidateQueries(queryKey('homeSummary'));
+  invalidateQueries(queryKey('guidedQueue'));
 }

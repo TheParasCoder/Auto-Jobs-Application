@@ -1,10 +1,12 @@
 // The Auto Apply consent screen. It shows exactly what the server's preview says a run would do
 // (jobs, employers, rules, CV, answer policy, limits, expiry) and starts a run only after the
 // candidate ticked the acknowledgement and pressed Start. Limits can be lowered, never raised.
+// With `purpose="switch"` the same screen gives the standing permission behind the Auto apply
+// switch (no job list: the switch covers the jobs prepared while it is on).
 // The acknowledgement covers what is on screen, so the preview is never taken from an earlier visit,
 // and when a reload changes anything the form (selection, limits, tick) starts over.
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import type { AutoRun, AutoRunPreview, RankingSignal, RouteFilter } from '@jaa/contracts';
+import type { AutoApplyState, AutoRun, AutoRunPreview, RankingSignal, RouteFilter } from '@jaa/contracts';
 import {
   Banner,
   BigButton,
@@ -23,7 +25,7 @@ import { api, newIdempotencyKey } from '../../lib/api-client';
 import { formatDateTime, formatNumber } from '../../lib/format';
 import { announce } from '../../state/announce';
 import { queryKey, useApiMutation, useApiQuery } from '../../state/api';
-import { removeQueries, setQueryData, useQuery } from '../../state/query';
+import { invalidateQueries, removeQueries, setQueryData, useQuery } from '../../state/query';
 import { useShell } from '../../state/shell';
 import { refreshApplicationViews } from './cache';
 import { codeText, compensationText, jobPlace } from './labels';
@@ -41,6 +43,11 @@ const ROUTE_FILTER_TEXT: Readonly<Record<RouteFilter, string>> = {
 export const NOT_AVAILABLE_TEXT =
   'Automatic sending is only for employers that allow it. Use Apply to all ready instead.';
 export const KILL_SWITCH_TEXT = 'Automatic sending is switched off for now. Use Apply to all ready instead.';
+/** The switch can be turned on where nothing is sent: jobs are then prepared and wait for the candidate. */
+export const SWITCH_NOT_SENDING_TEXT =
+  'Sending is not available here yet. Jobs get ready and wait for you to press Submit.';
+
+export type ReviewPurpose = 'run' | 'switch';
 
 const SIGNAL_LABEL: Readonly<Record<RankingSignal, string>> = {
   skills: 'Skills',
@@ -117,14 +124,17 @@ interface Problems {
 }
 
 function ReviewForm({
+  purpose,
   preview,
   online,
   refreshing,
   stale,
   submissionsOff,
   onStarted,
+  onSwitched,
   onCancel,
 }: {
+  purpose: ReviewPurpose;
   preview: AutoRunPreview;
   online: boolean;
   /** A newer preview is being loaded: what is shown may be about to change. */
@@ -132,16 +142,21 @@ function ReviewForm({
   /** The latest reload failed: what is shown is not known to be current. */
   stale: boolean;
   submissionsOff: string | null;
-  onStarted: (run: AutoRun) => void;
+  onStarted?: ((run: AutoRun) => void) | undefined;
+  onSwitched?: ((state: AutoApplyState) => void) | undefined;
   onCancel: () => void;
 }): ReactNode {
   const ackId = useId();
+  const forSwitch = purpose === 'switch';
   const [excluded, setExcluded] = useState<readonly string[]>([]);
   const [perRun, setPerRun] = useState(String(preview.caps.perRun));
   const [perDay, setPerDay] = useState(String(preview.caps.perDay));
   const [acknowledged, setAcknowledged] = useState(false);
   const [problems, setProblems] = useState<Problems>({});
   const start = useApiMutation('autoRunStart');
+  const turnOn = useApiMutation('autoApplySwitch');
+  const saving = start.isPending || turnOn.isPending;
+  const saveError = forSwitch ? turnOn.error : start.error;
   // The same request keeps its Idempotency-Key (a retry is the same operation); a changed one gets a new key.
   const keyFor = useRef<{ body: string; key: string } | null>(null);
 
@@ -150,17 +165,35 @@ function ReviewForm({
 
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    if (!online || start.isPending || refreshing || stale || submissionsOff !== null) return;
+    if (!online || saving || refreshing || stale || (!forSwitch && submissionsOff !== null)) return;
     const run = parseCap(perRun, preview.caps.perRun);
     const day = parseCap(perDay, preview.caps.perDay);
     const next: Problems = {};
     if (!run.ok) next.perRun = run.message;
     if (!day.ok) next.perDay = day.message;
-    if (selected.length === 0) next.jobs = 'Choose at least one job.';
+    const noJobs = !forSwitch && selected.length === 0;
+    if (noJobs) next.jobs = 'Choose at least one job.';
     if (!acknowledged) next.ack = 'Tick the box first. Nothing is sent without it.';
     setProblems(next);
-    if (!run.ok || !day.ok || selected.length === 0 || !acknowledged || cv === null) {
-      if (!acknowledged && run.ok && day.ok && selected.length > 0) document.getElementById(ackId)?.focus();
+    if (!run.ok || !day.ok || noJobs || !acknowledged || cv === null) {
+      if (!acknowledged && run.ok && day.ok && !noJobs) document.getElementById(ackId)?.focus();
+      return;
+    }
+    if (forSwitch) {
+      const consent = {
+        cvAssetId: cv.resumeId,
+        perRunCap: run.value,
+        perDayCap: day.value,
+        expiresAt: preview.defaultExpiresAt,
+        consent: { textVersion: preview.consent.textVersion, acknowledged: true as const },
+      };
+      void turnOn.run({ body: { enabled: true, consent } }).then((result) => {
+        if (!result.ok) return;
+        setQueryData(queryKey('autoApplyGet', {}), result.data);
+        invalidateQueries(queryKey('homeSummary'));
+        announce('Auto apply is on.');
+        onSwitched?.(result.data);
+      });
       return;
     }
     const body = {
@@ -178,7 +211,7 @@ function ReviewForm({
       setQueryData(queryKey('autoRunCurrent', {}), { run: result.data });
       refreshApplicationViews();
       announce(`Automatic sending started with ${result.data.items.length} applications.`);
-      onStarted(result.data);
+      onStarted?.(result.data);
     });
   };
 
@@ -189,7 +222,7 @@ function ReviewForm({
         ? 'We could not refresh these details. Load them again before you start.'
         : null;
 
-  if (preview.eligible.length === 0) {
+  if (!forSwitch && preview.eligible.length === 0) {
     return (
       <div className="jaa-stack">
         <NotAvailableCard
@@ -206,38 +239,49 @@ function ReviewForm({
 
   return (
     <form className="jaa-stack" noValidate onSubmit={submit}>
-      <Part title={`Jobs to send (${selected.length} of ${preview.eligible.length})`}>
-        <ul className="jaa-rq-plain-list jaa-rq-plain-list--spaced">
-          {preview.eligible.map((item) => (
-            <li key={item.applicationId}>
-              <Checkbox
-                label={`${item.job.title} at ${item.employer}`}
-                checked={!excluded.includes(item.applicationId)}
-                disabled={!online || start.isPending}
-                onCheckedChange={(checked) => {
-                  setExcluded((current) =>
-                    checked
-                      ? current.filter((id) => id !== item.applicationId)
-                      : [...current, item.applicationId],
-                  );
-                  setProblems((current) => ({ ...current, jobs: undefined }));
-                }}
-                hint={[jobPlace(item.job), compensationText(item.job.compensation)]
-                  .filter((part) => part !== null)
-                  .join(' · ')}
-              />
-            </li>
-          ))}
-        </ul>
-        {problems.jobs === undefined ? null : (
-          <p className="jaa-field-error" role="alert">
-            <span aria-hidden="true">! </span>
-            {problems.jobs}
-          </p>
-        )}
-      </Part>
+      {forSwitch ? (
+        <Part title="What Auto apply does">
+          <ul className="jaa-rq-plain-list">
+            <li>After each search, we get your best new matches ready.</li>
+            <li>Employers that allow it get your application sent for you.</li>
+            <li>The others wait for you to press Submit on their site.</li>
+          </ul>
+        </Part>
+      ) : null}
+      {forSwitch ? null : (
+        <Part title={`Jobs to send (${selected.length} of ${preview.eligible.length})`}>
+          <ul className="jaa-rq-plain-list jaa-rq-plain-list--spaced">
+            {preview.eligible.map((item) => (
+              <li key={item.applicationId}>
+                <Checkbox
+                  label={`${item.job.title} at ${item.employer}`}
+                  checked={!excluded.includes(item.applicationId)}
+                  disabled={!online || saving}
+                  onCheckedChange={(checked) => {
+                    setExcluded((current) =>
+                      checked
+                        ? current.filter((id) => id !== item.applicationId)
+                        : [...current, item.applicationId],
+                    );
+                    setProblems((current) => ({ ...current, jobs: undefined }));
+                  }}
+                  hint={[jobPlace(item.job), compensationText(item.job.compensation)]
+                    .filter((part) => part !== null)
+                    .join(' · ')}
+                />
+              </li>
+            ))}
+          </ul>
+          {problems.jobs === undefined ? null : (
+            <p className="jaa-field-error" role="alert">
+              <span aria-hidden="true">! </span>
+              {problems.jobs}
+            </p>
+          )}
+        </Part>
+      )}
 
-      <NotIncluded preview={preview} />
+      {forSwitch ? null : <NotIncluded preview={preview} />}
 
       <Part title="Your CV">
         {cv === null ? (
@@ -320,7 +364,7 @@ function ReviewForm({
             }}
             inputMode="numeric"
             required
-            disabled={!online || start.isPending}
+            disabled={!online || saving}
             hint={`You can lower this. Highest: ${formatNumber(preview.caps.perRun)}.`}
             suffix="applications"
             {...(problems.perRun === undefined ? {} : { error: problems.perRun })}
@@ -334,7 +378,7 @@ function ReviewForm({
             }}
             inputMode="numeric"
             required
-            disabled={!online || start.isPending}
+            disabled={!online || saving}
             hint={`You can lower this. Highest: ${formatNumber(preview.caps.perDay)}. Left today: ${formatNumber(preview.caps.remainingToday)}.`}
             suffix="applications"
             {...(problems.perDay === undefined ? {} : { error: problems.perDay })}
@@ -364,10 +408,14 @@ function ReviewForm({
         <p className="jaa-hint">Text version: {preview.consent.textVersion}</p>
         <Checkbox
           id={ackId}
-          label="I have read this and I allow these applications to be sent for me within the limits above"
+          label={
+            forSwitch
+              ? 'I have read this and I allow Auto apply to send applications for me within the limits above'
+              : 'I have read this and I allow these applications to be sent for me within the limits above'
+          }
           checked={acknowledged}
           required
-          disabled={!online || start.isPending}
+          disabled={!online || saving}
           onCheckedChange={(checked) => {
             setAcknowledged(checked);
             setProblems((current) => ({ ...current, ack: undefined }));
@@ -381,15 +429,21 @@ function ReviewForm({
         )}
       </Part>
 
-      {submissionsOff === null ? null : <NotAvailableCard text={submissionsOff} />}
+      {submissionsOff === null ? null : forSwitch ? (
+        <Card tone="info" icon="info" title="Nothing is sent from here yet" level={3}>
+          <p>{SWITCH_NOT_SENDING_TEXT}</p>
+        </Card>
+      ) : (
+        <NotAvailableCard text={submissionsOff} />
+      )}
       {blocked === null ? null : (
         <Banner tone="warning" title="Sending cannot start now">
           {blocked}
         </Banner>
       )}
-      {start.error === undefined ? null : (
-        <Banner tone="danger" title="Sending did not start">
-          {errorMessage(start.error)}
+      {saveError === undefined ? null : (
+        <Banner tone="danger" title={forSwitch ? 'Auto apply was not turned on' : 'Sending did not start'}>
+          {errorMessage(saveError)}
         </Banner>
       )}
       {refreshing ? (
@@ -399,13 +453,13 @@ function ReviewForm({
       ) : null}
       <BigButton
         type="submit"
-        icon="send"
-        busy={start.isPending}
-        disabled={!online || refreshing || blocked !== null || submissionsOff !== null}
+        icon={forSwitch ? 'check-circle' : 'send'}
+        busy={saving}
+        disabled={!online || refreshing || blocked !== null || (!forSwitch && submissionsOff !== null)}
       >
-        Start sending
+        {forSwitch ? 'Turn on Auto apply' : 'Start sending'}
       </BigButton>
-      <Button variant="ghost" block onClick={onCancel} disabled={start.isPending}>
+      <Button variant="ghost" block onClick={onCancel} disabled={saving}>
         Cancel
       </Button>
     </form>
@@ -438,17 +492,26 @@ function NotIncluded({ preview }: { preview: AutoRunPreview }): ReactNode {
 }
 
 export interface AutoApplyReviewProps {
-  onStarted: (run: AutoRun) => void;
+  /** run (default): start sending the ready jobs now. switch: the permission behind the Auto apply switch. */
+  purpose?: ReviewPurpose;
+  onStarted?: (run: AutoRun) => void;
+  onSwitched?: (state: AutoApplyState) => void;
   onCancel: () => void;
+  /** Text of the back button. Default "Back to my list". */
+  backLabel?: string;
   /** Shown when the candidate arrives here because an earlier run's consent expired. */
   afterExpiry?: boolean;
 }
 
 export function AutoApplyReview({
+  purpose = 'run',
   onStarted,
+  onSwitched,
   onCancel,
+  backLabel = 'Back to my list',
   afterExpiry = false,
 }: AutoApplyReviewProps): ReactNode {
+  const forSwitch = purpose === 'switch';
   const { online, me } = useShell();
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -485,18 +548,20 @@ export function AutoApplyReview({
     <div className="jaa-stack jaa-rq-screen">
       <div className="jaa-row">
         <Button variant="ghost" size="sm" icon="arrow-left" onClick={onCancel}>
-          Back to my list
+          {backLabel}
         </Button>
       </div>
       <div className="jaa-screen-title">
         <span className="jaa-screen-title__icon">
-          <Icon name="send" size={22} />
+          <Icon name={forSwitch ? 'shield' : 'send'} size={22} />
         </span>
         <div className="jaa-screen-title__text">
           <h2 className="jaa-rq-title" tabIndex={-1} ref={headingRef}>
-            Check before sending
+            {forSwitch ? 'Turn on Auto apply' : 'Check before sending'}
           </h2>
-          <p className="jaa-screen-title__sub">Nothing is sent until you press Start.</p>
+          <p className="jaa-screen-title__sub">
+            {forSwitch ? 'Nothing is sent until you agree.' : 'Nothing is sent until you press Start.'}
+          </p>
         </div>
       </div>
       {afterExpiry ? (
@@ -505,7 +570,7 @@ export function AutoApplyReview({
         </Banner>
       ) : null}
       {preview.data !== undefined ? (
-        preview.data.eligible.length === 0 && preview.data.notEligible.length === 0 ? (
+        !forSwitch && preview.data.eligible.length === 0 && preview.data.notEligible.length === 0 ? (
           <EmptyState
             icon="send"
             title="Nothing to send"
@@ -535,6 +600,8 @@ export function AutoApplyReview({
             {/* A new key is a new form: the selection, the limits and the tick never outlive a change. */}
             <ReviewForm
               key={seen.changes}
+              purpose={purpose}
+              onSwitched={onSwitched}
               preview={preview.data}
               online={online}
               refreshing={preview.isFetching}

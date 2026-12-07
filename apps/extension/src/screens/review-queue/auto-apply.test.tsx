@@ -449,13 +449,14 @@ describe('Auto Apply run view', () => {
     const items = screen.getByRole('region', { name: 'Jobs in this round' });
     expect(within(items).getByText('Sending now')).toBeInTheDocument();
     expect(within(items).getByText('Waiting')).toBeInTheDocument();
-    expect(within(items).getByText('Waiting to send')).toBeInTheDocument();
+    expect(within(items).getAllByText('Sending').length).toBeGreaterThan(0);
     expect(document.querySelector('.jaa-rq-run-head .jaa-badge')).toHaveTextContent('Sending');
 
     const activity = screen.getByRole('region', { name: 'Activity' });
     expect(await within(activity).findByText('Sending started')).toBeInTheDocument();
     expect(within(activity).getByText('Sending to the employer')).toBeInTheDocument();
-    expect(within(activity).getByText('Waiting to send → Sending')).toBeInTheDocument();
+    // queued -> submitting are both "Sending": no "Sending → Sending" line.
+    expect(within(activity).queryByText('Sending → Sending')).toBeNull();
     const first = backend.calls('GET', `${RUN}/events`);
     expect(first[0]!.url.searchParams.get('after')).toBe('0');
 

@@ -16,6 +16,27 @@ let api: FakeApi;
 let me: Me;
 let policy: { killSwitch: { global: boolean; providers: string[] } } | null;
 let counters: object | null;
+let home: object | null;
+
+const homeSummary = (overrides: object = {}): object => ({
+  journeyStep: 'find_jobs',
+  nextAction: { kind: 'start_search', count: 0, applicationId: null, searchRunId: null },
+  counters: {
+    search: null,
+    applications: { ready: 0, needsReview: 0, inProgress: 0, confirmedSubmitted: 0, manuallyReported: 0 },
+  },
+  outcomes: { heard_back: 0, interview: 0, offer: 0, rejected: 0, no_reply: 0, withdrew: 0 },
+  followUps: { items: [], total: 0 },
+  autoApply: {
+    enabled: false,
+    enabledAt: null,
+    consentReceiptId: null,
+    consent: null,
+    run: null,
+    submissionsEnabled: true,
+  },
+  ...overrides,
+});
 
 const onboarding = (overrides: Partial<Me['onboarding']> = {}): Me['onboarding'] => ({
   hasParsedCv: true,
@@ -36,12 +57,14 @@ beforeEach(() => {
   };
   policy = null;
   counters = null;
+  home = homeSummary();
   api = installFakeApi((request) => {
     if (request.url.pathname === '/v1/me') return json(200, me);
     if (request.url.pathname === '/v1/policy' && policy !== null) {
       return json(200, { env: 'test', submissionsEnabled: true, providers: [], ...policy });
     }
     if (request.url.pathname === '/v1/counters' && counters !== null) return json(200, counters);
+    if (request.url.pathname === '/v1/home' && home !== null) return json(200, home);
     if (request.url.pathname === '/v1/auth/providers') {
       return json(200, { providers: [{ id: 'google', displayName: 'Google' }] });
     }
@@ -189,19 +212,20 @@ describe('App shell: setup wizard instead of locked tabs', () => {
 
   it('shows the setup progress on Home while setup is unfinished', async () => {
     me.onboarding = onboarding({ hasApprovedProfile: false, questionnaireComplete: false, complete: false });
+    // Even when the Home answer cannot be loaded, the setup step is known from `me`.
+    home = null;
     await writeSession(tokens('g1'));
     render(<App />);
     await selectedTab();
 
     await openTab('Home');
-    const home = screen.getByRole('tabpanel', { name: 'Home' });
-    expect(within(home).getByRole('heading', { name: 'Finish your setup' })).toBeInTheDocument();
-    expect(within(home).getByRole('progressbar', { name: 'Setup progress' })).toHaveAttribute(
-      'aria-valuenow',
-      '1',
-    );
-    expect(within(home).queryByRole('button', { name: 'Find jobs' })).toBeNull();
-    await userEvent.click(within(home).getByRole('button', { name: 'Continue setup' }));
+    const panel = screen.getByRole('tabpanel', { name: 'Home' });
+    // "You are here" comes from `me` at once: the details still need checking.
+    const journey = within(panel).getByRole('region', { name: 'Your journey' });
+    expect(journey).toHaveTextContent('Step 3 of 8');
+    expect(within(journey).getByText('You are here').closest('li')).toHaveTextContent('Check details');
+    expect(within(panel).queryByRole('button', { name: 'Find jobs' })).toBeNull();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Check details' }));
     expect(await selectedTab()).toBe('Profile');
   });
 });
@@ -221,7 +245,7 @@ describe('App shell: signed in', () => {
         .map((tab) => tab.textContent),
     ).toEqual(['Home', 'Profile', 'Jobs', 'Applied']);
     expect(screen.getByRole('heading', { name: /Hi Asha/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Find jobs' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Find jobs' })).toBeInTheDocument();
     expect(screen.getByTestId('live-region')).toHaveAttribute('aria-live', 'polite');
   });
 
@@ -238,24 +262,29 @@ describe('App shell: signed in', () => {
     expect(await selectedTab()).toBe('Applied');
   });
 
-  it('shows the counters as colourful tiles on Home with the next step', async () => {
-    counters = {
-      search: null,
-      applications: { ready: 2, needsReview: 1, inProgress: 0, confirmedSubmitted: 4, manuallyReported: 3 },
-    };
+  it('shows where the user is on Home, with one big button that opens the guided mode', async () => {
+    home = homeSummary({
+      journeyStep: 'apply',
+      nextAction: { kind: 'submit_guided', count: 2, applicationId: null, searchRunId: null },
+      counters: {
+        search: null,
+        applications: { ready: 2, needsReview: 0, inProgress: 0, confirmedSubmitted: 4, manuallyReported: 3 },
+      },
+      outcomes: { heard_back: 0, interview: 3, offer: 0, rejected: 1, no_reply: 0, withdrew: 0 },
+    });
     await writeSession(tokens('g1'));
     render(<App />);
 
-    const tiles = await screen.findByRole('group', { name: 'Job counts' });
-    await waitFor(() => expect(tiles).toHaveTextContent('2 Ready to apply'));
-    expect(tiles).toHaveTextContent('1 Waiting for you');
-    expect(tiles).toHaveTextContent('7 Applied');
-    expect(tiles).toHaveTextContent('0 New matches');
-    expect(screen.getByRole('heading', { name: '1 application needs you' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '2 jobs are ready for you' })).toBeInTheDocument();
+    const results = screen.getByRole('region', { name: 'Your results' });
+    expect(results).toHaveTextContent('7 applied');
+    expect(results).toHaveTextContent('3 interviews');
+    expect(results).toHaveTextContent('1 rejected');
 
-    await userEvent.click(within(tiles).getByRole('button', { name: /Applied/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Start applying' }));
     expect(await selectedTab()).toBe('Applied');
-    expect(screen.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
+    // The guided mode opens at once (it asks for the guided queue).
+    await waitFor(() => expect(api.to('/v1/applications/guided').length).toBeGreaterThan(0));
   });
 
   it('says so in every screen while the operator has switched automatic sending off', async () => {

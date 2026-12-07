@@ -1,0 +1,64 @@
+.jaa-outcome {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jaa-space-2);
+}
+
+.jaa-outcome__question {
+  font-size: var(--jaa-text-sm);
+  font-weight: 800;
+}
+
+.jaa-outcome__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jaa-space-2);
+}
+
+.jaa-outcome__chip {
+  min-height: var(--jaa-target);
+  padding-inline: var(--jaa-space-3);
+}
+
+/* Colour follows the meaning (good news, bad news, nothing yet) and the words always say it too. */
+button.jaa-outcome__chip--interview[aria-pressed='true'],
+button.jaa-outcome__chip--offer[aria-pressed='true'],
+button.jaa-outcome__chip--heard_back[aria-pressed='true'] {
+  border-color: var(--jaa-success-border);
+  background: var(--jaa-success-bg);
+  color: var(--jaa-success-text);
+}
+
+button.jaa-outcome__chip--rejected[aria-pressed='true'],
+button.jaa-outcome__chip--withdrew[aria-pressed='true'],
+button.jaa-outcome__chip--no_reply[aria-pressed='true'] {
+  border-color: var(--jaa-border-strong);
+  background: var(--jaa-neutral-bg);
+  color: var(--jaa-neutral-text);
+}
+
+.jaa-outcome__chip:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.jaa-outcome__chip[aria-busy='true'] {
+  opacity: 1;
+  border-style: dashed;
+}
+
+.jaa-outcome__note {
+  padding: var(--jaa-space-2) var(--jaa-space-3);
+  border-left: 3px solid var(--jaa-primary);
+  border-radius: var(--jaa-radius-sm);
+  background: var(--jaa-surface);
+  font-size: var(--jaa-text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* "What happened" next to the status: the candidate's own report, never mistaken for a status. */
+.jaa-outcome-tag {
+  background: var(--jaa-primary-soft);
+  color: var(--jaa-primary-soft-text);
+}

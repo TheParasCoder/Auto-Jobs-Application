@@ -1,10 +1,21 @@
-// "Apply to all ready": walks through the ready applications one at a time. For each job: open its
+// Guided mode ("Apply to all ready"): walks through the ready applications one at a time, in the
+// server's guided order (`guidedQueue`: usable link first, best match first). For each job: open its
 // page in a new tab (from the click), copy the answers, then "Done, next job" (the candidate's own
-// report that they sent it) or "Skip for now" (nothing changes). The list of jobs is the one that was
-// on screen when the walk started, so finished jobs leaving the list do not shift the order.
+// report that they sent it) or "Skip for now" (nothing changes). The list is taken once when the walk
+// starts, so finished jobs leaving the queue do not shift the order.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { ApplicationDetail } from '@jaa/contracts';
-import { Banner, BigButton, Button, Card, ErrorState, errorMessage, Icon, Skeleton } from '../../components';
+import {
+  Banner,
+  BigButton,
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  errorMessage,
+  Icon,
+  Skeleton,
+} from '../../components';
 import { newIdempotencyKey } from '../../lib/api-client';
 import { formatNumber } from '../../lib/format';
 import { announce } from '../../state/announce';
@@ -61,7 +72,7 @@ function OneJob({
       .then((result) => {
         if (!result.ok) return;
         refreshApplicationViews(detail.id);
-        announce(`${title}: marked as sent by you.`);
+        announce(`${title}: marked as applied by you.`);
         onDone();
       });
   };
@@ -189,7 +200,7 @@ function OneJob({
                 {DONE_NEXT_LABEL}
               </Button>
             )}
-            <p className="jaa-hint">Press Done only after you sent it. We mark it “Sent by you”.</p>
+            <p className="jaa-hint">Press Done only after you sent it. We mark it “Applied by you”.</p>
           </>
         ) : null}
         <Button variant="ghost" block disabled={report.isPending} onClick={onSkip}>
@@ -234,12 +245,76 @@ function Step({
 }
 
 export interface ApplyAllReadyProps {
-  /** The ready applications, in the order they were shown. */
-  applicationIds: readonly string[];
+  /** The applications to walk through; default: the guided queue of the server. */
+  applicationIds?: readonly string[];
   onExit: () => void;
 }
 
+/** The guided queue, taken once: the walk keeps its order while jobs leave the queue. */
+function GuidedWalk({ onExit }: { onExit: () => void }): ReactNode {
+  const { online, navigate } = useShell();
+  const queue = useApiQuery('guidedQueue');
+  const [ids, setIds] = useState<readonly string[] | null>(null);
+  if (ids === null && queue.data !== undefined) {
+    setIds(queue.data.items.map((item) => item.application.id));
+  }
+  if (ids !== null) {
+    if (ids.length === 0) {
+      return (
+        <div className="jaa-stack jaa-rq-screen">
+          <div className="jaa-row">
+            <Button variant="ghost" size="sm" icon="arrow-left" onClick={onExit}>
+              Back to my list
+            </Button>
+          </div>
+          <EmptyState
+            icon="check-circle"
+            title="Nothing is waiting for you"
+            description="No job needs you to press Submit right now. Find new jobs."
+            action={
+              <Button variant="primary" icon="search" onClick={() => navigate('find-jobs')}>
+                Find jobs
+              </Button>
+            }
+          />
+        </div>
+      );
+    }
+    return <ApplyAllReady applicationIds={ids} onExit={onExit} />;
+  }
+  return (
+    <div className="jaa-stack jaa-rq-screen">
+      <div className="jaa-row">
+        <Button variant="ghost" size="sm" icon="arrow-left" onClick={onExit}>
+          Back to my list
+        </Button>
+      </div>
+      {queue.status === 'error' ? (
+        <ErrorState
+          error={queue.error}
+          title="We could not load your ready jobs"
+          onRetry={queue.refetch}
+          retryDisabled={!online}
+        />
+      ) : (
+        <Skeleton lines={6} label="Loading your ready jobs" />
+      )}
+    </div>
+  );
+}
+
 export function ApplyAllReady({ applicationIds, onExit }: ApplyAllReadyProps): ReactNode {
+  if (applicationIds === undefined) return <GuidedWalk onExit={onExit} />;
+  return <Walk applicationIds={applicationIds} onExit={onExit} />;
+}
+
+function Walk({
+  applicationIds,
+  onExit,
+}: {
+  applicationIds: readonly string[];
+  onExit: () => void;
+}): ReactNode {
   const { online } = useShell();
   const total = applicationIds.length;
   const [position, setPosition] = useState(0);

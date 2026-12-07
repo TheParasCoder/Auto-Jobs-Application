@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installChromeMock, MOCK_REDIRECT_URL, type ChromeMock } from '../../../test/chrome-mock';
@@ -32,6 +32,10 @@ describe('Sign In screen', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Job Application Assistant' })).toBeInTheDocument();
     expect(screen.getByText('Find jobs and prepare applications from your own CV.')).toBeInTheDocument();
     expect(googleButton()).toBeEnabled();
+    // The journey is shown signed out too: the first step is "Sign in".
+    const journey = screen.getByRole('region', { name: 'Your journey' });
+    expect(journey).toHaveTextContent('Step 1 of 8');
+    expect(within(journey).getByText('You are here').closest('li')).toHaveTextContent('Sign in');
     await waitFor(() => expect(api.to('/v1/auth/providers')).toHaveLength(1));
     expect(screen.queryByRole('button', { name: 'Use a demo account' })).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();

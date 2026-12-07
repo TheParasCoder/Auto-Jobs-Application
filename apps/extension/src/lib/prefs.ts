@@ -6,11 +6,18 @@ export interface Prefs {
   /** id of the screen that was open last */
   lastTab: string | null;
   lastSearchRunId: string | null;
+  /** The search the candidate cleared with "Reset" on Jobs: its results stay hidden. */
+  hiddenSearchRunId: string | null;
   dismissedHints: string[];
 }
 
 export const PREFS_KEY = 'jaa.prefs';
-export const DEFAULT_PREFS: Prefs = { lastTab: null, lastSearchRunId: null, dismissedHints: [] };
+export const DEFAULT_PREFS: Prefs = {
+  lastTab: null,
+  lastSearchRunId: null,
+  hiddenSearchRunId: null,
+  dismissedHints: [],
+};
 
 const MAX_HINTS = 100;
 const shortString = (value: unknown): string | null =>
@@ -25,6 +32,7 @@ export function parsePrefs(value: unknown): Prefs {
   return {
     lastTab: shortString(record.lastTab),
     lastSearchRunId: shortString(record.lastSearchRunId),
+    hiddenSearchRunId: shortString(record.hiddenSearchRunId),
     dismissedHints: [...new Set(hints)].slice(0, MAX_HINTS),
   };
 }
