@@ -87,6 +87,11 @@ async function stopPendingWork(db: Db, userId: string, now: Date): Promise<{ run
               sql`select ${applications.id}::text from ${applications} where ${applications.userId} = ${userId}`,
             ),
             owned(
+              'application.prepare',
+              'applicationId',
+              sql`select ${applications.id}::text from ${applications} where ${applications.userId} = ${userId}`,
+            ),
+            owned(
               'application.reconcile',
               'attemptId',
               sql`select ${applicationAttempts.id}::text from ${applicationAttempts} where ${applicationAttempts.userId} = ${userId}`,

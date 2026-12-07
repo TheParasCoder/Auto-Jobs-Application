@@ -14,6 +14,8 @@ export * from './questionnaire';
 export * from './discovery';
 export * from './applications';
 export * from './runs';
+export * from './auto-apply';
+export * from './journey';
 export * from './account';
 export * from './maintenance';
 export * from './ops';

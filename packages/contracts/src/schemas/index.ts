@@ -10,6 +10,7 @@ export * from './resumes';
 export * from './providers';
 export * from './applications';
 export * from './runs';
+export * from './home';
 export * from './auth';
 export * from './policy';
 export * from './account';

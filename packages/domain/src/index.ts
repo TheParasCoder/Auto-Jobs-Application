@@ -14,5 +14,6 @@ export * from './forms';
 export * from './questionnaire';
 export * from './matching';
 export * from './application-state';
+export * from './lifecycle';
 export * from './policy';
 export * from './profile';

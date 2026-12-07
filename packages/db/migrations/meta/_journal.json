@@ -22,6 +22,13 @@
       "when": 1796540978609,
       "tag": "0002_board_etag_mapping_version",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796575031911,
+      "tag": "0003_lifecycle_outcomes_auto_apply",
+      "breakpoints": true
     }
   ]
 }

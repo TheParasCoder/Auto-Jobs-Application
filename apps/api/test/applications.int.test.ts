@@ -1578,11 +1578,24 @@ describe("two candidates never see or change each other's applications", () => {
         send(rohan, 'POST', `/v1/applications/${id}/reconcile`, { resolution: 'confirmed_received' }),
       applicationEvents: () => get(rohan, `/v1/applications/${id}/events`),
       applicationReceipt: () => get(rohan, `/v1/applications/${id}/receipt`),
+      applicationOutcome: () =>
+        send(rohan, 'PUT', `/v1/applications/${id}/outcome`, { outcome: 'interview' }),
     };
     const applicationRoutes = ROUTE_LIST.map((route) => route.id).filter((routeId) =>
       routeId.startsWith('application'),
     );
-    expect([...Object.keys(calls), 'applicationList'].sort()).toEqual([...applicationRoutes].sort());
+    // The list and the batch name no application: they only ever act on the caller's own rows.
+    expect([...Object.keys(calls), 'applicationList', 'applicationsPrepareBatch'].sort()).toEqual(
+      [...applicationRoutes].sort(),
+    );
+    const batch = await send(rohan, 'POST', '/v1/applications/prepare-batch', { jobIds: [privateJob.id] });
+    expect(batch.statusCode, batch.body).toBe(202);
+    expect(batch.json<{ items: unknown[]; queued: number }>()).toEqual({
+      items: [
+        { jobId: privateJob.id, applicationId: null, status: null, preparing: false, error: 'not_found' },
+      ],
+      queued: 0,
+    });
     for (const [routeId, call] of Object.entries(calls)) {
       const response = await call();
       expect(response.statusCode, routeId).toBe(404);

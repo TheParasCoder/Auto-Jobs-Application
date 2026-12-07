@@ -1,5 +1,6 @@
 import {
   APPLICATION_MODES,
+  APPLICATION_OUTCOMES,
   APPLICATION_STATUSES,
   APP_ENVS,
   ATTEMPT_STATUSES,
@@ -11,11 +12,13 @@ import {
   KILL_SWITCH_PROVIDER_PREFIX,
   OPEN_ATTEMPT_STATUSES,
   OPEN_RUN_STATUSES,
+  OUTCOME_STATUSES,
   PROVIDER_IDS,
   RUN_EVENT_TYPES,
   RUN_ITEM_STATES,
   RUN_STATUSES,
 } from '@jaa/contracts/enums';
+import { MAX_OUTCOME_NOTE } from '@jaa/contracts/limits';
 import type {
   ConsentChecklist,
   ConsentScope,
@@ -84,6 +87,14 @@ export const applications = pgTable(
     runId: uuid('run_id'),
     submittedAt: timestamptz('submitted_at'),
     manualReportedAt: timestamptz('manual_reported_at'),
+    /**
+     * What happened after sending, as the candidate reported it. A field of its own: it never changes
+     * `status` and is only ever set on a sent (`submitted`) or applied (`submitted_manual`) application.
+     */
+    outcome: text('outcome', { enum: APPLICATION_OUTCOMES }),
+    outcomeAt: timestamptz('outcome_at'),
+    /** The candidate's own short note. Never written to events or logs. */
+    outcomeNote: text('outcome_note'),
     /** Optimistic lock: every transition updates `WHERE version = $expected`. */
     version: integer('version').notNull().default(1),
     createdAt: createdAt(),
@@ -95,6 +106,16 @@ export const applications = pgTable(
     unique('applications_id_user_id_uq').on(t.id, t.userId),
     check('applications_status_ck', oneOf(t.status, APPLICATION_STATUSES)),
     check('applications_mode_ck', oneOf(t.mode, APPLICATION_MODES)),
+    check('applications_outcome_ck', oneOf(t.outcome, APPLICATION_OUTCOMES)),
+    // An outcome has its time, a note needs an outcome, and only a sent or applied application has one.
+    check(
+      'applications_outcome_shape_ck',
+      sql`(${t.outcome} is null) = (${t.outcomeAt} is null) and (${t.outcomeNote} is null or ${t.outcome} is not null) and (${t.outcome} is null or ${t.status} in (${literalList(OUTCOME_STATUSES)}))`,
+    ),
+    check(
+      'applications_outcome_note_ck',
+      sql`${t.outcomeNote} is null or char_length(${t.outcomeNote}) <= ${sql.raw(String(MAX_OUTCOME_NOTE))}`,
+    ),
     index('applications_user_id_status_idx').on(t.userId, t.status),
     index('applications_canonical_job_id_idx').on(t.canonicalJobId),
     index('applications_run_id_idx').on(t.runId),
@@ -286,6 +307,33 @@ export const autoRunItems = pgTable(
     unique('auto_run_items_run_id_application_id_uq').on(t.runId, t.applicationId),
     check('auto_run_items_state_ck', oneOf(t.state, RUN_ITEM_STATES)),
     index('auto_run_items_application_id_idx').on(t.applicationId),
+  ],
+);
+
+/**
+ * The Auto apply switch, one row per user (none = never touched, off). `consent_receipt_id` names the
+ * standing `auto_apply` consent the switch was turned on with; it is kept when the switch is turned
+ * off, so turning it on again within its validity needs no second consent.
+ */
+export const autoApplySettings = pgTable(
+  'auto_apply_settings',
+  {
+    userId: uuid('user_id')
+      .primaryKey()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    enabled: boolean('enabled').notNull().default(false),
+    consentReceiptId: uuid('consent_receipt_id'),
+    enabledAt: timestamptz('enabled_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    // Only the candidate's OWN consent receipt can stand behind their switch.
+    foreignKey({
+      name: 'auto_apply_settings_consent_receipt_id_user_id_fk',
+      columns: [t.consentReceiptId, t.userId],
+      foreignColumns: [consentReceipts.id, consentReceipts.userId],
+    }).onDelete('cascade'),
   ],
 );
 

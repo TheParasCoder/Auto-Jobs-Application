@@ -14,6 +14,7 @@ import {
   authRefreshTokens,
   authSessions,
   authTransactions,
+  autoApplySettings,
   autoRunItems,
   autoRuns,
   candidateProfiles,
@@ -670,6 +671,9 @@ async function seedEverything(db: Db, subject: string, feedJob: string, board: s
   const consent = await insertConsentReceipt(db, user);
   const run = await insertAutoRun(db, user, consent);
   await db.update(autoRuns).set({ cvAssetId: cv }).where(eq(autoRuns.id, run));
+  await db
+    .insert(autoApplySettings)
+    .values({ userId: user, enabled: true, consentReceiptId: consent, enabledAt: T0 });
 
   const applicationIds: string[] = [];
   for (const [index, job] of [manualJob, feedJob].entries()) {

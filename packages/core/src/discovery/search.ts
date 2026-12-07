@@ -159,14 +159,16 @@ export async function startSearch(
     }
   }
   const suggested = effectiveTitles(preferences, await loadApprovedProfileData(ctx.db, userId));
-  const titles = (body.titles ?? suggested.titles)
+  // Omitted (or nothing usable, e.g. a reset form sending `[]`): the saved wishes and the CV decide.
+  const explicitTitles = (body.titles ?? []).map((title) => title.trim()).filter((title) => title !== '');
+  const titles = (explicitTitles.length > 0 ? explicitTitles : suggested.titles)
     .map((title) => title.trim())
     .filter((title) => title !== '');
   const params: SearchParams = {
     routeFilter: body.routeFilter ?? preferences.routeFilter,
     boardIds: boardIds === 'all' ? 'all' : [...new Set(boardIds)],
     titles: titles.slice(0, MAX_TARGET_TITLES),
-    titlesSource: body.titles === undefined ? suggested.source : 'explicit',
+    titlesSource: explicitTitles.length > 0 ? 'explicit' : suggested.source,
     locations: body.locations ?? preferences.locations,
     preferences,
   };

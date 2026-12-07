@@ -11,6 +11,7 @@ import {
 } from './applications';
 import { IsoDateTimeSchema, UuidSchema } from './common';
 import { UserSchema } from './auth';
+import { AutoApplySettingSchema } from './home';
 import { PreferencesDocumentSchema } from './preferences';
 import { ProfileRevisionSchema } from './profile';
 import { ConsentReceiptSchema } from './providers';
@@ -59,6 +60,8 @@ export const AccountExportSchema = z.object({
   events: rows(ApplicationEventSchema),
   autoRuns: rows(AutoRunSchema),
   consents: rows(ConsentReceiptSchema),
+  /** The Auto apply switch; null when it was never touched. */
+  autoApply: AutoApplySettingSchema.nullable(),
   receipts: rows(ReceiptSchema),
   sessions: rows(ExportedSessionSchema),
 });

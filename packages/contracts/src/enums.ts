@@ -388,6 +388,59 @@ export const BUCKET_STATUSES: Readonly<Record<CounterBucket, readonly Applicatio
   manually_reported: ['submitted_manual'],
 };
 
+/**
+ * What happened after an application was sent or applied: the candidate's own report, one tap. It is
+ * a separate field and never changes the submission status.
+ */
+export const APPLICATION_OUTCOMES = [
+  'heard_back',
+  'interview',
+  'offer',
+  'rejected',
+  'no_reply',
+  'withdrew',
+] as const;
+export type ApplicationOutcome = (typeof APPLICATION_OUTCOMES)[number];
+
+/** The statuses in which an outcome can be recorded: sent (receipt on record) or applied by the candidate. */
+export const OUTCOME_STATUSES = [
+  'submitted',
+  'submitted_manual',
+] as const satisfies readonly ApplicationStatus[];
+
+/** Days after sending (or applying) without an outcome before an application appears under "Follow up?". */
+export const FOLLOW_UP_AFTER_DAYS = 14;
+
+/** The guided journey the Home screen shows, in order. `signin` is only ever shown signed out. */
+export const JOURNEY_STEPS = [
+  'signin',
+  'upload_cv',
+  'check_details',
+  'job_wishes',
+  'find_jobs',
+  'apply',
+  'track',
+  'outcome',
+] as const;
+export type JourneyStep = (typeof JOURNEY_STEPS)[number];
+
+/** The one big button on Home. See `homeSummary`. */
+export const NEXT_ACTION_KINDS = [
+  'upload_cv',
+  'check_details',
+  'set_job_wishes',
+  'resolve_unknown',
+  'answer_questions',
+  'submit_guided',
+  'record_outcome',
+  'renew_auto_apply',
+  'wait_for_search',
+  'wait_for_drafts',
+  'review_matches',
+  'start_search',
+] as const;
+export type NextActionKind = (typeof NEXT_ACTION_KINDS)[number];
+
 /** Typed event names of the application / run event feeds (`application_events.type`). */
 export const APPLICATION_EVENT_TYPES = [
   'status_changed',
@@ -410,6 +463,7 @@ export const APPLICATION_EVENT_TYPES = [
   'receipt_stored',
   'run_item_queued',
   'run_item_cancelled',
+  'outcome_recorded',
 ] as const;
 export type ApplicationEventType = (typeof APPLICATION_EVENT_TYPES)[number];
 
@@ -451,6 +505,7 @@ export const EVENT_TYPES = [
   'receipt_stored',
   'run_item_queued',
   'run_item_cancelled',
+  'outcome_recorded',
   'run_started',
   'run_paused',
   'run_resumed',
@@ -461,7 +516,11 @@ export const EVENT_TYPES = [
   'run_cap_reached',
 ] as const satisfies readonly EventType[];
 
-export const CONSENT_KINDS = ['auto_run', 'profile_write', 'ai_processing'] as const;
+/**
+ * `auto_run`: one run with its exact applications. `auto_apply`: the standing agreement behind the
+ * Auto apply switch; every run started under it still gets its own `auto_run` receipt.
+ */
+export const CONSENT_KINDS = ['auto_run', 'profile_write', 'ai_processing', 'auto_apply'] as const;
 export type ConsentKind = (typeof CONSENT_KINDS)[number];
 
 // --- Providers (10-domain section 9) -------------------------------------------------------
@@ -517,6 +576,7 @@ export const JOB_KINDS = [
   'application.reconcile',
   'storage.purge',
   'maintenance.sweep',
+  'application.prepare',
 ] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 

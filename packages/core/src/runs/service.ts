@@ -69,7 +69,7 @@ import { AUTO_RUN_CONSENT, AUTO_RUN_SETTINGS } from './settings';
 
 // --- Eligibility of one application for a run -------------------------------------------------
 
-interface Assessment {
+export interface Assessment {
   loaded: ApplicationForRun;
   job: JobSummary;
   eligible: boolean;
@@ -92,7 +92,7 @@ const RUN_BLOCKER_TEXT = {
  * Auto-submit eligibility of one application by the effective policy (10-domain section 9), plus
  * the run's own rule: the draft must carry the CV the candidate consents to send.
  */
-async function assess(
+export async function assess(
   ctx: AppContext,
   db: Db,
   facts: PolicyFacts,
@@ -167,7 +167,7 @@ function unique(ids: readonly string[]): string[] {
   return [...new Set(ids)];
 }
 
-function rulesOf(preferences: Preferences): AutoRunRules {
+export function rulesOf(preferences: Preferences): AutoRunRules {
   return {
     titles: [...preferences.targetTitles],
     locations: preferences.locations.map((location) => ({ ...location })),
@@ -176,7 +176,7 @@ function rulesOf(preferences: Preferences): AutoRunRules {
   };
 }
 
-function targetsOf(assessments: readonly Assessment[]): ConsentTarget[] {
+export function targetsOf(assessments: readonly Assessment[]): ConsentTarget[] {
   const seen = new Map<string, ConsentTarget>();
   for (const { loaded } of assessments) {
     if (loaded.source === null) continue;
@@ -191,7 +191,7 @@ function targetsOf(assessments: readonly Assessment[]): ConsentTarget[] {
  * The caps a run gets: what was asked for, never above the configured ceiling and never above a
  * limit the operator wrote into the `submit` grant of any provider and tenant the run sends to.
  */
-function clampCaps(
+export function clampCaps(
   ctx: AppContext,
   facts: PolicyFacts,
   targets: readonly Pick<ConsentTarget, 'provider' | 'tenant'>[],

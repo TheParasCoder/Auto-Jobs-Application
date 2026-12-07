@@ -3,9 +3,10 @@ import { MAX_COVERAGE_ENTRIES, ZERO_SEARCH_COUNTS } from '@jaa/contracts';
 import type { MatchResult, SearchCoverage, SearchCoverageEntry, SearchRunStatus } from '@jaa/contracts';
 import { canonicalJobs, jobSourceAliases, searchResults, searchRuns } from '@jaa/db';
 import type { Db } from '@jaa/db';
-import { rankResults } from '@jaa/domain';
+import { effectiveRoute, rankResults } from '@jaa/domain';
 import { and, asc, desc, eq, inArray, ne } from 'drizzle-orm';
 
+import { queueSearchPreparations } from '../auto-apply/prepare';
 import type { AppContext } from '../context';
 import { evaluatePolicy, loadPolicyFacts } from '../policy';
 import { boardCoverage, isBoardDue, loadSelectedBoards, policyBoardOf } from './boards';
@@ -19,6 +20,7 @@ import {
   loadJobApplications,
   loadJobLinks,
   loadVisibleJobs,
+  sourceRouteOf,
 } from './job-records';
 import type { CanonicalJobRow, JobAliasRef, JobLink } from './job-records';
 import { createRunScorer, probablySameJob } from './scoring';
@@ -270,11 +272,22 @@ export async function executeSearch(
     userId,
     ranked.flatMap((item) => item.memberIds),
   );
+  // With the Auto apply switch on, the best new ready matches get a draft prepared (see below).
+  const toPrepare: string[] = [];
   const rows = ranked.map((item, index) => {
     const application =
       applications.get(item.job.id) ??
       item.memberIds.map((id) => applications.get(id)).find((found) => found !== undefined) ??
       null;
+    if (
+      application === null &&
+      item.match.classification === 'ready' &&
+      item.probableDuplicateOf === null &&
+      (params.routeFilter === 'all' ||
+        effectiveRoute(sourceRouteOf(item.job), item.link?.routeLabel ?? null).type === 'native')
+    ) {
+      toPrepare.push(item.job.id);
+    }
     const eligibility = jobAutoEligibility(
       ctx,
       facts,
@@ -313,6 +326,7 @@ export async function executeSearch(
 
   // Out of time or shutting down: nothing is written, the retry starts from the stored state.
   options.signal?.throwIfAborted();
+  let prepared = 0;
   const written = await ctx.db.transaction(async (tx) => {
     // Takes the row lock; a run that somebody else finished meanwhile is left alone.
     const [mine] = await tx
@@ -340,6 +354,8 @@ export async function executeSearch(
         updatedAt: now,
       })
       .where(eq(searchRuns.id, run.id));
+    // Same transaction: a crash can never leave results written without their preparations queued.
+    if (status !== 'failed') prepared = await queueSearchPreparations(ctx, tx, userId, toPrepare, now);
     return true;
   });
   if (!written) return null;
@@ -351,6 +367,7 @@ export async function executeSearch(
     boardsNotFresh: coverage.filter((entry) => entry.state !== 'fresh').length,
     jobs: jobs.size,
     results: status === 'failed' ? 0 : rows.length,
+    autoPrepared: prepared,
   });
   return status;
 }

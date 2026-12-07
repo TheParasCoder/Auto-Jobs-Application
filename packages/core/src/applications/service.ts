@@ -13,11 +13,13 @@ import type {
   Handoff,
   Receipt,
   ReconcileResolution,
+  RouteLabel,
   RunItemState,
 } from '@jaa/contracts';
 import { applicationAttempts, applicationEvents, applications, autoRunItems } from '@jaa/db';
 import type { Db } from '@jaa/db';
 import { assessUrl, describeUrlRejection, effectiveRoute } from '@jaa/domain';
+import type { UrlRejectReason } from '@jaa/domain';
 import { AppError } from '@jaa/platform';
 import { portalForUrl } from '@jaa/providers';
 import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
@@ -197,6 +199,34 @@ function loopbackAllowed(ctx: AppContext): boolean {
   return (ctx.config.env === 'development' || ctx.config.env === 'test') && ctx.config.fixtures.enabled;
 }
 
+export type HandoffAssessment =
+  | { ok: true; handoff: Handoff; destination: 'apply_link' | 'posting_page' }
+  | { ok: false; reason: UrlRejectReason };
+
+/**
+ * Where "Open application page" leads for this job, judged now with `assessUrl` (a stored link is
+ * not trusted because it was stored). Reads nothing and writes nothing; the server never fetches it.
+ */
+export function assessHandoff(
+  ctx: AppContext,
+  job: Pick<CanonicalJobRow, 'applyUrl' | 'originalUrl' | 'routeType' | 'routeEvidence'>,
+  label: RouteLabel | null,
+): HandoffAssessment {
+  const assessed = assessUrl(job.applyUrl ?? job.originalUrl, { allowLoopbackHttp: loopbackAllowed(ctx) });
+  if (!assessed.ok) return { ok: false, reason: assessed.reason };
+  return {
+    ok: true,
+    destination: job.applyUrl === null ? 'posting_page' : 'apply_link',
+    handoff: {
+      url: assessed.url,
+      hostname: assessed.hostname,
+      idn: assessed.idn,
+      routeType: effectiveRoute(sourceRouteOf(job), label).type,
+      portal: portalForUrl(assessed.url),
+    },
+  };
+}
+
 /**
  * `applicationHandoff`: where "Open application page" will lead. The stored link is judged again
  * with `assessUrl` at the moment of the click (a stored value is not trusted because it was stored);
@@ -207,30 +237,29 @@ export async function openHandoff(ctx: AppContext, userId: string, applicationId
   const now = ctx.clock.now();
   const application = await requireApplication(ctx.db, userId, applicationId);
   const job = await loadVisibleJob(ctx.db, userId, application.canonicalJobId);
-  const assessed = assessUrl(job.applyUrl ?? job.originalUrl, { allowLoopbackHttp: loopbackAllowed(ctx) });
+  const label = (await loadJobLinks(ctx.db, userId, [job.id])).get(job.id)?.routeLabel ?? null;
+  const assessed = assessHandoff(ctx, job, label);
   if (!assessed.ok) {
     ctx.logger.warn('handoff refused', { applicationId, reason: assessed.reason });
     throw new AppError('url_rejected', describeUrlRejection(assessed.reason), {
       details: { reason: assessed.reason },
     });
   }
-  const label = (await loadJobLinks(ctx.db, userId, [job.id])).get(job.id)?.routeLabel ?? null;
-  const routeType = effectiveRoute(sourceRouteOf(job), label).type;
-  const portal = portalForUrl(assessed.url);
+  const { handoff } = assessed;
   await writeApplicationEvent(ctx.db, {
     userId,
     applicationId,
     type: 'handoff_opened',
     detail: {
-      hostname: assessed.hostname,
-      idn: assessed.idn,
-      routeType,
-      portal,
-      destination: job.applyUrl === null ? 'posting_page' : 'apply_link',
+      hostname: handoff.hostname,
+      idn: handoff.idn,
+      routeType: handoff.routeType,
+      portal: handoff.portal,
+      destination: assessed.destination,
     },
     at: now,
   });
-  return { url: assessed.url, hostname: assessed.hostname, idn: assessed.idn, routeType, portal };
+  return handoff;
 }
 
 /** Moves the item of the application's run out of the way when the candidate decides by hand. */

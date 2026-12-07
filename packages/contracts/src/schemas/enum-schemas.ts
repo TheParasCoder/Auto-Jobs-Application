@@ -8,6 +8,7 @@ import {
   APP_ENVS,
   APPLICATION_EVENT_TYPES,
   APPLICATION_MODES,
+  APPLICATION_OUTCOMES,
   APPLICATION_STATUSES,
   ATTEMPT_STATUSES,
   AUTH_PROVIDERS,
@@ -27,8 +28,11 @@ import {
   JOB_KINDS,
   JOB_SOURCE_KINDS,
   JOB_STATUSES,
+  JOURNEY_STEPS,
   LINK_KINDS,
   MATCH_CLASSES,
+  NEXT_ACTION_KINDS,
+  OUTCOME_STATUSES,
   PAY_BASES,
   PAY_COMPONENTS,
   PAY_PERIODS,
@@ -123,3 +127,7 @@ export const AuthProviderSchema = z.enum(AUTH_PROVIDERS);
 export const UserStatusSchema = z.enum(USER_STATUSES);
 export const JobKindSchema = z.enum(JOB_KINDS);
 export const QueueJobStatusSchema = z.enum(QUEUE_JOB_STATUSES);
+export const ApplicationOutcomeSchema = z.enum(APPLICATION_OUTCOMES);
+export const OutcomeStatusSchema = z.enum(OUTCOME_STATUSES);
+export const JourneyStepSchema = z.enum(JOURNEY_STEPS);
+export const NextActionKindSchema = z.enum(NEXT_ACTION_KINDS);

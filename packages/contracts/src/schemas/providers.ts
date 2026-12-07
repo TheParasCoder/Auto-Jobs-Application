@@ -142,12 +142,30 @@ export const ConsentScopeSchema = z.discriminatedUnion('kind', [
     rules: AutoRunRulesSchema,
     answerPolicy: z.array(z.string().max(MAX_LINE_TEXT)).max(20),
     text: z.string().max(MAX_CONSENT_TEXT),
+    /** Set when the run was started (or extended) under the Auto apply switch: the standing receipt. */
+    standingConsentId: UuidSchema.optional(),
+  }),
+  /**
+   * The standing agreement behind the Auto apply switch: the same consent screen as a run, without a
+   * list of applications. A run started under it gets its own `auto_run` receipt with the exact
+   * applications, providers and employers, never more than this allows.
+   */
+  z.object({
+    kind: z.literal('auto_apply'),
+    cvAssetId: UuidSchema,
+    perRunCap: z.number().int().min(1).max(MAX_PER_RUN_CAP),
+    perDayCap: z.number().int().min(1).max(MAX_PER_DAY_CAP),
+    expiresAt: IsoDateTimeSchema,
+    rules: AutoRunRulesSchema,
+    answerPolicy: z.array(z.string().max(MAX_LINE_TEXT)).max(20),
+    text: z.string().max(MAX_CONSENT_TEXT),
   }),
   z.object({ kind: z.literal('profile_write'), provider: ProviderIdSchema, tenant: ExternalIdSchema }),
   z.object({ kind: z.literal('ai_processing'), purposes: z.array(CodeSchema).max(20) }),
 ]);
 export type ConsentScope = z.infer<typeof ConsentScopeSchema>;
 export type AutoRunConsentScope = Extract<ConsentScope, { kind: 'auto_run' }>;
+export type AutoApplyConsentScope = Extract<ConsentScope, { kind: 'auto_apply' }>;
 
 export const ConsentReceiptSchema = z.object({
   id: UuidSchema,

@@ -22,6 +22,7 @@ import {
   applicationEvents,
   applications,
   authSessions,
+  autoApplySettings,
   autoRunItems,
   autoRuns,
   candidateProfiles,
@@ -202,6 +203,9 @@ export async function buildAccountExport(db: Db, userId: string, exportedAt: Dat
       runId: application.runId,
       submittedAt: isoOrNull(application.submittedAt),
       manualReportedAt: isoOrNull(application.manualReportedAt),
+      outcome: application.outcome,
+      outcomeAt: isoOrNull(application.outcomeAt),
+      outcomeNote: application.outcomeNote,
       version: application.version,
       createdAt: iso(application.createdAt),
       updatedAt: iso(application.updatedAt),
@@ -372,6 +376,12 @@ export async function buildAccountExport(db: Db, userId: string, exportedAt: Dat
     clientOrigin: row.clientOrigin,
   }));
 
+  const [autoApplyRow] = await db
+    .select()
+    .from(autoApplySettings)
+    .where(eq(autoApplySettings.userId, userId))
+    .limit(1);
+
   return {
     formatVersion: 1,
     exportedAt: iso(exportedAt),
@@ -393,6 +403,15 @@ export async function buildAccountExport(db: Db, userId: string, exportedAt: Dat
     events,
     autoRuns: autoRunsOut,
     consents,
+    autoApply:
+      autoApplyRow === undefined
+        ? null
+        : {
+            enabled: autoApplyRow.enabled,
+            enabledAt: isoOrNull(autoApplyRow.enabledAt),
+            consentReceiptId: autoApplyRow.consentReceiptId,
+            updatedAt: iso(autoApplyRow.updatedAt),
+          },
     receipts,
     sessions,
   };

@@ -5,10 +5,14 @@ import {
   MAX_EVENT_DETAIL_KEYS,
   MAX_FILENAME_LENGTH,
   MAX_FORM_QUESTIONS,
+  MAX_GUIDED_ITEMS,
   MAX_LINE_TEXT,
+  MAX_OUTCOME_NOTE,
+  MAX_PREPARE_BATCH,
 } from '../limits';
 import {
   CodeSchema,
+  CountSchema,
   EventsQuerySchema,
   ExternalIdSchema,
   HostnameSchema,
@@ -24,6 +28,7 @@ import {
 } from './common';
 import {
   ApplicationModeSchema,
+  ApplicationOutcomeSchema,
   ApplicationStatusSchema,
   CounterBucketSchema,
   DraftStatusSchema,
@@ -63,6 +68,13 @@ export const ApplicationSchema = z.object({
   submittedAt: IsoDateTimeSchema.nullable(),
   /** The candidate's own report. Always shown differently from a confirmed submission. */
   manualReportedAt: IsoDateTimeSchema.nullable(),
+  /**
+   * What happened next, as the candidate reported it (`applicationOutcome`). Only ever set on a
+   * `submitted` / `submitted_manual` application; it never changes `status`.
+   */
+  outcome: ApplicationOutcomeSchema.nullable(),
+  outcomeAt: IsoDateTimeSchema.nullable(),
+  outcomeNote: z.string().max(MAX_OUTCOME_NOTE).nullable(),
   version: VersionSchema,
   createdAt: IsoDateTimeSchema,
   updatedAt: IsoDateTimeSchema,
@@ -210,6 +222,69 @@ export type Handoff = z.infer<typeof HandoffSchema>;
 
 export const ApplicationReconcileBodySchema = z.strictObject({ resolution: ReconcileResolutionSchema });
 export type ApplicationReconcileBody = z.infer<typeof ApplicationReconcileBodySchema>;
+
+// --- Outcome -------------------------------------------------------------------------------
+
+/**
+ * `applicationOutcome`: record (or clear, with `null`) what happened after sending. `note` is
+ * optional free text; omitted keeps the stored note when the outcome is unchanged, `null` or an
+ * empty string clears it.
+ */
+export const ApplicationOutcomeBodySchema = z.strictObject({
+  outcome: ApplicationOutcomeSchema.nullable(),
+  note: z.string().max(MAX_OUTCOME_NOTE).nullable().optional(),
+});
+export type ApplicationOutcomeBody = z.infer<typeof ApplicationOutcomeBodySchema>;
+
+// --- Background preparation ----------------------------------------------------------------
+
+/** `applicationsPrepareBatch`: put these jobs on the list and prepare their drafts in the background. */
+export const ApplicationsPrepareBatchBodySchema = z.strictObject({
+  jobIds: z.array(UuidSchema).min(1).max(MAX_PREPARE_BATCH),
+});
+export type ApplicationsPrepareBatchBody = z.infer<typeof ApplicationsPrepareBatchBodySchema>;
+
+export const PrepareBatchItemSchema = z.object({
+  jobId: UuidSchema,
+  /** Null when the job could not be put on the list (`error` says why). */
+  applicationId: UuidSchema.nullable(),
+  status: ApplicationStatusSchema.nullable(),
+  /** True when a background preparation is waiting or running for it. */
+  preparing: z.boolean(),
+  /** An ErrorCode-like code (`not_found`, `job_expired`) when the job was not taken. */
+  error: CodeSchema.nullable(),
+});
+export type PrepareBatchItem = z.infer<typeof PrepareBatchItemSchema>;
+
+export const PrepareBatchResultSchema = z.object({
+  items: z.array(PrepareBatchItemSchema).max(MAX_PREPARE_BATCH),
+  /** How many preparations were newly queued by this call. */
+  queued: CountSchema,
+});
+export type PrepareBatchResult = z.infer<typeof PrepareBatchResultSchema>;
+
+// --- Guided one-by-one mode ----------------------------------------------------------------
+
+/** One application that is ready and needs the candidate to submit it on the employer's or a portal's site. */
+export const GuidedItemSchema = z.object({
+  application: ApplicationSchema,
+  /** Where "Open application page" will lead (same rules as `applicationHandoff`); null when refused. */
+  handoff: HandoffSchema.nullable(),
+  /** Why there is no handoff (a `url_rejected` reason code). */
+  handoffBlockedReason: CodeSchema.nullable(),
+  /** Match score of the latest search that found the job, when there is one. */
+  score: z.number().min(0).max(100).nullable(),
+  /** True when Auto apply could send it instead (with the switch on and a valid consent). */
+  autoEligible: z.boolean(),
+});
+export type GuidedItem = z.infer<typeof GuidedItemSchema>;
+
+export const GuidedQueueSchema = z.object({
+  items: z.array(GuidedItemSchema).max(MAX_GUIDED_ITEMS),
+  /** Every application waiting in guided mode (the list may hold fewer). */
+  total: CountSchema,
+});
+export type GuidedQueue = z.infer<typeof GuidedQueueSchema>;
 
 // --- Events --------------------------------------------------------------------------------
 

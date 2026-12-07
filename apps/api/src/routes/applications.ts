@@ -1,4 +1,5 @@
-// Applications: create, list, get, draft, answers, handoff, manual report, skip/restore, reconcile, events, receipt.
+// Applications: create, list, get, draft, answers, handoff, manual report, skip/restore, reconcile, events,
+// receipt, outcome, background preparation and the guided queue.
 import { routes } from '@jaa/contracts';
 import type { AppContext } from '@jaa/core';
 import {
@@ -6,11 +7,14 @@ import {
   createApplication,
   getApplication,
   getApplicationReceipt,
+  getGuidedQueue,
   listApplicationEvents,
   listApplications,
   openHandoff,
+  prepareApplicationsBatch,
   prepareDraft,
   reconcileManually,
+  recordOutcome,
   reportManual,
   restoreApplication,
   skipApplication,
@@ -61,4 +65,12 @@ export function registerApplicationsRoutes(app: FastifyInstance, ctx: AppContext
   registerRoute(app, ctx, routes.applicationReceipt, ({ auth, params }) =>
     getApplicationReceipt(ctx, auth.userId, params.applicationId),
   );
+
+  registerRoute(app, ctx, routes.applicationOutcome, ({ auth, params, body }) =>
+    recordOutcome(ctx, auth.userId, params.applicationId, body),
+  );
+  registerRoute(app, ctx, routes.applicationsPrepareBatch, ({ auth, body }) =>
+    prepareApplicationsBatch(ctx, auth.userId, body),
+  );
+  registerRoute(app, ctx, routes.guidedQueue, ({ auth }) => getGuidedQueue(ctx, auth.userId));
 }

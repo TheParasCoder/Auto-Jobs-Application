@@ -99,6 +99,14 @@ export const MAX_CONSENT_TEXT = 8_000;
 export const MAX_CHECKLIST_ITEMS = 30;
 export const MAX_EVENT_DETAIL_KEYS = 30;
 export const MAX_RECEIPT_SUMMARY_KEYS = 30;
+/** The candidate's optional note with an outcome ("Recruiter called, interview on Monday"). */
+export const MAX_OUTCOME_NOTE = 500;
+/** Jobs one `applicationsPrepareBatch` call may name. */
+export const MAX_PREPARE_BATCH = 50;
+/** Applications listed under "Follow up?" on Home (the total is counted separately). */
+export const MAX_FOLLOW_UPS = 20;
+/** Applications the guided queue returns at once. */
+export const MAX_GUIDED_ITEMS = 50;
 
 // --- Queue ---------------------------------------------------------------------------------
 export const MAX_PURGE_KEYS = 1_000;

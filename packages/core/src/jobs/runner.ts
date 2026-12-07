@@ -17,6 +17,8 @@ export const JOB_TIMEOUT_MS: Readonly<Record<JobKind, number>> = {
   'application.reconcile': 45_000,
   'storage.purge': 60_000,
   'maintenance.sweep': 120_000,
+  // One form read (15 s timeout, two retries inside the adapter) plus the dispatch.
+  'application.prepare': 90_000,
 };
 
 /** How much longer than the handler budget a claim stays valid, so a slow finish is not re-claimed. */

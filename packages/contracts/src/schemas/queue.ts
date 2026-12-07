@@ -17,6 +17,8 @@ export const StoragePurgePayloadSchema = z.strictObject({
   keys: z.array(z.string().min(1).max(MAX_STORAGE_KEY_LENGTH)).max(MAX_PURGE_KEYS),
 });
 export const MaintenanceSweepPayloadSchema = z.strictObject({});
+/** Prepare the draft of one application in the background (and, with Auto apply on, send it if allowed). */
+export const ApplicationPreparePayloadSchema = z.strictObject({ applicationId: UuidSchema });
 
 export type CvProcessPayload = z.infer<typeof CvProcessPayloadSchema>;
 export type FeedRefreshPayload = z.infer<typeof FeedRefreshPayloadSchema>;
@@ -25,6 +27,7 @@ export type ApplicationSubmitPayload = z.infer<typeof ApplicationSubmitPayloadSc
 export type ApplicationReconcilePayload = z.infer<typeof ApplicationReconcilePayloadSchema>;
 export type StoragePurgePayload = z.infer<typeof StoragePurgePayloadSchema>;
 export type MaintenanceSweepPayload = z.infer<typeof MaintenanceSweepPayloadSchema>;
+export type ApplicationPreparePayload = z.infer<typeof ApplicationPreparePayloadSchema>;
 
 /** Payload schema per job kind (40-worker section 2). */
 export const JOB_PAYLOAD_SCHEMAS = {
@@ -35,6 +38,7 @@ export const JOB_PAYLOAD_SCHEMAS = {
   'application.reconcile': ApplicationReconcilePayloadSchema,
   'storage.purge': StoragePurgePayloadSchema,
   'maintenance.sweep': MaintenanceSweepPayloadSchema,
+  'application.prepare': ApplicationPreparePayloadSchema,
 } as const;
 
 export type JobPayloads = {
@@ -52,5 +56,6 @@ export const QueueJobSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('application.reconcile'), payload: ApplicationReconcilePayloadSchema }),
   z.strictObject({ kind: z.literal('storage.purge'), payload: StoragePurgePayloadSchema }),
   z.strictObject({ kind: z.literal('maintenance.sweep'), payload: MaintenanceSweepPayloadSchema }),
+  z.strictObject({ kind: z.literal('application.prepare'), payload: ApplicationPreparePayloadSchema }),
 ]);
 export type QueueJob = z.infer<typeof QueueJobSchema>;

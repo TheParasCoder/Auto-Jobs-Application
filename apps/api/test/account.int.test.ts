@@ -16,6 +16,7 @@ import {
   auditEvents,
   authRefreshTokens,
   authSessions,
+  autoApplySettings,
   autoRunItems,
   autoRuns,
   candidateProfiles,
@@ -339,6 +340,8 @@ async function seedOwned(label: string): Promise<Owned> {
     { userId, runId: autoRunId, type: 'run_started', detail: {}, at: now },
   ]);
   await db.insert(userDailyCounters).values({ userId, day: '2026-12-06', sentCount: 1 });
+  // The Auto apply switch, touched once and off again (no standing consent kept).
+  await db.insert(autoApplySettings).values({ userId, enabled: false, createdAt: now, updatedAt: now });
   const [attempt] = await db
     .insert(applicationAttempts)
     .values({
@@ -597,6 +600,12 @@ describe('account export', () => {
       expect.objectContaining({ id: a.consentId, kind: 'auto_run', textVersion: 'v1' }),
     ]);
     expect(document.consents[0]?.scope).toMatchObject({ text: 'Consent text shown to A' });
+    expect(document.autoApply).toEqual({
+      enabled: false,
+      enabledAt: null,
+      consentReceiptId: null,
+      updatedAt: t.clock.now().toISOString(),
+    });
     expect(document.receipts).toEqual([
       expect.objectContaining({
         id: a.receiptId,
@@ -683,6 +692,7 @@ describe('account export', () => {
       events: [],
       autoRuns: [],
       consents: [],
+      autoApply: null,
       receipts: [],
     });
     expect(document.sessions).toHaveLength(1);

@@ -1,5 +1,6 @@
 import type { JobKind } from '@jaa/contracts';
 
+import { applicationPrepareHandler } from '../auto-apply/prepare';
 import { cvProcessHandler, storagePurgeHandler } from '../cv/handlers';
 import { feedRefreshHandler, searchExecuteHandler } from '../discovery/handlers';
 import { maintenanceSweepHandler } from '../maintenance/handlers';
@@ -15,4 +16,5 @@ export const jobHandlers: Record<JobKind, JobHandler> = {
   'application.reconcile': applicationReconcileHandler,
   'storage.purge': storagePurgeHandler,
   'maintenance.sweep': maintenanceSweepHandler,
+  'application.prepare': applicationPrepareHandler,
 };

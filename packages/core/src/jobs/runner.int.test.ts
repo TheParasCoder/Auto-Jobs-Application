@@ -95,6 +95,7 @@ describe('registry', () => {
       'application.reconcile',
       'storage.purge',
       'maintenance.sweep',
+      'application.prepare',
     ];
     for (const kind of kinds) expect(typeof jobHandlers[kind]).toBe('function');
     expect(Object.keys(jobHandlers).sort()).toEqual([...kinds].sort());

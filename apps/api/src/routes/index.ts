@@ -13,6 +13,7 @@ import { registerApplicationsRoutes } from './applications';
 import { registerAuthRoutes } from './auth';
 import { registerDiscoveryRoutes } from './discovery';
 import { registerHealthRoutes } from './health';
+import { registerJourneyRoutes } from './journey';
 import { registerPreferencesRoutes } from './preferences';
 import { registerProfileRoutes } from './profile';
 import { registerResumesRoutes } from './resumes';
@@ -50,6 +51,7 @@ export function registerRoutes(
   registerDiscoveryRoutes(app, ctx);
   registerApplicationsRoutes(app, ctx);
   registerRunsRoutes(app, ctx);
+  registerJourneyRoutes(app, ctx);
   registerAccountRoutes(app, ctx);
   options.extra?.(app, ctx);
 

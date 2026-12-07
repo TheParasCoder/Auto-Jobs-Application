@@ -16,12 +16,16 @@ import {
   ApplicationCreateBodySchema,
   ApplicationDetailSchema,
   ApplicationEventPageSchema,
+  ApplicationOutcomeBodySchema,
   ApplicationListQuerySchema,
   ApplicationPageSchema,
   ApplicationPrepareDraftBodySchema,
   ApplicationReconcileBodySchema,
   ApplicationSchema,
+  ApplicationsPrepareBatchBodySchema,
   AuthDevCallbackBodySchema,
+  AutoApplyStateSchema,
+  AutoApplySwitchBodySchema,
   AuthGoogleCallbackQuerySchema,
   AuthProvidersSchema,
   AuthRedeemBodySchema,
@@ -36,7 +40,9 @@ import {
   CountersSchema,
   EventsQuerySchema,
   ExternalIdSchema,
+  GuidedQueueSchema,
   HandoffSchema,
+  HomeSummarySchema,
   JobDetailSchema,
   JobDismissDuplicateBodySchema,
   JobImportManualBodySchema,
@@ -49,6 +55,7 @@ import {
   PortalListSchema,
   PreferencesDocumentSchema,
   PreferencesPutBodySchema,
+  PrepareBatchResultSchema,
   ProfileApplyProposalBodySchema,
   ProfileApproveBodySchema,
   ProfileKitSchema,
@@ -260,6 +267,16 @@ export const routes = {
     params: ApplicationParamsSchema,
     response: ReceiptSchema,
   }),
+  applicationOutcome: define(ROUTE_META.applicationOutcome, {
+    params: ApplicationParamsSchema,
+    body: ApplicationOutcomeBodySchema,
+    response: ApplicationSchema,
+  }),
+  applicationsPrepareBatch: define(ROUTE_META.applicationsPrepareBatch, {
+    body: ApplicationsPrepareBatchBodySchema,
+    response: PrepareBatchResultSchema,
+  }),
+  guidedQueue: define(ROUTE_META.guidedQueue, { response: GuidedQueueSchema }),
 
   // Auto runs
   autoRunPreview: define(ROUTE_META.autoRunPreview, {
@@ -277,6 +294,14 @@ export const routes = {
     query: EventsQuerySchema,
     response: RunEventPageSchema,
   }),
+
+  // The guided journey: Auto apply switch and Home
+  autoApplyGet: define(ROUTE_META.autoApplyGet, { response: AutoApplyStateSchema }),
+  autoApplySwitch: define(ROUTE_META.autoApplySwitch, {
+    body: AutoApplySwitchBodySchema,
+    response: AutoApplyStateSchema,
+  }),
+  homeSummary: define(ROUTE_META.homeSummary, { response: HomeSummarySchema }),
 
   // Policy and account
   policyGet: define(ROUTE_META.policyGet, { response: PolicySchema }),
