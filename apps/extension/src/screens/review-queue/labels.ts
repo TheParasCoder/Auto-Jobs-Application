@@ -132,7 +132,7 @@ export const REVIEW_REASON_TEXT: Readonly<Record<ReviewReason, string>> = {
   missing_answer: 'We do not have an answer for this yet.',
   unknown_semantics: 'We could not understand this question. Please answer it.',
   unit_mismatch: 'It asks in a different unit than your saved answer.',
-  currency_mismatch: 'It asks in another currency. We never convert money.',
+  currency_mismatch: 'The currency may not match your saved answer. We never convert money.',
   basis_unspecified: 'It does not say gross or net, base or total.',
   basis_mismatch: 'It asks for a different kind of pay (gross, net, base or total).',
   kind_mismatch: 'It asks about a different pay (current or expected).',
@@ -262,7 +262,7 @@ const CODE_TEXT: Readonly<Record<string, string>> = {
 
 /** Text for a machine code from the server; an unknown code is shown with spaces instead of underscores. */
 export function codeText(code: string): string {
-  const known = CODE_TEXT[code];
+  const known = CODE_TEXT[code] ?? (REVIEW_REASON_TEXT as Readonly<Record<string, string>>)[code];
   if (known !== undefined) return known;
   // A sentence from the server (blockers are plain text) is shown as it is.
   if (code.includes(' ')) return code;

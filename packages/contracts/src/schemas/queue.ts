@@ -17,8 +17,15 @@ export const StoragePurgePayloadSchema = z.strictObject({
   keys: z.array(z.string().min(1).max(MAX_STORAGE_KEY_LENGTH)).max(MAX_PURGE_KEYS),
 });
 export const MaintenanceSweepPayloadSchema = z.strictObject({});
-/** Prepare the draft of one application in the background (and, with Auto apply on, send it if allowed). */
-export const ApplicationPreparePayloadSchema = z.strictObject({ applicationId: UuidSchema });
+/**
+ * Prepare the draft of one application in the background (and, with Auto apply on, send it if
+ * allowed). `refresh`: prepare it again although it has a draft that still waits for an answer (a
+ * newly saved answer may settle it).
+ */
+export const ApplicationPreparePayloadSchema = z.strictObject({
+  applicationId: UuidSchema,
+  refresh: z.literal(true).optional(),
+});
 
 export type CvProcessPayload = z.infer<typeof CvProcessPayloadSchema>;
 export type FeedRefreshPayload = z.infer<typeof FeedRefreshPayloadSchema>;

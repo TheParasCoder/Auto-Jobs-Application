@@ -3,6 +3,7 @@
 import { routes } from '@jaa/contracts';
 import type { AppContext } from '@jaa/core';
 import {
+  afterDraftAnswer,
   answerDraftQuestion,
   createApplication,
   getApplication,
@@ -37,11 +38,28 @@ export function registerApplicationsRoutes(app: FastifyInstance, ctx: AppContext
   registerRoute(app, ctx, routes.applicationPrepareDraft, ({ auth, params, body }) =>
     prepareDraft(ctx, auth.userId, params.applicationId, body),
   );
-  registerRoute(app, ctx, routes.applicationAnswer, ({ auth, params, body, request }) =>
-    answerDraftQuestion(ctx, auth.userId, params.applicationId, params.questionId, body, {
-      requestId: request.id,
-    }),
-  );
+  registerRoute(app, ctx, routes.applicationAnswer, async ({ auth, params, body, request }) => {
+    const detail = await answerDraftQuestion(
+      ctx,
+      auth.userId,
+      params.applicationId,
+      params.questionId,
+      body,
+      {
+        requestId: request.id,
+      },
+    );
+    // The answer is saved: the follow-up (send it with Auto apply on, use a saved answer in the other
+    // waiting drafts) must not turn that into an error for the candidate.
+    await afterDraftAnswer(ctx, auth.userId, detail, body.saveForReuse?.reusePermission === 'always').catch(
+      (error: unknown) => {
+        ctx.logger.warn('follow-up after an answer failed', {
+          code: error instanceof Error ? error.name : 'unknown',
+        });
+      },
+    );
+    return detail;
+  });
 
   registerRoute(app, ctx, routes.applicationHandoff, ({ auth, params }) =>
     openHandoff(ctx, auth.userId, params.applicationId),

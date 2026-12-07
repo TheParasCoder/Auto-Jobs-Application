@@ -120,14 +120,28 @@ export function FindJobsScreen(): ReactNode {
   const [hiddenRunId, setHiddenRunId] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
-    readPrefs().then(
-      (stored) => {
-        if (active && stored.hiddenSearchRunId !== null) setHiddenRunId(stored.hiddenSearchRunId);
-      },
-      () => undefined,
-    );
+    // Home's "See matches" asks for the latest search, also one that "Reset" cleared from this list.
+    const showLatest = (): void => {
+      active = false;
+      setHiddenRunId(null);
+      setStartedRunId(null);
+      void updatePrefs({ hiddenSearchRunId: null }).catch(() => undefined);
+    };
+    if (takeIntent('show-latest-search')) showLatest();
+    else {
+      readPrefs().then(
+        (stored) => {
+          if (active && stored.hiddenSearchRunId !== null) setHiddenRunId(stored.hiddenSearchRunId);
+        },
+        () => undefined,
+      );
+    }
+    const stop = onIntent((intent) => {
+      if (intent === 'show-latest-search' && takeIntent(intent)) showLatest();
+    });
     return () => {
       active = false;
+      stop();
     };
   }, []);
   const latestShown = latest.data?.run ?? null;
@@ -234,6 +248,9 @@ export function FindJobsScreen(): ReactNode {
         setClassification(null);
         announce('Search started');
         invalidateQueries(COUNTERS);
+        // The new run is the latest now: a later visit must not show the one before it.
+        invalidateQueries(queryKey('searchLatest'));
+        invalidateQueries(queryKey('homeSummary'));
         void updatePrefs({ lastSearchRunId: started.id }).catch(() => undefined);
       },
       (error: unknown) => {
@@ -484,7 +501,14 @@ export function FindJobsScreen(): ReactNode {
           tone="success"
           title={`Added “${imported.title}” at ${imported.company}`}
           action={
-            <Button size="sm" iconEnd="arrow" onClick={() => openDetail(imported.id)}>
+            <Button
+              size="sm"
+              iconEnd="arrow"
+              onClick={() => {
+                openDetail(imported.id);
+                setImported(null);
+              }}
+            >
               View job
             </Button>
           }

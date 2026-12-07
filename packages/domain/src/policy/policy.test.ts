@@ -279,6 +279,14 @@ describe('autoEligibility', () => {
   it('describes every blocker', () => {
     for (const blocker of AUTO_BLOCKERS) expect(describeAutoBlocker(blocker)).not.toBe('');
   });
+
+  it('describes blockers in plain words a candidate understands (they are shown as they are)', () => {
+    for (const blocker of AUTO_BLOCKERS) {
+      expect(describeAutoBlocker(blocker)).not.toMatch(
+        /\b(route|integration|draft|permitted|posting|submission|tenant|provider)\b/i,
+      );
+    }
+  });
 });
 
 describe('idempotency key', () => {

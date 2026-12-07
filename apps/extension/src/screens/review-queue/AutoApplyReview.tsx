@@ -470,22 +470,18 @@ function NotIncluded({ preview }: { preview: AutoRunPreview }): ReactNode {
   if (preview.notEligible.length === 0) return null;
   return (
     <Part title={`Not included (${preview.notEligible.length})`}>
-      <p className="jaa-hint">These employers do not allow it. You can apply to them yourself.</p>
+      <p className="jaa-hint">We cannot send these for you. You can apply to them yourself.</p>
       <ul className="jaa-rq-plain-list jaa-rq-plain-list--spaced">
-        {preview.notEligible.map((item) => (
-          <li key={item.applicationId}>
-            <strong>{item.job.title}</strong> at {item.job.company}
-            {item.blockers.length === 0 ? null : (
-              <ul className="jaa-rq-plain-list">
-                {item.blockers.map((blocker) => (
-                  <li key={blocker} className="jaa-muted">
-                    {codeText(blocker)}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        ))}
+        {preview.notEligible.map((item) => {
+          // The main reason only: a list of five reasons per job buries the jobs themselves.
+          const reason = item.blockers[0];
+          return (
+            <li key={item.applicationId}>
+              <strong>{item.job.title}</strong> at {item.job.company}
+              {reason === undefined ? null : <p className="jaa-muted">{codeText(reason)}</p>}
+            </li>
+          );
+        })}
       </ul>
     </Part>
   );

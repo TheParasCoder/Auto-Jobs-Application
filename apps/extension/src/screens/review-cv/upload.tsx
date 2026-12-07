@@ -107,6 +107,13 @@ export function UploadStep({ onManual, onContinue }: UploadStepProps): ReactNode
   const done = !uploadFailed && !reading && problem === null && chosen !== null;
   const mustPick = !uploadFailed && !reading && chosen === null && readable.length > 1;
   const showDrop = !reading && (!done || another) && !mustPick;
+  // A new file was read but another one is still the CV we send: say so, and offer the switch.
+  const fresh =
+    attempt?.state === 'uploaded' ? items.find((resume) => resume.id === attempt.resumeId) : undefined;
+  const newer =
+    done && !another && fresh?.status === 'parsed' && chosen !== null && fresh.id !== chosen.id
+      ? fresh
+      : null;
 
   return (
     <div className="jaa-stack">
@@ -123,7 +130,11 @@ export function UploadStep({ onManual, onContinue }: UploadStepProps): ReactNode
 
       {problem === null ? null : <ProblemCard resume={problem} onManual={onManual} />}
 
-      {done && !another ? (
+      {newer !== null && chosen !== null ? (
+        <NewCvCard resume={newer} current={chosen} onChanged={refreshMe} />
+      ) : null}
+
+      {done && !another && newer === null ? (
         <Card tone="success" icon="check-circle" title="Got your CV!" level={3}>
           <p>
             We read <strong className="jaa-rc-wrap">{chosen.filename}</strong>. We will send this CV with your
@@ -190,6 +201,48 @@ export function UploadStep({ onManual, onContinue }: UploadStepProps): ReactNode
         </Disclosure>
       )}
     </div>
+  );
+}
+
+function NewCvCard({
+  resume,
+  current,
+  onChanged,
+}: {
+  resume: Resume;
+  current: Resume;
+  onChanged: () => void;
+}): ReactNode {
+  const { online } = useShell();
+  const select = useApiMutation('resumeSelect', {
+    invalidate: AFTER_RESUME_CHANGE,
+    onSuccess: () => {
+      announce(`We will send ${resume.filename} with your applications`);
+      onChanged();
+    },
+  });
+  return (
+    <Card tone="success" icon="check-circle" title="Your new CV is ready" level={3}>
+      <p>
+        We read <strong className="jaa-rc-wrap">{resume.filename}</strong>. We still send{' '}
+        <strong className="jaa-rc-wrap">{current.filename}</strong> with your applications.
+      </p>
+      {select.error === undefined ? null : (
+        <p className="jaa-field-error" role="alert">
+          <span aria-hidden="true">! </span>
+          {errorMessage(select.error)}
+        </p>
+      )}
+      <Button
+        variant="primary"
+        icon="check"
+        busy={select.isPending}
+        disabled={!online}
+        onClick={() => void select.run({ params: { resumeId: resume.id } })}
+      >
+        Send the new CV instead
+      </Button>
+    </Card>
   );
 }
 

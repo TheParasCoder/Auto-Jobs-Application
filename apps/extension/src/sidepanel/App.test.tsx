@@ -403,6 +403,7 @@ describe('App shell: signed in', () => {
     await userEvent.keyboard('{Enter}');
     expect(await screen.findByRole('button', { name: 'Continue with Google' })).toBeInTheDocument();
     expect(await readSession()).toBeNull();
+    await waitFor(() => expect(document.querySelector('[aria-live]')).toHaveTextContent('Signed out'));
   });
 
   it('returns to Sign In with an explanation when the session expires elsewhere', async () => {
@@ -436,6 +437,10 @@ describe('App shell: signed in', () => {
     render(<App />);
 
     expect(await screen.findByText('You are offline')).toBeInTheDocument();
+    // It says what to do, and does not promise to keep changes that are never queued.
+    expect(
+      screen.getByText('You can still look around. Connect again to save changes or apply.'),
+    ).toBeInTheDocument();
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Your account could not be loaded');
     expect(within(alert).getByRole('button', { name: 'Try again' })).toBeDisabled();

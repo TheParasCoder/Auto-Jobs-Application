@@ -138,7 +138,8 @@ export function AnswerEditor({
   const [draft, setDraft] = useState<EditorDraft>(() => initialDraft(question, initialValue));
   const [problem, setProblem] = useState<string | null>(null);
   const [reuse, setReuse] = useState(false);
-  const [permission, setPermission] = useState<ReusePermission>('ask_each_time');
+  // Ticking "save for future applications" means: use it there. Asking each time stays one click away.
+  const [permission, setPermission] = useState<ReusePermission>('always');
 
   const label = `Your answer: ${question.label}`;
   const unit = unitText(question.unit);

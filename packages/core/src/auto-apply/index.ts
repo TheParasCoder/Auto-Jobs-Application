@@ -4,6 +4,7 @@
 export { dispatchAutoApply } from './dispatch';
 export type { DispatchResult } from './dispatch';
 export {
+  afterDraftAnswer,
   applicationPrepareHandler,
   countPreparing,
   enqueuePreparations,

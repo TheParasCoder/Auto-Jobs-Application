@@ -25,7 +25,7 @@ export interface StoredSession {
 }
 
 /** Why there is no session any more; shown on the Sign In screen. Not sensitive. */
-export type SessionEndReason = 'expired' | 'revoked' | 'signed_out';
+export type SessionEndReason = 'expired' | 'revoked' | 'signed_out' | 'deleted';
 
 export const SESSION_KEY = 'jaa.session';
 export const SESSION_END_KEY = 'jaa.sessionEnd';
@@ -97,7 +97,9 @@ export async function clearSession(reason: SessionEndReason = 'signed_out'): Pro
 
 export async function readSessionEndReason(): Promise<SessionEndReason | null> {
   const value = await storageGet('session', SESSION_END_KEY);
-  return value === 'expired' || value === 'revoked' || value === 'signed_out' ? value : null;
+  return value === 'expired' || value === 'revoked' || value === 'signed_out' || value === 'deleted'
+    ? value
+    : null;
 }
 
 /**

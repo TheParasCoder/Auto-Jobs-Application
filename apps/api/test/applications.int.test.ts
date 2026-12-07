@@ -449,7 +449,7 @@ describe('drafts against the sample employer forms (60-fixtures section 4, Asha)
     await off.close();
     expect(response.json<ApplicationDetail>().autoEligibility).toEqual({
       eligible: false,
-      blockers: ['Automatic submission is not permitted for this employer.'],
+      blockers: ['This employer does not allow automatic sending.'],
     });
   });
 
@@ -471,7 +471,7 @@ describe('drafts against the sample employer forms (60-fixtures section 4, Asha)
       display: '2.5 years (30 months)',
     });
     expect(prepared.autoEligibility.eligible).toBe(false);
-    expect(prepared.autoEligibility.blockers).toContain('Some required answers need your review.');
+    expect(prepared.autoEligibility.blockers).toContain('Some questions need your answer first.');
 
     // A sensitive answer can never be saved for reuse: refused, and nothing at all is recorded.
     const before = await activeAnswers(asha.userId);
@@ -735,8 +735,8 @@ describe('drafts against the sample employer forms (60-fixtures section 4, Asha)
     // A draft that was never read from the employer form cannot be sent by the integration, also
     // once the switch is off again: for auto-apply it counts as no draft.
     const blockers = (await detail(rohan, application.id)).autoEligibility.blockers;
-    expect(blockers).toContain('No draft has been prepared.');
-    expect(blockers).not.toContain('Automatic submission is not permitted for this employer.');
+    expect(blockers).toContain('We have not read this employer’s own form yet.');
+    expect(blockers).not.toContain('This employer does not allow automatic sending.');
 
     // With the switch off again the next draft is read from the employer form.
     expect(draftOf(await prepare(rohan, application.id))).toMatchObject({
@@ -1169,7 +1169,7 @@ describe('manual report and provider-confirmed submission stay distinct', () => 
       receipt: { providerReceiptId: 'rcpt-test-0001', reconciled: false },
     });
     expect(confirmed.submittedAt).toBe(acceptedAt.toISOString());
-    expect(confirmed.autoEligibility.blockers).toContain('An application to this job was already confirmed.');
+    expect(confirmed.autoEligibility.blockers).toContain('This application was already sent.');
     const receipt = await get(asha, `/v1/applications/${application.id}/receipt`);
     expect(receipt.json<Receipt>()).toMatchObject({
       providerReceiptId: 'rcpt-test-0001',

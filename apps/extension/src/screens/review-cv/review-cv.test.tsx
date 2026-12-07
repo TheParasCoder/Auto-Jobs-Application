@@ -354,6 +354,28 @@ describe('Setup step 1: upload the CV', () => {
     expect(await screen.findByRole('heading', { name: 'About you' })).toBeInTheDocument();
   });
 
+  it('after "Upload a different CV", says the new file is ready and offers to send it instead', async () => {
+    timing.pollMs = 25;
+    const { shell } = renderInShell(<ReviewCvScreen />);
+    expect(await screen.findByRole('heading', { name: 'Got your CV!' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Upload a different CV' }));
+    await userEvent.upload(fileInput(), pdf('asha-2026.pdf'));
+    await waitFor(() => expect(uploads()).toHaveLength(1));
+    // The worker reads it.
+    backend.resumes = backend.resumes.map((item) =>
+      item.id === CV2_ID ? { ...item, status: 'parsed', parsedAt: '2026-12-01T09:00:00.000Z' } : item,
+    );
+
+    const card = cardOf(await screen.findByRole('heading', { name: 'Your new CV is ready' }));
+    expect(card).toHaveTextContent('We read asha-2026.pdf. We still send asha-verma-cv.pdf');
+    await userEvent.click(within(card).getByRole('button', { name: 'Send the new CV instead' }));
+    await waitFor(() => expect(selects(CV2_ID)).toHaveLength(1));
+    expect(shell.refreshMe).toHaveBeenCalled();
+    const done = cardOf(await screen.findByRole('heading', { name: 'Got your CV!' }));
+    expect(done).toHaveTextContent('We read asha-2026.pdf. We will send this CV');
+  });
+
   it('tries the automatic pick once per file and does not loop on a refusal', async () => {
     backend.resumes = [resume()];
     backend.overrides.set(`POST /v1/resumes/${CV_ID}/select`, () =>

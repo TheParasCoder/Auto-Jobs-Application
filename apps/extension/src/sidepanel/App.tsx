@@ -57,7 +57,7 @@ function KillSwitchBanner(): ReactNode {
 function OfflineBanner(): ReactNode {
   return (
     <Banner tone="warning" icon="wifi" title="You are offline">
-      You can still look around. Changes wait until you are back online.
+      You can still look around. Connect again to save changes or apply.
     </Banner>
   );
 }

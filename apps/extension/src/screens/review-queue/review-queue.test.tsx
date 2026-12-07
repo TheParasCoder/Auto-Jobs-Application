@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChromeMock } from '../../../test/chrome-mock';
 import { apiError, json } from '../../../test/fake-api';
 import { clearIntents, requestIntent } from '../../state/intents';
-import { clearQueryCache } from '../../state/query';
+import { queryKey } from '../../state/api';
+import { clearQueryCache, setQueryData } from '../../state/query';
 import { requestQueueFocus, takeQueueFocus } from '../find-jobs/queue-handoff';
 import { AppliedScreen, ReviewQueueScreen } from '.';
 import { MANUAL_REPORT_LABEL } from './ApplicationDetail';
@@ -419,6 +420,26 @@ describe('Apply to all ready, one by one', () => {
     expect(screen.getByText('Job 1 of 2')).toBeInTheDocument();
   });
 
+  it('walks the fresh list, not one cached before another job became ready', async () => {
+    const user = userEvent.setup();
+    // Seen earlier (e.g. by the Jobs strip): only one job was ready then.
+    setQueryData(queryKey('guidedQueue', {}), {
+      items: [
+        {
+          application: readyApp(IDS.app1, IDS.job1, 'Backend Engineer', 'Northwind Labs'),
+          handoff: null,
+          handoffBlockedReason: null,
+          score: 80,
+          autoEligible: false,
+        },
+      ],
+      total: 1,
+    });
+    renderInShell(<ReviewQueueScreen />);
+    await user.click(await screen.findByRole('button', { name: 'Apply to all ready (2)' }));
+    expect(await screen.findByText('Job 1 of 2')).toBeInTheDocument();
+  });
+
   it('says so when no job waits in guided mode', async () => {
     const user = userEvent.setup();
     backend.on('GET', '/v1/applications/guided', { items: [], total: 0 });
@@ -568,16 +589,23 @@ describe('Application checklist', () => {
     await user.click(
       within(salary).getByRole('checkbox', { name: /Also save this answer for future applications/ }),
     );
-    await user.selectOptions(
-      within(salary).getByRole('combobox', { name: /When may we use it again/ }),
-      'Use it automatically',
-    );
+    // Saving it for future applications means using it there; asking each time is the other choice.
+    const when = within(salary).getByRole('combobox', { name: /When may we use it again/ });
+    expect(when).toHaveValue('always');
     await user.click(within(salary).getByRole('button', { name: 'Save answer to Expected salary' }));
 
     await waitFor(() => expect(backend.calls('PUT', `${APP}/draft/answers/q_salary`)).toHaveLength(1));
     expect(backend.calls('PUT', `${APP}/draft/answers/q_salary`)[0]!.body).toEqual({
       value: 21000,
       saveForReuse: { reusePermission: 'always' },
+    });
+
+    await user.selectOptions(when, 'Ask me each time');
+    await user.click(within(salary).getByRole('button', { name: 'Save answer to Expected salary' }));
+    await waitFor(() => expect(backend.calls('PUT', `${APP}/draft/answers/q_salary`)).toHaveLength(2));
+    expect(backend.calls('PUT', `${APP}/draft/answers/q_salary`)[1]!.body).toEqual({
+      value: 21000,
+      saveForReuse: { reusePermission: 'ask_each_time' },
     });
   });
 
@@ -852,6 +880,42 @@ describe('Application page and manual actions', () => {
     expect(await screen.findByRole('heading', { name: 'Applied by you' })).toBeInTheDocument();
     expect(screen.getByText(/The employer has not confirmed it to us/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: MANUAL_REPORT_LABEL })).toBeNull();
+  });
+
+  it('drops the "come back and press I have applied" hint once it is marked applied', async () => {
+    const user = await openDetail();
+    backend.on('POST', `${APP}/handoff`, {
+      url: 'https://jobs.northwind.example/postings/42/apply',
+      hostname: 'jobs.northwind.example',
+      idn: false,
+      routeType: 'native',
+      portal: null,
+    });
+    await screen.findByText('jobs.northwind.example');
+    await user.click(screen.getByRole('button', { name: 'Open application page' }));
+    expect(await screen.findByText('Opened jobs.northwind.example in a new tab')).toBeInTheDocument();
+
+    backend.on(
+      'POST',
+      `${APP}/manual-report`,
+      makeApplication({ status: 'submitted_manual', bucket: 'manually_reported' }),
+    );
+    backend.on(
+      'GET',
+      APP,
+      makeDetail({
+        status: 'submitted_manual',
+        bucket: 'manually_reported',
+        manualReportedAt: '2026-12-03T08:00:00.000Z',
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: MANUAL_REPORT_LABEL }));
+    const dialog = await screen.findByRole('dialog', { name: 'Did you send this application?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Yes, I sent it' }));
+
+    expect(await screen.findByRole('heading', { name: 'Applied by you' })).toBeInTheDocument();
+    expect(screen.queryByText('Opened jobs.northwind.example in a new tab')).toBeNull();
+    expect(screen.queryByText(/press “I have applied”/)).toBeNull();
   });
 
   it('skips and restores', async () => {

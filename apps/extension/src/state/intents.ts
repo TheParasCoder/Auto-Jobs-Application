@@ -1,7 +1,7 @@
 // One-shot requests from one screen to the screen it navigates to ("open the guided mode",
 // "show the Auto apply permission"). The asking screen calls `requestIntent` just before
 // `navigate(...)`; the screen that opens takes it once. Listeners cover a screen that is already open.
-export type Intent = 'guided' | 'auto-apply-consent';
+export type Intent = 'guided' | 'auto-apply-consent' | 'show-latest-search';
 
 const pending = new Set<Intent>();
 const listeners = new Set<(intent: Intent) => void>();

@@ -181,7 +181,7 @@ export function describeNextAction(action: NextAction): ActionView {
         title: 'We are looking for jobs',
         text: 'This takes a minute. It updates by itself.',
         button: 'See the search',
-        target: { kind: 'screen', screen: 'find-jobs' },
+        target: { kind: 'screen', screen: 'find-jobs', intent: 'show-latest-search' },
       };
     case 'wait_for_drafts':
       return {
@@ -199,7 +199,8 @@ export function describeNextAction(action: NextAction): ActionView {
         title: `${formatNumber(n)} new ${plural(n, 'match', 'matches')} for you`,
         text: 'Look at them and pick the ones you like.',
         button: 'See matches',
-        target: { kind: 'screen', screen: 'find-jobs' },
+        // Also after "Reset" cleared the list in Jobs: the matches counted here are shown again.
+        target: { kind: 'screen', screen: 'find-jobs', intent: 'show-latest-search' },
       };
     case 'start_search':
       return {

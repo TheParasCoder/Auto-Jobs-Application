@@ -10,7 +10,11 @@ export { FILTERS, filterFromValue, HistoryList } from './HistoryList';
 export function HistoryScreen(): ReactNode {
   return (
     <div className="jaa-stack jaa-rq-screen">
-      <ScreenTitle title="History" subtitle="Everything you applied to, newest first." icon="check-circle" />
+      <ScreenTitle
+        title="History"
+        subtitle="All your jobs and how they went, newest first."
+        icon="check-circle"
+      />
       <HistoryList />
     </div>
   );

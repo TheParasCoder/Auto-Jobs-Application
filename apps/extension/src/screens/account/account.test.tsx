@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { installChromeMock } from '../../../test/chrome-mock';
 import { apiError, installFakeApi, json, tokens, type FakeApi, type Handler } from '../../../test/fake-api';
-import { readSession, writeSession } from '../../lib/session-store';
+import { readSession, readSessionEndReason, writeSession } from '../../lib/session-store';
 import { clearQueryCache } from '../../state/query';
 import { AccountScreen } from '.';
 import { safeFilename } from './save-file';
@@ -127,6 +127,8 @@ describe('Account screen', () => {
     await userEvent.click(confirm);
 
     await waitFor(async () => expect(await readSession()).toBeNull());
+    // The sign-in screen then says the account is gone, instead of looking like a plain sign-out.
+    expect(await readSessionEndReason()).toBe('deleted');
     const [call] = api.to('/v1/account');
     expect(call?.method).toBe('DELETE');
     expect(call?.body).toEqual({ confirm: 'DELETE MY ACCOUNT' });

@@ -19,7 +19,8 @@ import {
 import { newIdempotencyKey } from '../../lib/api-client';
 import { formatNumber } from '../../lib/format';
 import { announce } from '../../state/announce';
-import { useApiMutation, useApiQuery } from '../../state/api';
+import { queryKey, useApiMutation, useApiQuery } from '../../state/api';
+import { removeQueries } from '../../state/query';
 import { useShell } from '../../state/shell';
 import { CAN_REPORT, pageBlockedReason } from './ApplicationDetail';
 import { refreshApplicationViews } from './cache';
@@ -253,6 +254,9 @@ export interface ApplyAllReadyProps {
 /** The guided queue, taken once: the walk keeps its order while jobs leave the queue. */
 function GuidedWalk({ onExit }: { onExit: () => void }): ReactNode {
   const { online, navigate } = useShell();
+  // The walk takes a list loaded now: one cached earlier (e.g. by the Jobs strip) may miss a job that
+  // became ready since.
+  useState(() => removeQueries(queryKey('guidedQueue')));
   const queue = useApiQuery('guidedQueue');
   const [ids, setIds] = useState<readonly string[] | null>(null);
   if (ids === null && queue.data !== undefined) {

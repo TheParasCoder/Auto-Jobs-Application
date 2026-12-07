@@ -47,7 +47,7 @@ export const DEMO_ACCOUNT = {
 } as const;
 
 /** One fresh account per test and retry attempt, so tests never share server-side state. */
-export const E2E_ROLES = ['upload', 'search', 'manual', 'auto', 'restart'] as const;
+export const E2E_ROLES = ['upload', 'search', 'manual', 'auto', 'restart', 'journey'] as const;
 export type E2eRole = (typeof E2E_ROLES)[number];
 /** Attempts per role that get their own account (first run + retries). */
 export const ACCOUNTS_PER_ROLE = 2;

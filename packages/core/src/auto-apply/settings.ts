@@ -8,6 +8,8 @@ export const AUTO_APPLY_SETTINGS = {
   prepareWaveGapMs: 5_000,
   /** Below interactive work (searches, CV processing) in the queue. */
   preparePriority: -1,
+  /** An answer saved for later prepares again at most this many other drafts that wait for an answer. */
+  refreshAfterAnswer: 50,
   /** Attempts of one `application.prepare` job (a form read already retries inside the adapter). */
   prepareMaxAttempts: 3,
   /** Advisory-lock key space of the per-user dispatch (74110001 / 74110002 are taken). */

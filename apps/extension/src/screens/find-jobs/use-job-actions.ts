@@ -90,12 +90,27 @@ export function useJobActions({ jobId, jobTitle, application, onApplication }: J
   const manualApply = useCallback(
     (): void =>
       run('manual', async () => {
-        const ref = await ensureApplication();
+        let ref = await ensureApplication();
+        if (NO_DRAFT_YET.includes(ref.status)) {
+          // "Apply" lands on the application with the answers already filled in (also for a job
+          // saved earlier). If that fails, the application page says why and offers "Get it ready".
+          try {
+            const detail = await api.call('applicationPrepareDraft', {
+              params: { applicationId: ref.id },
+              body: {},
+            });
+            ref = { id: detail.id, status: detail.status };
+            onApplication(ref);
+            invalidateQueries(queryKey('countersGet'));
+          } catch {
+            // Opened as it is.
+          }
+        }
         requestQueueFocus(ref.id);
         announce(`Opening ${jobTitle} in the Review Queue`);
         shell.navigate('review-queue');
       }),
-    [run, ensureApplication, jobTitle, shell],
+    [run, ensureApplication, jobTitle, shell, onApplication],
   );
 
   const addToAuto = useCallback(

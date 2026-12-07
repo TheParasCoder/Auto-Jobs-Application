@@ -40,6 +40,7 @@ import {
   profileRevisions,
   providerReceipts,
   userDailyCounters,
+  verifiedAnswers,
 } from '@jaa/db';
 import { sha256Hex } from '@jaa/platform';
 import { and, asc, eq, inArray } from 'drizzle-orm';
@@ -733,6 +734,102 @@ describe('the Auto apply switch', () => {
     expect(await statusBySource(user, 'se-1007')).toBe('submitted');
     expect(acceptedFor(user, 'se-1002')).toBe(1);
     expect(acceptedFor(user, 'se-1007')).toBe(1);
+  });
+
+  it('one answer saved for later settles the other waiting drafts, and the switch sends what is ready', async () => {
+    const user = await newCandidate();
+    // No expected salary yet: every sample employer form asks for it.
+    await ctx.db
+      .delete(verifiedAnswers)
+      .where(and(eq(verifiedAnswers.userId, user.userId), eq(verifiedAnswers.key, 'compensation.expected')));
+    await switchedOn(user);
+    await ok<PrepareBatchResult>(
+      send(user, 'POST', routes.applicationsPrepareBatch.path, {
+        jobIds: [jobId('se-1002'), jobId('se-1007')],
+      }),
+      202,
+    );
+    await drain();
+    expect(await statusBySource(user, 'se-1002')).toBe('needs_review');
+    expect(await statusBySource(user, 'se-1007')).toBe('needs_review');
+    expect(control().stats().totalPosts).toBe(0);
+
+    // The candidate answers once, for this job only: nothing else changes and nothing is queued for the others.
+    const [first] = (await applicationsOf(user)).filter((row) => row.canonicalJobId === jobId('se-1002'));
+    if (first === undefined) throw new Error('no application for se-1002');
+    const answerUrl = `/v1/applications/${first.id}/draft/answers/expected_salary`;
+    const once = await ok<ApplicationDetail>(send(user, 'PUT', answerUrl, { value: 10_000 }));
+    expect(once.status).toBe('draft_ready');
+    const queued = await ctx.db.select().from(jobs).where(eq(jobs.kind, 'application.prepare'));
+    expect(queued.filter((job) => job.status === 'queued').map((job) => job.payload)).toEqual([
+      { applicationId: first.id },
+    ]);
+    await drain();
+    // The ready draft went to the switch's run and was sent; the other one still waits.
+    expect(await statusBySource(user, 'se-1002')).toBe('submitted');
+    expect(acceptedFor(user, 'se-1002')).toBe(1);
+    expect(await statusBySource(user, 'se-1007')).toBe('needs_review');
+
+    // Saved for later on the waiting one: it is used there at once, and the draft is sent.
+    const [second] = (await applicationsOf(user)).filter((row) => row.canonicalJobId === jobId('se-1007'));
+    if (second === undefined) throw new Error('no application for se-1007');
+    const another = await newCandidate();
+    await ctx.db
+      .delete(verifiedAnswers)
+      .where(
+        and(eq(verifiedAnswers.userId, another.userId), eq(verifiedAnswers.key, 'compensation.expected')),
+      );
+    await ok<PrepareBatchResult>(
+      send(another, 'POST', routes.applicationsPrepareBatch.path, { jobIds: [jobId('se-1008')] }),
+      202,
+    );
+    await drain();
+    expect(await statusBySource(another, 'se-1008')).toBe('needs_review');
+    await ok<ApplicationDetail>(
+      send(user, 'PUT', `/v1/applications/${second.id}/draft/answers/expected_salary`, {
+        value: 10_000,
+        saveForReuse: { reusePermission: 'always' },
+      }),
+    );
+    await drain();
+    expect(await statusBySource(user, 'se-1007')).toBe('submitted');
+    expect(acceptedFor(user, 'se-1007')).toBe(1);
+    expect(control().stats().totalPosts).toBe(2);
+    // Another candidate's waiting draft is never touched.
+    expect(await statusBySource(another, 'se-1008')).toBe('needs_review');
+  });
+
+  it('an answer saved for later prepares the other waiting drafts again, also with the switch off', async () => {
+    const user = await newCandidate();
+    await ctx.db
+      .delete(verifiedAnswers)
+      .where(and(eq(verifiedAnswers.userId, user.userId), eq(verifiedAnswers.key, 'compensation.expected')));
+    await ok<PrepareBatchResult>(
+      send(user, 'POST', routes.applicationsPrepareBatch.path, {
+        jobIds: ['se-1002', 'se-1007', 'se-1008'].map(jobId),
+      }),
+      202,
+    );
+    await drain();
+    const rows = await applicationsOf(user);
+    expect(rows.map((row) => row.status)).toEqual(['needs_review', 'needs_review', 'needs_review']);
+    const [first] = rows;
+    if (first === undefined) throw new Error('no application');
+    await ok<ApplicationDetail>(
+      send(user, 'PUT', `/v1/applications/${first.id}/draft/answers/expected_salary`, {
+        value: 10_000,
+        saveForReuse: { reusePermission: 'always' },
+      }),
+    );
+    await drain();
+    expect((await applicationsOf(user)).map((row) => row.status)).toEqual([
+      'draft_ready',
+      'draft_ready',
+      'draft_ready',
+    ]);
+    // Switch off: nothing is sent, everything waits in guided mode.
+    expect(control().stats().totalPosts).toBe(0);
+    expect((await ok<GuidedQueue>(get(user, routes.guidedQueue.path))).total).toBe(3);
   });
 
   it('prepares a batch for its owner only, once per job, and only after onboarding', async () => {

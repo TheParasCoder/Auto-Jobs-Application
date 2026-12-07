@@ -250,7 +250,12 @@ export function AutoApplyStrip({ search }: { search: SearchRun }): ReactNode {
               <Icon name={line.icon} size={18} />
             </span>
             <span className="jaa-fj-strip__text">
-              {line.who === null ? null : <span className="jaa-fj-strip__who">{line.who}</span>}
+              {line.who === null ? null : (
+                <span className="jaa-fj-strip__who">
+                  {line.who}
+                  <span className="jaa-visually-hidden">: </span>
+                </span>
+              )}
               {line.text}
             </span>
             {line.start === true ? (

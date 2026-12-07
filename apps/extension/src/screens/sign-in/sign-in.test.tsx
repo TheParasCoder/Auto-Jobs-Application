@@ -128,6 +128,8 @@ describe('Sign In screen', () => {
   it('says why the previous session ended', () => {
     const { rerender } = render(<SignInScreen endReason="expired" />);
     expect(screen.getByRole('status')).toHaveTextContent('Your session ended. Sign in again to continue.');
+    rerender(<SignInScreen endReason="deleted" />);
+    expect(screen.getByRole('status')).toHaveTextContent('Your account and all its data were deleted.');
     rerender(<SignInScreen endReason="signed_out" />);
     expect(screen.queryByRole('status')).toBeNull();
   });

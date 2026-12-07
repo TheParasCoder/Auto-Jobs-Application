@@ -6,6 +6,7 @@ import { api, ApiError, AUTH_TIMEOUT_MS } from './api-client';
 import { authRedirectUrl, launchAuthFlow } from './chrome';
 import { API_ORIGIN } from './config';
 import { clearSession, parseSession, writeSession } from './session-store';
+import { announce } from '../state/announce';
 
 export type SignInOutcome =
   | { status: 'signed_in' }
@@ -146,12 +147,15 @@ export async function signOut(): Promise<void> {
     // Signing out must work offline too; the server session then ends by its own idle expiry.
   }
   await clearSession('signed_out');
+  // The live region outlives the account: it must not still say what the last screen said.
+  announce('Signed out');
 }
 
 /** Throws when the server could not be told: "everywhere" must not be claimed without it. */
 export async function signOutEverywhere(): Promise<void> {
   await api.call('authRevokeAll', { timeoutMs: AUTH_TIMEOUT_MS });
   await clearSession('signed_out');
+  announce('Signed out on all your devices');
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

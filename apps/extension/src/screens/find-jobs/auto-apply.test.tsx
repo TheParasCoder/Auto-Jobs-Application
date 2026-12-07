@@ -123,6 +123,21 @@ describe('Jobs: Reset', () => {
     expect(await screen.findByRole('heading', { name: 'No search yet' })).toBeInTheDocument();
     expect(screen.queryByRole('article', { name: /Senior Backend Engineer/ })).toBeNull();
   });
+
+  it('shows the cleared search again when Home asks for its matches', async () => {
+    await mock.api.storage.local.set({ 'jaa.prefs': { hiddenSearchRunId: IDS.run } });
+    server.state.latestRun = searchRun();
+    server.state.pages.set('', { items: [result()], nextCursor: null });
+    requestIntent('show-latest-search');
+    renderScreen();
+    expect(await screen.findByRole('article', { name: /Senior Backend Engineer/ })).toBeInTheDocument();
+    expect(peekIntent('show-latest-search')).toBe(false);
+    await waitFor(async () =>
+      expect(await mock.api.storage.local.get('jaa.prefs')).toMatchObject({
+        'jaa.prefs': { hiddenSearchRunId: null },
+      }),
+    );
+  });
 });
 
 describe('Jobs: the Auto apply switch', () => {
@@ -252,8 +267,8 @@ describe('Jobs: the live strip', () => {
           .map((line) => line.textContent),
       ).toEqual([
         'Preparing 2 jobs…',
-        'AutomaticSending 2 of 3 to Acme Networks',
-        'You8 jobs need you to press Submit on their siteStart',
+        'Automatic: Sending 2 of 3 to Acme Networks',
+        'You: 8 jobs need you to press Submit on their siteStart',
       ]),
     );
     expect(server.calls('GET', /^\/v1\/applications$/)[0]?.url.searchParams.get('status')).toBe(

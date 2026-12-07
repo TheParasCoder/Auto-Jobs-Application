@@ -158,7 +158,8 @@ export function Destination({
           {errorMessage(handoff.error)}
         </Banner>
       )}
-      {state.step === 'confirm' ? (
+      {/* Once nothing can be opened any more (applied, sent), the hints about opening are gone too. */}
+      {state.step === 'confirm' && blockedReason === null ? (
         <Banner
           tone="warning"
           title="Check the address before you continue"
@@ -189,7 +190,7 @@ export function Destination({
           ) : null}
         </Banner>
       ) : null}
-      {state.step === 'opened' ? (
+      {state.step === 'opened' && blockedReason === null ? (
         <Banner tone="success" icon="external" title={`Opened ${state.hostname} in a new tab`}>
           {afterOpenHint}
         </Banner>

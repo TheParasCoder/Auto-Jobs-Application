@@ -82,19 +82,20 @@ export function autoEligibility(input: AutoEligibilityInput): AutoEligibilityRes
 }
 
 const BLOCKER_TEXT: Readonly<Record<AutoBlocker, string>> = {
+  // Shown to candidates as they are: plain words, no technical terms.
   status_not_draft_ready: 'The application is not ready yet.',
-  route_not_verified: 'The application route is not verified by an integration.',
-  submit_not_allowed: 'Automatic submission is not permitted for this employer.',
-  read_questions_not_allowed: 'Reading the application form is not permitted for this employer.',
-  reconcile_not_allowed: 'Checking the outcome is not permitted for this employer.',
-  job_not_active: 'The posting is no longer active.',
-  job_not_fresh: 'The posting has not been refreshed recently.',
-  draft_missing: 'No draft has been prepared.',
-  answers_need_review: 'Some required answers need your review.',
-  cv_not_selected: 'No CV is selected.',
-  cv_not_parsed: 'The selected CV is not ready.',
-  already_submitted: 'An application to this job was already confirmed.',
-  already_reported_manually: 'You already reported applying to this job.',
+  route_not_verified: 'We cannot send to this job site for you.',
+  submit_not_allowed: 'This employer does not allow automatic sending.',
+  read_questions_not_allowed: 'This employer does not let us read its form.',
+  reconcile_not_allowed: 'This employer does not let us check that it arrived.',
+  job_not_active: 'The job is no longer open.',
+  job_not_fresh: 'We have not seen this job recently. It may be closed.',
+  draft_missing: 'We have not read this employer’s own form yet.',
+  answers_need_review: 'Some questions need your answer first.',
+  cv_not_selected: 'No CV is chosen.',
+  cv_not_parsed: 'Your CV is not ready yet.',
+  already_submitted: 'This application was already sent.',
+  already_reported_manually: 'You already applied to this job yourself.',
 };
 
 export function describeAutoBlocker(blocker: AutoBlocker): string {

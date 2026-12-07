@@ -428,6 +428,9 @@ describe('Jobs: result cards', () => {
     ).toBe('easy_onsite');
     // The closed Filters line says what is chosen.
     expect(screen.getByText('Easy apply only · Check first')).toBeInTheDocument();
+    // The count does not claim the list is everything the search found.
+    expect(await screen.findByText('Showing 1 job with your filters on.')).toBeInTheDocument();
+    expect(screen.queryByText(/That is all of them/)).toBeNull();
   });
 
   it('moves the filter choice with the arrow keys', async () => {
@@ -604,6 +607,9 @@ describe('Jobs: actions on a job', () => {
   it('Apply creates the application when needed and opens it in Applied with the answers', async () => {
     withResults();
     server.on('POST /v1/applications', () => json(200, application()));
+    server.on('POST /v1/applications/([^/]+)/draft', () =>
+      json(200, { ...application({ status: 'draft_ready', bucket: 'ready' }), draft: null }),
+    );
     const { navigate } = renderScreen();
     const article = await card();
 
@@ -611,9 +617,27 @@ describe('Jobs: actions on a job', () => {
 
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('review-queue'));
     expect(server.calls('POST', /^\/v1\/applications$/)[0]?.body).toEqual({ jobId: IDS.job1 });
+    // The answers are filled in before the application opens.
+    expect(server.calls('POST', /\/draft$/)).toHaveLength(1);
     expect(peekQueueFocus()).toBe(IDS.app1);
     expect(takeQueueFocus()).toBe(IDS.app1);
     expect(takeQueueFocus()).toBeNull();
+  });
+
+  it('Apply on a saved job fills in the answers too, and still opens it when that fails', async () => {
+    withResults([result({ application: { id: IDS.app1, status: 'shortlisted' } })]);
+    server.on('POST /v1/applications/([^/]+)/draft', () =>
+      json(503, { error: { code: 'service_unavailable', message: 'Try again.', requestId: 'r' } }),
+    );
+    const { navigate } = renderScreen();
+    const article = await card();
+
+    await userEvent.click(within(article).getByRole('button', { name: 'Apply: Senior Backend Engineer' }));
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('review-queue'));
+    expect(server.calls('POST', /\/draft$/).length).toBeGreaterThan(0);
+    expect(server.calls('POST', /^\/v1\/applications$/)).toHaveLength(0);
+    expect(takeQueueFocus()).toBe(IDS.app1);
   });
 
   it('Apply reuses an existing application without creating one', async () => {
@@ -1073,6 +1097,8 @@ describe('Jobs: job sites and adding a job by hand', () => {
 
     await user.click(screen.getByRole('button', { name: 'View job' }));
     const detail = await screen.findByRole('region', { name: 'Job details' });
+    // The note has done its job once the job is open.
+    expect(screen.queryByText('Added “Payments Engineer” at Cedar Pay')).toBeNull();
     expect(within(detail).getByText('Added by you')).toBeInTheDocument();
     expect(detail).toHaveTextContent('We know this from your own note');
     expect(within(detail).getByText('Manual entries are never submitted automatically')).toBeInTheDocument();

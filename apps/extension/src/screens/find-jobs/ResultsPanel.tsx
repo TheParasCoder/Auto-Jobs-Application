@@ -140,7 +140,11 @@ export function ResultsPanel({
         </ul>
         <p className="jaa-hint jaa-fj-center" role="status">
           Showing {formatNumber(results.items.length)} {results.items.length === 1 ? 'job' : 'jobs'}
-          {results.nextCursor === null ? '. That is all of them.' : '. There are more.'}
+          {results.nextCursor !== null
+            ? '. There are more.'
+            : classification !== null || routeFilter === 'easy_onsite'
+              ? ' with your filters on.'
+              : '. That is all of them.'}
         </p>
         {results.moreError === undefined ? null : (
           <p className="jaa-field-error" role="alert">

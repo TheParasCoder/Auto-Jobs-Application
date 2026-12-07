@@ -24,6 +24,7 @@ const END_MESSAGES: Record<SessionEndReason, string | null> = {
   expired: 'Your session ended. Sign in again to continue.',
   revoked: 'This session was ended, so you were signed out. Sign in again to continue.',
   signed_out: null,
+  deleted: 'Your account and all its data were deleted. Sign in again to start fresh.',
 };
 
 export function SignInScreen({ endReason = null }: SignInScreenProps): ReactNode {
@@ -86,7 +87,9 @@ export function SignInScreen({ endReason = null }: SignInScreenProps): ReactNode
         <p className="jaa-muted">{PRODUCT_TAGLINE}</p>
       </div>
 
-      {endMessage === null || view.kind !== 'idle' ? null : <Banner tone="warning" title={endMessage} />}
+      {endMessage === null || view.kind !== 'idle' ? null : (
+        <Banner tone={endReason === 'deleted' ? 'success' : 'warning'} title={endMessage} />
+      )}
       {!online ? (
         <Banner tone="warning" title="You are offline">
           Connect to the internet to sign in.

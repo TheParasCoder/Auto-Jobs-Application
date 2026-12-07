@@ -11,7 +11,7 @@ import type {
 import { applications, jobs } from '@jaa/db';
 import type { Db } from '@jaa/db';
 import { isAppError } from '@jaa/platform';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 
 import { prepareDraft } from '../applications/draft';
 import { createApplication } from '../applications/service';
@@ -41,13 +41,14 @@ export async function enqueuePreparations(
   db: Db,
   applicationIds: readonly string[],
   now: Date,
+  options: { refresh?: boolean } = {},
 ): Promise<number> {
   let queued = 0;
   for (const [index, applicationId] of applicationIds.entries()) {
     const wave = Math.floor(index / AUTO_APPLY_SETTINGS.prepareWaveSize);
     const result = await ctx.queue.enqueue(db, {
       kind: 'application.prepare',
-      payload: { applicationId },
+      payload: options.refresh === true ? { applicationId, refresh: true } : { applicationId },
       dedupeKey: prepareDedupeKey(applicationId),
       runAt: new Date(now.getTime() + wave * AUTO_APPLY_SETTINGS.prepareWaveGapMs),
       priority: AUTO_APPLY_SETTINGS.preparePriority,
@@ -148,16 +149,63 @@ export async function queueSearchPreparations(
 }
 
 /**
- * `application.prepare`: prepares the draft of one application (if it still has none), then, with
- * the switch on, sends it when it may be sent. Safe to run twice: a prepared application is not
- * prepared again, and the dispatch only takes `draft_ready` applications outside a run.
+ * After the candidate answered a question of a draft (`applicationAnswer`), so that one answer is
+ * enough: with the switch on, a draft that is now ready goes to the dispatch (through the queue, so
+ * the answer's request never waits for a send); an answer saved for later also prepares again the
+ * candidate's other drafts that still wait for an answer, which may now be settled by it. Returns
+ * how many background jobs were newly queued.
+ */
+export async function afterDraftAnswer(
+  ctx: AppContext,
+  userId: string,
+  answered: { id: string; status: ApplicationStatus },
+  savedForReuse: boolean,
+): Promise<number> {
+  const now = ctx.clock.now();
+  let queued = 0;
+  if (answered.status === 'draft_ready') {
+    const setting = await loadAutoApplySetting(ctx.db, userId);
+    if (setting !== null && setting.enabled) {
+      queued += await enqueuePreparations(ctx, ctx.db, [answered.id], now);
+    }
+  }
+  if (!savedForReuse) return queued;
+  const waiting = await ctx.db
+    .select({ id: applications.id })
+    .from(applications)
+    .where(
+      and(
+        eq(applications.userId, userId),
+        eq(applications.status, 'needs_review'),
+        isNull(applications.runId),
+        ne(applications.id, answered.id),
+      ),
+    )
+    .orderBy(asc(applications.updatedAt))
+    .limit(AUTO_APPLY_SETTINGS.refreshAfterAnswer);
+  queued += await enqueuePreparations(
+    ctx,
+    ctx.db,
+    waiting.map((row) => row.id),
+    now,
+    { refresh: true },
+  );
+  return queued;
+}
+
+/**
+ * `application.prepare`: prepares the draft of one application (if it still has none, or again when
+ * asked to refresh a draft that waits for an answer), then, with the switch on, sends it when it may
+ * be sent. Safe to run twice: a prepared application is not prepared again, and the dispatch only
+ * takes `draft_ready` applications outside a run.
  */
 export const applicationPrepareHandler: JobHandler = async (ctx, payload, meta) => {
-  const { applicationId } = payload as JobPayload<'application.prepare'>;
+  const { applicationId, refresh } = payload as JobPayload<'application.prepare'>;
   const [row] = await ctx.db.select().from(applications).where(eq(applications.id, applicationId)).limit(1);
   // Gone with the account: nothing to do.
   if (row === undefined) return;
-  if (WITHOUT_DRAFT.includes(row.status)) {
+  const stale = refresh === true && row.status === 'needs_review' && row.runId === null;
+  if (WITHOUT_DRAFT.includes(row.status) || stale) {
     try {
       await prepareDraft(ctx, row.userId, row.id, {}, { signal: meta.signal });
     } catch (error) {

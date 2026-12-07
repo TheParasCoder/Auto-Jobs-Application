@@ -269,6 +269,12 @@ describe('Home helpers', () => {
     });
     expect(describeNextAction(action('resolve_unknown', 2)).button).toBe('Check 2 now');
     expect(describeNextAction(action('review_matches', 1)).title).toBe('1 new match for you');
+    // The matches Home counts are shown in Jobs, also after "Reset" cleared that list.
+    expect(describeNextAction(action('review_matches', 3)).target).toEqual({
+      kind: 'screen',
+      screen: 'find-jobs',
+      intent: 'show-latest-search',
+    });
     expect(describeNextAction(action('wait_for_drafts', 4)).title).toBe('Working on 4 applications');
   });
 

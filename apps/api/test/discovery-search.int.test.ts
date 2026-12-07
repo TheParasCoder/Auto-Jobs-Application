@@ -567,7 +567,7 @@ describe('manual import, routes and filters', () => {
     const next = await results(alice, (await search(alice, { routeFilter: 'easy_onsite' })).id);
     const again = next.find((item) => item.job.id === imported.id);
     expect(again?.match.autoEligible).toBe(false);
-    expect(again?.match.autoBlockers.join(' ')).toMatch(/not verified by an integration/);
+    expect(again?.match.autoBlockers.join(' ')).toMatch(/cannot send to this job site/);
     expect(again?.match.missingRequirements.join(' ')).not.toMatch(/route is unknown/i);
 
     // "external" takes a native job out of Easy / on-site; a route the integration verified is not overridden.

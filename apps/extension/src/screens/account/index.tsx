@@ -135,7 +135,7 @@ export function AccountScreen(): ReactNode {
       await api.call('accountDelete', { body: { confirm: ACCOUNT_DELETE_CONFIRMATION } });
       announce('Your account was deleted');
       // The session no longer exists on the server; forget it here so the panel returns to Sign In.
-      await clearSession('signed_out');
+      await clearSession('deleted');
     } catch (error) {
       setDeleteError(error);
       setBusy(null);
