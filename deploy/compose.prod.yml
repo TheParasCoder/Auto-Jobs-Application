@@ -244,7 +244,7 @@ services:
   # S3-compatible storage for CV files: versitygw with its POSIX backend (objects are plain files with
   # metadata in extended attributes, so the data directory must be backed up with xattrs).
   objectstore:
-    image: versity/versitygw:v1.11.0
+    image: versity/versitygw:v1.12.0
     restart: unless-stopped
     environment:
       ROOT_ACCESS_KEY: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID in /opt/jaa/.env}
